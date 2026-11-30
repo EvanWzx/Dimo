@@ -270,6 +270,10 @@ fn codeg_pinned_distribution_matrix_is_exact() {
     } else {
         assert!(args.is_empty());
     }
+    assert_eq!(
+        profile("antigravity").management_actions[0].programs[0].args,
+        *args
+    );
 
     let ProfileInstallSource::Binary {
         artifacts: opencode_artifacts,

@@ -296,13 +296,14 @@ pub(super) const MUSE_ACTIONS: &[ProfileManagementAction] = &[
     ),
 ];
 // The ACP server owns the browser sign-in, so this action runs the server itself
-// instead of a vendor CLI.
+// instead of a vendor CLI, keeping Linux's `--uid=` launch arg so google3
+// init does not fail looking up the `nobody` group on Ubuntu/Debian.
 pub(super) const ANTIGRAVITY_ACTIONS: &[ProfileManagementAction] = &[terminal_action(
     "login",
     "登录",
     "在浏览器中完成 Antigravity 账号登录",
     ProfileManagementActionKind::Login,
-    &[program("agy_acp_server", &[])],
+    &[program("agy_acp_server", ANTIGRAVITY_LAUNCH_ARGS)],
 )];
 pub(super) const OPENCLAW_ACTIONS: &[ProfileManagementAction] = &[terminal_action(
     "onboard",
