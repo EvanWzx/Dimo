@@ -950,6 +950,155 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn collaboration_member_read_only_migration_preserves_children_and_enforces_check() {
+        let options = SqliteConnectOptions::from_str("sqlite::memory:")
+            .expect("sqlite options")
+            .foreign_keys(true);
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(options)
+            .await
+            .expect("memory database");
+
+        let migrator = sqlx::migrate!("./migrations");
+        sqlx::query(
+            "CREATE TABLE IF NOT EXISTS _sqlx_migrations (
+                version BIGINT PRIMARY KEY,
+                description TEXT NOT NULL,
+                installed_on TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                success BOOLEAN NOT NULL,
+                checksum BLOB NOT NULL,
+                execution_time BIGINT NOT NULL
+            )",
+        )
+        .execute(&pool)
+        .await
+        .expect("create _sqlx_migrations");
+
+        for migration in migrator.iter() {
+            if migration.migration_type.is_down_migration() || migration.version < 20261203010000 {
+                continue;
+            }
+            sqlx::query(
+                "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time)
+                 VALUES (?, ?, 1, ?, 1)",
+            )
+            .bind(migration.version)
+            .bind(migration.description.as_ref())
+            .bind(migration.checksum.as_ref())
+            .execute(&pool)
+            .await
+            .expect("pre-mark target migration");
+        }
+        migrator.run(&pool).await.expect("run pre-read-only migrations");
+        sqlx::query("DELETE FROM _sqlx_migrations WHERE version >= 20261203010000")
+            .execute(&pool)
+            .await
+            .expect("unmark target migration");
+
+        sqlx::query(
+            "INSERT INTO collaboration_members
+             (id, name, agent, created_at, write_access, mode_id, persona_prompt, is_supervisor)
+             VALUES ('member-ro-1', '架构师', 'antigravity', '2026-12-03T00:00:00Z', 'write_isolated', 'ask', 'readonly persona', 0)",
+        )
+        .execute(&pool)
+        .await
+        .expect("insert member before rebuild");
+        sqlx::query(
+            "INSERT INTO member_facts (member_id, content, scope, updated_at, origin)
+             VALUES ('member-ro-1', 'must stay intact', 'global', '2026-12-03T00:00:00Z', 'agent')",
+        )
+        .execute(&pool)
+        .await
+        .expect("insert child fact before rebuild");
+        sqlx::query(
+            "INSERT INTO member_session_workspaces
+             (conversation_id, member_id, parent_workspace_id, isolated_workspace_id, evidence_json, created_at)
+             VALUES ('conv-1', 'member-ro-1', 'ws-parent', 'ws-iso', '{}', '2026-12-03T00:00:00Z')",
+        )
+        .execute(&pool)
+        .await
+        .expect("insert child workspace record before rebuild");
+
+        migrator
+            .run(&pool)
+            .await
+            .expect("read_only rebuild migration must succeed with foreign_keys = ON");
+
+        let fact_count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM member_facts WHERE member_id = 'member-ro-1'")
+                .fetch_one(&pool)
+                .await
+                .expect("count preserved member_facts");
+        assert_eq!(fact_count, 1, "child member_facts must not be cascade-deleted");
+
+        let ws_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM member_session_workspaces WHERE member_id = 'member-ro-1'",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("count preserved member_session_workspaces");
+        assert_eq!(
+            ws_count, 1,
+            "child member_session_workspaces must not be cascade-deleted"
+        );
+
+        sqlx::query("UPDATE collaboration_members SET write_access = 'read_only' WHERE id = 'member-ro-1'")
+            .execute(&pool)
+            .await
+            .expect("read_only must satisfy widened CHECK constraint");
+
+        let stored: (String, String, Option<String>, Option<String>, Option<String>, i64) =
+            sqlx::query_as(
+                "SELECT name, write_access, agent, mode_id, persona_prompt, is_supervisor
+                 FROM collaboration_members WHERE id = 'member-ro-1'",
+            )
+            .fetch_one(&pool)
+            .await
+            .expect("read stored member columns");
+        assert_eq!(stored.0, "架构师");
+        assert_eq!(stored.1, "read_only");
+        assert_eq!(stored.2.as_deref(), Some("antigravity"));
+        assert_eq!(stored.3.as_deref(), Some("ask"));
+        assert_eq!(stored.4.as_deref(), Some("readonly persona"));
+        assert_eq!(stored.5, 0);
+
+        let fk_enabled: i64 = sqlx::query_scalar("PRAGMA foreign_keys")
+            .fetch_one(&pool)
+            .await
+            .expect("read PRAGMA foreign_keys");
+        assert_eq!(
+            fk_enabled, 1,
+            "PRAGMA foreign_keys must remain ON after migration"
+        );
+
+        let invalid = sqlx::query(
+            "UPDATE collaboration_members SET write_access = 'bogus_mode' WHERE id = 'member-ro-1'",
+        )
+        .execute(&pool)
+        .await;
+        assert!(
+            invalid.is_err(),
+            "invalid write_access value must be rejected by CHECK constraint"
+        );
+
+        // Verify ON DELETE CASCADE on child tables remains active after parent rebuild.
+        sqlx::query("DELETE FROM collaboration_members WHERE id = 'member-ro-1'")
+            .execute(&pool)
+            .await
+            .expect("delete member to verify cascade");
+        let remaining_facts: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM member_facts WHERE member_id = 'member-ro-1'")
+                .fetch_one(&pool)
+                .await
+                .expect("count facts after cascade delete");
+        assert_eq!(
+            remaining_facts, 0,
+            "ON DELETE CASCADE on member_facts must stay active after rebuild"
+        );
+    }
+
+    #[tokio::test]
     async fn migrations_recover_corrupt_conversation_fts_after_upgrade_and_preserve_intact_rows() {
         let temp = tempfile::tempdir().expect("temp dir");
         let db = super::DBService::new_at(temp.path())
