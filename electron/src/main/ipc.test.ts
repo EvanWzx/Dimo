@@ -313,6 +313,10 @@ describe('registerIpcHandlers Host RPC proxy & bootstrap capabilities', () => {
       'arbitrary_unlisted_cmd',
       'reveal_main_window',
       'UPPER_CASE',
+      '.asset.package.list',
+      'asset.package.list.',
+      'asset..package.list',
+      'asset.unlisted.cmd',
       '',
     ]) {
       const response = (await hostCallHandler(
@@ -339,6 +343,21 @@ describe('registerIpcHandlers Host RPC proxy & bootstrap capabilities', () => {
     });
 
     expect(proxyHostCommand).not.toHaveBeenCalled();
+
+    // Allowlisted dot-separated domain commands (e.g. `asset.package.list`) pass validation.
+    proxyHostCommand.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      bodyText: '{"packages":[]}',
+    });
+    const dotRes = (await hostCallHandler(
+      createInvokeEvent({ sender: mainSender }),
+      { requestId: 'req-dot', command: 'asset.package.list', args: {} }
+    )) as HostRpcProxyResponse;
+    expect(dotRes).toMatchObject({ ok: true, status: 200 });
+    expect(proxyHostCommand).toHaveBeenCalledWith(
+      expect.objectContaining({ command: 'asset.package.list' })
+    );
   });
 
   it('forwards allowlisted HOST_CALL and aborts on HOST_CALL_CANCEL or sender destroyed', async () => {

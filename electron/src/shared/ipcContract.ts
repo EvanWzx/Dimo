@@ -69,7 +69,13 @@ export type HostRpcProxyResponse =
     };
 
 export function isValidHostCommandName(command: unknown): command is string {
-  return typeof command === 'string' && /^[a-z0-9_]+$/.test(command);
+  // Supports both legacy snake_case commands (`get_projects`) and canonical
+  // dot-separated domain commands (`asset.package.list`), while rejecting
+  // path traversal (`..`), leading/trailing dots, slashes, or uppercase.
+  return (
+    typeof command === 'string' &&
+    /^[a-z0-9_]+(?:\.[a-z0-9_]+)*$/.test(command)
+  );
 }
 
 export interface SidecarReadyPayload {
