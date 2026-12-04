@@ -1,0 +1,364 @@
+//! Canonical AI Firm OS domain enums (see `docs/refactors/02-domain-design.md`).
+//!
+//! Single source of truth for Rust, SQLite `snake_case` CHECK constraints,
+//! and generated TypeScript bindings in `shared/types.ts`.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+/// L2 asset package kind in the Flow & Asset Market.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum AssetKind {
+    FlowBlueprint,
+    DomainPack,
+    Role,
+    Skill,
+    McpPack,
+}
+
+impl AssetKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::FlowBlueprint => "flow_blueprint",
+            Self::DomainPack => "domain_pack",
+            Self::Role => "role",
+            Self::Skill => "skill",
+            Self::McpPack => "mcp_pack",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "flow_blueprint" => Some(Self::FlowBlueprint),
+            "domain_pack" => Some(Self::DomainPack),
+            "role" => Some(Self::Role),
+            "skill" => Some(Self::Skill),
+            "mcp_pack" => Some(Self::McpPack),
+            _ => None,
+        }
+    }
+}
+
+/// Hard write-permission policy for a collaboration `Bot` (`collaboration_members.write_access`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum WriteAccess {
+    /// Strict read-only: no isolated write worktree, no write lease, no yolo/auto-approve writes.
+    ReadOnly,
+    /// Default: every extra session gets its own worktree workspace.
+    #[default]
+    WriteIsolated,
+    /// Sessions share the checkout and take turns (one writer at a time).
+    WriteSerialized,
+}
+
+impl WriteAccess {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ReadOnly => "read_only",
+            Self::WriteIsolated => "write_isolated",
+            Self::WriteSerialized => "write_serialized",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "read_only" => Some(Self::ReadOnly),
+            "write_isolated" | "isolated" => Some(Self::WriteIsolated),
+            "write_serialized" | "serialized" => Some(Self::WriteSerialized),
+            _ => None,
+        }
+    }
+
+    pub const fn is_read_only(self) -> bool {
+        matches!(self, Self::ReadOnly)
+    }
+}
+
+/// Functional department grouping for project-scoped `Bot` rosters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum Department {
+    Management,
+    Product,
+    Architecture,
+    Engineering,
+    ReviewQa,
+    Research,
+    Operations,
+    #[default]
+    Custom,
+}
+
+impl Department {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Management => "management",
+            Self::Product => "product",
+            Self::Architecture => "architecture",
+            Self::Engineering => "engineering",
+            Self::ReviewQa => "review_qa",
+            Self::Research => "research",
+            Self::Operations => "operations",
+            Self::Custom => "custom",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "management" => Some(Self::Management),
+            "product" => Some(Self::Product),
+            "architecture" => Some(Self::Architecture),
+            "engineering" => Some(Self::Engineering),
+            "review_qa" => Some(Self::ReviewQa),
+            "research" => Some(Self::Research),
+            "operations" => Some(Self::Operations),
+            "custom" => Some(Self::Custom),
+            _ => None,
+        }
+    }
+}
+
+/// Decision-maker work item lifecycle state in `OperationsDesk`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkItemStatus {
+    #[default]
+    Queued,
+    Active,
+    PendingApproval,
+    ChangesRequested,
+    Completed,
+    Archived,
+}
+
+impl WorkItemStatus {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Queued => "queued",
+            Self::Active => "active",
+            Self::PendingApproval => "pending_approval",
+            Self::ChangesRequested => "changes_requested",
+            Self::Completed => "completed",
+            Self::Archived => "archived",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "queued" => Some(Self::Queued),
+            "active" => Some(Self::Active),
+            "pending_approval" => Some(Self::PendingApproval),
+            "changes_requested" => Some(Self::ChangesRequested),
+            "completed" => Some(Self::Completed),
+            "archived" => Some(Self::Archived),
+            _ => None,
+        }
+    }
+
+    /// Maps legacy `SessionStatus` (`todo`/`inprogress`/`inreview`/`done`/`archived`)
+    /// to the canonical `OperationsDesk` `WorkItemStatus`.
+    pub fn from_legacy_session_status(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "todo" => Some(Self::Queued),
+            "inprogress" => Some(Self::Active),
+            "inreview" => Some(Self::PendingApproval),
+            "done" => Some(Self::Completed),
+            "archived" => Some(Self::Archived),
+            _ => None,
+        }
+    }
+}
+
+/// Macro stage lifecycle state inside a project's `DeskRun`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum DeskStageStatus {
+    #[default]
+    Pending,
+    Active,
+    WaitingGate,
+    Completed,
+    Blocked,
+}
+
+impl DeskStageStatus {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Active => "active",
+            Self::WaitingGate => "waiting_gate",
+            Self::Completed => "completed",
+            Self::Blocked => "blocked",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "pending" => Some(Self::Pending),
+            "active" => Some(Self::Active),
+            "waiting_gate" => Some(Self::WaitingGate),
+            "completed" => Some(Self::Completed),
+            "blocked" => Some(Self::Blocked),
+            _ => None,
+        }
+    }
+}
+
+/// Post-run reflection destination channel (private vs sanitized market promotion).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum PromotionScope {
+    ProjectPrivate,
+    MarketCandidate,
+}
+
+impl PromotionScope {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ProjectPrivate => "project_private",
+            Self::MarketCandidate => "market_candidate",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "project_private" => Some(Self::ProjectPrivate),
+            "market_candidate" => Some(Self::MarketCandidate),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn asset_kind_round_trips_exact_snake_case() {
+        let cases = [
+            (AssetKind::FlowBlueprint, "flow_blueprint"),
+            (AssetKind::DomainPack, "domain_pack"),
+            (AssetKind::Role, "role"),
+            (AssetKind::Skill, "skill"),
+            (AssetKind::McpPack, "mcp_pack"),
+        ];
+        for (variant, expected) in cases {
+            assert_eq!(variant.as_str(), expected);
+            assert_eq!(AssetKind::parse(expected), Some(variant));
+            assert_eq!(serde_json::to_string(&variant).unwrap(), format!("\"{expected}\""));
+            let decoded: AssetKind = serde_json::from_str(&format!("\"{expected}\"")).unwrap();
+            assert_eq!(decoded, variant);
+        }
+        assert_eq!(AssetKind::parse("unknown"), None);
+    }
+
+    #[test]
+    fn write_access_round_trips_and_supports_read_only() {
+        let cases = [
+            (WriteAccess::ReadOnly, "read_only"),
+            (WriteAccess::WriteIsolated, "write_isolated"),
+            (WriteAccess::WriteSerialized, "write_serialized"),
+        ];
+        for (variant, expected) in cases {
+            assert_eq!(variant.as_str(), expected);
+            assert_eq!(WriteAccess::parse(expected), Some(variant));
+            assert_eq!(serde_json::to_string(&variant).unwrap(), format!("\"{expected}\""));
+            let decoded: WriteAccess = serde_json::from_str(&format!("\"{expected}\"")).unwrap();
+            assert_eq!(decoded, variant);
+        }
+        assert!(WriteAccess::ReadOnly.is_read_only());
+        assert!(!WriteAccess::WriteIsolated.is_read_only());
+        assert!(!WriteAccess::WriteSerialized.is_read_only());
+        assert_eq!(WriteAccess::parse("readonly"), None);
+        assert_eq!(WriteAccess::parse("isolated"), Some(WriteAccess::WriteIsolated));
+        assert_eq!(WriteAccess::parse("serialized"), Some(WriteAccess::WriteSerialized));
+        assert_eq!(WriteAccess::parse("invalid"), None);
+    }
+
+    #[test]
+    fn department_round_trips_exact_snake_case() {
+        let cases = [
+            (Department::Management, "management"),
+            (Department::Product, "product"),
+            (Department::Architecture, "architecture"),
+            (Department::Engineering, "engineering"),
+            (Department::ReviewQa, "review_qa"),
+            (Department::Research, "research"),
+            (Department::Operations, "operations"),
+            (Department::Custom, "custom"),
+        ];
+        for (variant, expected) in cases {
+            assert_eq!(variant.as_str(), expected);
+            assert_eq!(Department::parse(expected), Some(variant));
+            assert_eq!(serde_json::to_string(&variant).unwrap(), format!("\"{expected}\""));
+            let decoded: Department = serde_json::from_str(&format!("\"{expected}\"")).unwrap();
+            assert_eq!(decoded, variant);
+        }
+    }
+
+    #[test]
+    fn work_item_status_round_trips_and_maps_legacy_session_status() {
+        let cases = [
+            (WorkItemStatus::Queued, "queued"),
+            (WorkItemStatus::Active, "active"),
+            (WorkItemStatus::PendingApproval, "pending_approval"),
+            (WorkItemStatus::ChangesRequested, "changes_requested"),
+            (WorkItemStatus::Completed, "completed"),
+            (WorkItemStatus::Archived, "archived"),
+        ];
+        for (variant, expected) in cases {
+            assert_eq!(variant.as_str(), expected);
+            assert_eq!(WorkItemStatus::parse(expected), Some(variant));
+            assert_eq!(serde_json::to_string(&variant).unwrap(), format!("\"{expected}\""));
+            let decoded: WorkItemStatus =
+                serde_json::from_str(&format!("\"{expected}\"")).unwrap();
+            assert_eq!(decoded, variant);
+        }
+        assert_eq!(
+            WorkItemStatus::from_legacy_session_status("todo"),
+            Some(WorkItemStatus::Queued)
+        );
+        assert_eq!(
+            WorkItemStatus::from_legacy_session_status("inprogress"),
+            Some(WorkItemStatus::Active)
+        );
+        assert_eq!(
+            WorkItemStatus::from_legacy_session_status("inreview"),
+            Some(WorkItemStatus::PendingApproval)
+        );
+        assert_eq!(
+            WorkItemStatus::from_legacy_session_status("done"),
+            Some(WorkItemStatus::Completed)
+        );
+        assert_eq!(
+            WorkItemStatus::from_legacy_session_status("archived"),
+            Some(WorkItemStatus::Archived)
+        );
+        assert_eq!(WorkItemStatus::from_legacy_session_status("bogus"), None);
+    }
+
+    #[test]
+    fn desk_stage_and_promotion_scope_round_trip() {
+        for (variant, expected) in [
+            (DeskStageStatus::Pending, "pending"),
+            (DeskStageStatus::Active, "active"),
+            (DeskStageStatus::WaitingGate, "waiting_gate"),
+            (DeskStageStatus::Completed, "completed"),
+            (DeskStageStatus::Blocked, "blocked"),
+        ] {
+            assert_eq!(variant.as_str(), expected);
+            assert_eq!(DeskStageStatus::parse(expected), Some(variant));
+            assert_eq!(serde_json::to_string(&variant).unwrap(), format!("\"{expected}\""));
+        }
+        for (variant, expected) in [
+            (PromotionScope::ProjectPrivate, "project_private"),
+            (PromotionScope::MarketCandidate, "market_candidate"),
+        ] {
+            assert_eq!(variant.as_str(), expected);
+            assert_eq!(PromotionScope::parse(expected), Some(variant));
+            assert_eq!(serde_json::to_string(&variant).unwrap(), format!("\"{expected}\""));
+        }
+    }
+}

@@ -88,6 +88,9 @@ use api_types::{
     PiTrustWorkspaceRequest, UserAgentDefinitionRequest, UserAgentDefinitionView,
     UserAgentDistributionKind, UserAgentDistributionView, UserAgentEnvironmentVariableView,
     UserAgentIntegrityKind,
+    firm_domain::{
+        AssetKind, Department, DeskStageStatus, PromotionScope, WorkItemStatus, WriteAccess,
+    },
     pulse::{
         ApprovalOptionSpec, BotConversationScope, BotMailboxPolicy, EventActor, EventEnvelope,
         EventSourceKind, EventSourceMeta, EventTrace, EventTrustLevel, GateFilterAst,
@@ -740,6 +743,12 @@ fn replacement_declarations() -> BTreeMap<String, String> {
     insert_declaration::<TaskRelationships>(&mut decls);
     insert_declaration::<CreateTask>(&mut decls);
     insert_declaration::<UpdateTask>(&mut decls);
+    insert_declaration::<AssetKind>(&mut decls);
+    insert_declaration::<WriteAccess>(&mut decls);
+    insert_declaration::<Department>(&mut decls);
+    insert_declaration::<WorkItemStatus>(&mut decls);
+    insert_declaration::<DeskStageStatus>(&mut decls);
+    insert_declaration::<PromotionScope>(&mut decls);
 
     insert_declaration::<Workspace>(&mut decls);
     insert_declaration::<WorkspaceWithStatus>(&mut decls);

@@ -2554,3 +2554,15 @@ export type ApiAdvisorProtocol = "open_ai_chat" | "anthropic_messages";
 export type LocalAcpCliProbeRequest = { command: string, args: Array<string>, environment: Array<UserAgentEnvironmentVariableView>, };
 
 export type LocalAcpCliProbeView = { resolved_path: string, version: string | null, agent_id_suggestion: string, display_name: string | null, protocol_version: string | null, acp_supported: boolean, acp_args: Array<string>, modes: Array<string>, models: Array<string>, diagnostic: string | null, };
+
+export type AssetKind = "flow_blueprint" | "domain_pack" | "role" | "skill" | "mcp_pack";
+
+export type Department = "management" | "product" | "architecture" | "engineering" | "review_qa" | "research" | "operations" | "custom";
+
+export type DeskStageStatus = "pending" | "active" | "waiting_gate" | "completed" | "blocked";
+
+export type PromotionScope = "project_private" | "market_candidate";
+
+export type WorkItemStatus = "queued" | "active" | "pending_approval" | "changes_requested" | "completed" | "archived";
+
+export type WriteAccess = "read_only" | "write_isolated" | "write_serialized";
