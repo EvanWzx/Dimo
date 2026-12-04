@@ -1347,7 +1347,7 @@ export function CollaborationSpaceCollectionDockviewPanel(
       {detailsTab === 'tasks' && isAssistant && memberId ? (
         <>
           <div
-            className="collaboration-assets-toolbar"
+            className="collaboration-assets-toolbar is-centered"
             data-testid="collaboration-tasks-subtab-toolbar"
           >
             <SegmentedControl
@@ -1412,7 +1412,7 @@ export function CollaborationSpaceCollectionDockviewPanel(
       {detailsTab === 'customize' && isAssistant && memberId ? (
         <>
           <div
-            className="collaboration-assets-toolbar"
+            className="collaboration-assets-toolbar is-centered"
             data-testid="collaboration-persona-subtab-toolbar"
           >
             <SegmentedControl

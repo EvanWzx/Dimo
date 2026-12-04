@@ -4539,6 +4539,10 @@ body.is-dragging-collaboration-member * {
   padding: 0.375rem 0.75rem;
 }
 
+.collaboration-assets-toolbar.is-centered {
+  justify-content: center;
+}
+
 .collaboration-assets-segmented {
   flex-shrink: 0;
   height: 1.625rem !important;
