@@ -656,12 +656,14 @@ pub async fn persona_prompt_text_for_turn(
     .map_err(db)?
     .filter(|value: &String| !value.trim().is_empty());
     let space_context = member_space_context_text_for(pool, conversation_id, query).await?;
-    match (prompt, space_context) {
-        (Some(persona), Some(context)) => Ok(Some(format!("{}\n\n{}", persona.trim(), context))),
-        (Some(persona), None) => Ok(Some(persona)),
-        (None, Some(context)) => Ok(Some(context)),
-        (None, None) => Ok(None),
-    }
+    assemble_conversation_prompt_layers(
+        pool,
+        conversation_id,
+        prompt.as_deref(),
+        None,
+        space_context.as_deref(),
+    )
+    .await
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]

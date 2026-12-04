@@ -1,3 +1,4 @@
+pub(in crate::host) mod api_advisor_install;
 mod auth_projection;
 mod diagnostics_and_env;
 pub(in crate::host) mod instance_scope;

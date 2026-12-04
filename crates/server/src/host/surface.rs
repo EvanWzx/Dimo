@@ -942,6 +942,11 @@ impl ServerApplicationDomains {
             .write_access_for_conversation(session_id.0)
             .await
             .map_err(internal_error)?;
+        let mounted_mcps = self
+            .conversations
+            .member_mounted_mcps_for_conversation(session_id.0)
+            .await
+            .map_err(internal_error)?;
         serialize(
             self.conversations
                 .agent_runtime
@@ -960,6 +965,7 @@ impl ServerApplicationDomains {
                         mode,
                         config,
                         wants_prompt_suggestions: true,
+                        mounted_mcps,
                     },
                 })
                 .await
@@ -1002,6 +1008,11 @@ impl ServerApplicationDomains {
             .write_access_for_conversation(session_id.0)
             .await
             .map_err(internal_error)?;
+        let mounted_mcps = self
+            .conversations
+            .member_mounted_mcps_for_conversation(session_id.0)
+            .await
+            .map_err(internal_error)?;
         serialize(
             self.conversations
                 .agent_runtime
@@ -1018,6 +1029,7 @@ impl ServerApplicationDomains {
                     env: launch.env,
                     preferences: agents::SessionControlPreferences {
                         wants_prompt_suggestions: true,
+                        mounted_mcps,
                         ..Default::default()
                     },
                 })
@@ -1839,28 +1851,13 @@ impl ServerApplicationDomains {
         agent_id: &AgentId,
         kind: AgentOperationKind,
     ) -> Result<Value, ApplicationError> {
-        let plan = plan_host_agent_install(&self.pool, agent_id.as_str())
-            .await
-            .map_err(|error| ApplicationError::bad_request(error.to_string()))?;
-        let data_dir = utils::assets::host_data_dir();
-        crate::agent_install::install_resolved_plan_with_progress(
+        let receipt = super::management::api_advisor_install::install_immediately(
             &self.pool,
-            &data_dir,
-            &plan,
-            |_, _| {},
-        )
-        .await
-        .map_err(|error| ApplicationError::bad_request(error.to_string()))?;
-        let _ = super::management::persist_observed_authentication(&self.pool, agent_id).await;
-        let _ = conversations::invalidate_open_capability_catalog(&self.pool, agent_id).await;
-        self.events
-            .emit("agent-management-snapshot-invalidated", json!({}));
-        let receipt = AgentOperationReceipt {
-            operation_id: Uuid::new_v4().to_string(),
-            agent_id: agent_id.clone(),
+            &self.events,
+            agent_id,
             kind,
-            status: AgentOperationStatus::Succeeded,
-        };
+        )
+        .await?;
         serialize(receipt)
     }
 

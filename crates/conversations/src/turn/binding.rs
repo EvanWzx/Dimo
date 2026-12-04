@@ -1116,10 +1116,22 @@ impl ConversationSessionService {
             .await;
         preferences.wants_prompt_suggestions =
             session_wants_prompt_suggestions(pool, &persisted_session).await;
-        let write_access =
-            crate::collaboration::member_write_access_for_conversation(pool, conversation_id)
+        let member_profile =
+            crate::collaboration::load_conversation_member_profile(pool, conversation_id)
                 .await
                 .map_err(|error| ConversationServiceError::Internal(error.message))?;
+        preferences.mounted_mcps = member_profile
+            .as_ref()
+            .map(|profile| profile.mounted_mcps.clone())
+            .unwrap_or_default();
+        let write_access = match member_profile {
+            Some(profile) => profile.write_access,
+            None => {
+                crate::collaboration::member_write_access_for_conversation(pool, conversation_id)
+                    .await
+                    .map_err(|error| ConversationServiceError::Internal(error.message))?
+            }
+        };
         let effective_auto_approve_mode = if write_access.is_read_only() {
             agents::AgentAutoApproveMode::Off
         } else {

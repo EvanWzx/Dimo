@@ -343,6 +343,7 @@ struct RuntimeConnectionLaunch {
     launch_lock: SessionLaunchLock,
     auto_approve_mode: AgentAutoApproveMode,
     write_access: api_types::WriteAccess,
+    mounted_mcps: Vec<String>,
     env: HashMap<String, String>,
 }
 
@@ -1178,6 +1179,7 @@ impl AgentRuntime {
                     launch_lock: input.launch_lock.clone(),
                     auto_approve_mode: effective_auto_approve_mode,
                     write_access: input.write_access,
+                    mounted_mcps: Vec::new(),
                     env: input.env.clone(),
                 },
                 config_stale: false,
@@ -1484,6 +1486,9 @@ impl AgentRuntime {
 
         let rebound = {
             let mut state = self.state.write().await;
+            if let Some(conn) = state.connections.get_mut(&connection_id) {
+                conn.launch.mounted_mcps = input.preferences.mounted_mcps.clone();
+            }
             if let Some(existing) = state.sessions.get_mut(&input.session_id) {
                 existing.snapshot.connection_id = connection_id;
                 existing.snapshot.acp_session_id = input.acp_session_id.clone();
@@ -2734,6 +2739,7 @@ impl AgentRuntime {
                 || connection.launch.launch_lock != input.launch_lock
                 || connection.launch.auto_approve_mode != input.auto_approve_mode
                 || connection.launch.write_access != input.write_access
+                || connection.launch.mounted_mcps != input.preferences.mounted_mcps
                 || !launch_env_matches(&connection.launch.env, &input.env, input.session_id)
             {
                 return false;

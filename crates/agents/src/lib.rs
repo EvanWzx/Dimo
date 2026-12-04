@@ -309,9 +309,10 @@ pub use operations::{InstallOperationError, InstallOrchestrator, OrchestratorAge
 pub use api_types::WriteAccess;
 pub use read_only::{
     check_read_only_native_yolo, decide_read_only_permission_response,
-    enforce_read_only_launch_policy, is_api_advisor_launch, is_non_permission_safe_config_key,
-    is_read_only_config_value, is_read_only_mode, is_read_safe_permission_request,
-    launch_args_enable_yolo, select_read_only_mode, validate_config_change_for_write_access,
+    enforce_read_only_launch_policy, filter_acp_mcp_servers, is_api_advisor_launch,
+    is_non_permission_safe_config_key, is_read_only_config_value, is_read_only_mode,
+    is_read_safe_permission_request, launch_args_enable_yolo, mcp_server_allowed_for_member,
+    select_read_only_mode, validate_config_change_for_write_access,
     validate_mode_change_for_write_access, validate_prompt_overrides_for_write_access,
 };
 pub use permissions::{

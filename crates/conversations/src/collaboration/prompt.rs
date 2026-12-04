@@ -14,6 +14,7 @@ pub fn prefix_persona_prompt(persona: &str, text: &str) -> String {
     let header = if persona.starts_with("[协作空间成员身份]")
         || persona.starts_with("[协作空间私聊身份]")
         || persona.starts_with("[协作空间开场]")
+        || persona.starts_with("[Layer ")
     {
         persona.to_string()
     } else {
@@ -262,10 +263,18 @@ pub(crate) async fn compose_space_delivery_prompt(
             .await?
         {
             let persona = load_persona_prompt(pool, conversation_id).await?;
+            let assembled_layers = assemble_conversation_prompt_layers(
+                pool,
+                conversation_id,
+                persona.as_deref(),
+                None,
+                None,
+            )
+            .await?;
             let nickname = delivery_nickname(pool, space_id, conversation_id).await?;
             let collection_path = space_collection_prompt_path(pool, space_id).await;
             let opening = format_first_delivery_opening(
-                persona.as_deref(),
+                assembled_layers.as_deref(),
                 nickname.as_deref(),
                 space_id,
                 &collection_path,

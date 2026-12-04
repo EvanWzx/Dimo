@@ -143,6 +143,7 @@ pub(in crate::service) fn session_control_preferences_for_member(
         mode,
         config,
         wants_prompt_suggestions: false,
+        mounted_mcps: Vec::new(),
     }
 }
 

@@ -341,6 +341,25 @@ pub(crate) async fn send(
             .await
             .map_err(internal_error)?;
 
+    let (write_access, mounted_mcps) = match Uuid::parse_str(input.conversation_id.trim()) {
+        Ok(conv_uuid) => {
+            let write_access = domains
+                .conversations
+                .write_access_for_conversation(conv_uuid)
+                .await
+                .map_err(internal_error)?;
+            let mounted_mcps = domains
+                .conversations
+                .member_mounted_mcps_for_conversation(conv_uuid)
+                .await
+                .map_err(internal_error)?;
+            (write_access, mounted_mcps)
+        }
+        // Non-UUID conversation targets fail closed to ReadOnly (name-based mutating MCP
+        // filtering still applies; permissions are also unconditionally cancelled below).
+        Err(_) => (api_types::WriteAccess::ReadOnly, Vec::new()),
+    };
+
     let runtime = &domains.conversations.agent_runtime;
     let (generation, cancel) = begin_side_chat(domains, &key).await;
     if cancel.is_cancelled() {
@@ -358,9 +377,12 @@ pub(crate) async fn send(
             session_id: AgentSessionId::new(),
             acp_session_id: String::new(),
             auto_approve_mode: AgentAutoApproveMode::Off,
-            write_access: api_types::WriteAccess::default(),
+            write_access,
             env: launch.env,
-            preferences: Default::default(),
+            preferences: agents::SessionControlPreferences {
+                mounted_mcps,
+                ..Default::default()
+            },
         })
         .await
     {

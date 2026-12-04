@@ -32,6 +32,7 @@ const SESSION_PANEL_ID: &str = "ai-chat";
 
 pub struct HostCollaborationHost {
     pool: SqlitePool,
+    project_context: collaboration::ProjectContextService,
     events: Arc<HostEventBus>,
     runtime: Option<Arc<AgentRuntime>>,
     delivery: std::sync::Mutex<DeliveryContext>,
@@ -42,8 +43,10 @@ pub struct HostCollaborationHost {
 
 impl HostCollaborationHost {
     pub fn new(pool: SqlitePool, events: Arc<HostEventBus>) -> Self {
+        let project_context = collaboration::ProjectContextService::new(pool.clone());
         Self {
             pool,
+            project_context,
             events,
             runtime: None,
             delivery: std::sync::Mutex::new(DeliveryContext::default()),
@@ -330,6 +333,21 @@ impl CollaborationHost for HostCollaborationHost {
             }
             ("collaboration", "member.setWriteAccess" | "member.set_write_access") => {
                 self.set_write_access(&input).await
+            }
+            ("collaboration", "member.profile.get" | "member.profile_get") => {
+                self.get_member_profile(&input).await
+            }
+            ("collaboration", "member.profile.update" | "member.profile_update") => {
+                self.update_member_profile_cmd(&input).await
+            }
+            ("collaboration", "member.previewContext" | "member.preview_context") => {
+                self.preview_member_context(&input).await
+            }
+            ("collaboration", "projectContext.get" | "project_context.get") => {
+                self.get_project_context(&input).await
+            }
+            ("collaboration", "projectContext.upsert" | "project_context.upsert") => {
+                self.upsert_project_context_cmd(&input).await
             }
             (
                 "collaboration",
@@ -1356,18 +1374,260 @@ impl HostCollaborationHost {
                 "writeAccess must be read_only, write_isolated, or write_serialized",
             )
         })?;
-        collaboration::set_member_write_access(&self.pool, &member_id, access)
+        let updated = self
+            .project_context
+            .update_member_profile_with_write_access(
+                &member_id,
+                collaboration::UpdateMemberProfile::default(),
+                Some(access),
+            )
             .await
             .map_err(host_error)?;
         if let Some(runtime) = self.runtime.as_deref() {
-            collaboration::disconnect_member_live_connections_with_runtime(
-                &self.pool,
-                runtime,
-                &member_id,
-            )
-            .await;
+            self.project_context
+                .disconnect_member_live_connections(runtime, &member_id)
+                .await;
         }
-        Ok(json!({ "memberId": member_id, "writeAccess": access.as_str() }))
+        Ok(json!({ "memberId": member_id, "writeAccess": updated.write_access.as_str() }))
+    }
+
+    async fn get_member_profile(&self, input: &Value) -> Result<Value, CollaborationHostError> {
+        let member_id = required_text(input, &["memberId", "member_id"])?;
+        let profile = self
+            .project_context
+            .load_member_profile(&member_id)
+            .await
+            .map_err(host_error)?;
+        Ok(json!({ "memberId": member_id, "profile": profile }))
+    }
+
+    async fn update_member_profile_cmd(
+        &self,
+        input: &Value,
+    ) -> Result<Value, CollaborationHostError> {
+        let member_id = required_text(input, &["memberId", "member_id"])?;
+        let before = self
+            .project_context
+            .load_member_profile(&member_id)
+            .await
+            .map_err(host_error)?;
+
+        let department = match optional_text(input, &["department"]) {
+            Some(raw) => Some(collaboration::Department::parse(&raw).ok_or_else(|| {
+                CollaborationHostError::new(
+                    "conversation_control_failed",
+                    format!("unrecognized department '{raw}'"),
+                )
+            })?),
+            None => None,
+        };
+        let project_id = if input.get("projectId").is_some() || input.get("project_id").is_some() {
+            Some(optional_text(input, &["projectId", "project_id"]))
+        } else {
+            None
+        };
+        let engine_profile_id =
+            if input.get("engineProfileId").is_some() || input.get("engine_profile_id").is_some() {
+                Some(optional_text(
+                    input,
+                    &["engineProfileId", "engine_profile_id"],
+                ))
+            } else {
+                None
+            };
+        let mounted_skills = optional_string_list(input, &["mountedSkills", "mounted_skills"])?;
+        let mounted_mcps = optional_string_list(input, &["mountedMcps", "mounted_mcps"])?;
+        let memory_enabled = input
+            .get("memoryEnabled")
+            .or_else(|| input.get("memory_enabled"))
+            .map(|value| {
+                value.as_bool().ok_or_else(|| {
+                    CollaborationHostError::new(
+                        "conversation_control_failed",
+                        "memoryEnabled must be a boolean",
+                    )
+                })
+            })
+            .transpose()?;
+
+        let next_write_access = match optional_text(input, &["writeAccess", "write_access"]) {
+            Some(raw) => Some(collaboration::WriteAccess::parse(&raw).ok_or_else(|| {
+                CollaborationHostError::new(
+                    "conversation_control_failed",
+                    "writeAccess must be read_only, write_isolated, or write_serialized",
+                )
+            })?),
+            None => None,
+        };
+
+        let updated = self
+            .project_context
+            .update_member_profile_with_write_access(
+                &member_id,
+                collaboration::UpdateMemberProfile {
+                    project_id,
+                    department,
+                    engine_profile_id,
+                    mounted_skills,
+                    mounted_mcps,
+                    memory_enabled,
+                },
+                next_write_access,
+            )
+            .await
+            .map_err(host_error)?;
+
+        let write_access_changed = updated.write_access != before.write_access;
+        let mcps_changed = updated.mounted_mcps != before.mounted_mcps;
+        if (write_access_changed || mcps_changed)
+            && let Some(runtime) = self.runtime.as_deref()
+        {
+            self.project_context
+                .disconnect_member_live_connections(runtime, &member_id)
+                .await;
+        }
+        self.emit_space_changed(&format!("direct:{member_id}"), Some(&member_id))
+            .await;
+        Ok(json!({ "memberId": member_id, "profile": updated }))
+    }
+
+    async fn resolve_project_id_arg(
+        &self,
+        input: &Value,
+    ) -> Result<String, CollaborationHostError> {
+        if let Some(pid) = optional_text(input, &["projectId", "project_id"]) {
+            return Ok(pid);
+        }
+        if let Some(ws_raw) = optional_text(input, &["workspaceId", "workspace_id"]) {
+            let ws_id = Uuid::parse_str(&ws_raw).map_err(|_| {
+                CollaborationHostError::new("invalid_argument", "workspaceId must be a valid UUID")
+            })?;
+            return self
+                .project_context
+                .resolve_project_id_for_workspace(ws_id)
+                .await
+                .map_err(host_error);
+        }
+        if let Some(conv_raw) = optional_text(input, &["conversationId", "conversation_id"]) {
+            let conv_id = Uuid::parse_str(&conv_raw).map_err(|_| {
+                CollaborationHostError::new(
+                    "invalid_argument",
+                    "conversationId must be a valid UUID",
+                )
+            })?;
+            if let Some(pid) = self
+                .project_context
+                .resolve_project_id_for_conversation(conv_id)
+                .await
+                .map_err(host_error)?
+            {
+                return Ok(pid);
+            }
+        }
+        Err(CollaborationHostError::new(
+            "invalid_argument",
+            "projectId, workspaceId, or conversationId is required",
+        ))
+    }
+
+    async fn get_project_context(&self, input: &Value) -> Result<Value, CollaborationHostError> {
+        let project_id = self.resolve_project_id_arg(input).await?;
+        let context = self
+            .project_context
+            .load_project_context(&project_id)
+            .await
+            .map_err(host_error)?;
+        Ok(json!({ "projectId": context.project_id, "context": context }))
+    }
+
+    async fn upsert_project_context_cmd(
+        &self,
+        input: &Value,
+    ) -> Result<Value, CollaborationHostError> {
+        let project_id = self.resolve_project_id_arg(input).await?;
+        let flow_blueprint_ref = if input.get("flowBlueprintRef").is_some()
+            || input.get("flow_blueprint_ref").is_some()
+        {
+            Some(optional_text(
+                input,
+                &["flowBlueprintRef", "flow_blueprint_ref"],
+            ))
+        } else {
+            None
+        };
+        let isolated_memory_root = if input.get("isolatedMemoryRoot").is_some()
+            || input.get("isolated_memory_root").is_some()
+        {
+            Some(optional_text(
+                input,
+                &["isolatedMemoryRoot", "isolated_memory_root"],
+            ))
+        } else {
+            None
+        };
+        let mounted_domain_packs =
+            optional_string_list(input, &["mountedDomainPacks", "mounted_domain_packs"])?;
+        let constitution_paths =
+            optional_string_list(input, &["constitutionPaths", "constitution_paths"])?;
+        let private_rules_md = input
+            .get("privateRulesMd")
+            .or_else(|| input.get("private_rules_md"))
+            .map(|value| {
+                value.as_str().map(str::to_string).ok_or_else(|| {
+                    CollaborationHostError::new(
+                        "invalid_argument",
+                        "privateRulesMd must be a string",
+                    )
+                })
+            })
+            .transpose()?;
+
+        let context = self
+            .project_context
+            .upsert_project_context(collaboration::UpsertProjectContext {
+                project_id: project_id.clone(),
+                flow_blueprint_ref,
+                mounted_domain_packs,
+                constitution_paths,
+                private_rules_md,
+                isolated_memory_root,
+            })
+            .await
+            .map_err(host_error)?;
+        Ok(json!({ "projectId": context.project_id, "context": context }))
+    }
+
+    async fn preview_member_context(
+        &self,
+        input: &Value,
+    ) -> Result<Value, CollaborationHostError> {
+        let member_id = required_text(input, &["memberId", "member_id"])?;
+        let conversation_id = optional_text(input, &["conversationId", "conversation_id"])
+            .map(|raw| {
+                Uuid::parse_str(&raw).map_err(|_| {
+                    CollaborationHostError::new(
+                        "invalid_argument",
+                        "conversationId must be a valid UUID",
+                    )
+                })
+            })
+            .transpose()?;
+        let workspace_id = optional_text(input, &["workspaceId", "workspace_id"])
+            .map(|raw| {
+                Uuid::parse_str(&raw).map_err(|_| {
+                    CollaborationHostError::new(
+                        "invalid_argument",
+                        "workspaceId must be a valid UUID",
+                    )
+                })
+            })
+            .transpose()?;
+        let preview = self
+            .project_context
+            .preview_member_five_layer_context(&member_id, conversation_id, workspace_id)
+            .await
+            .map_err(host_error)?;
+        Ok(json!({ "preview": preview }))
     }
 
     async fn set_supervisor(&self, input: &Value) -> Result<Value, CollaborationHostError> {
@@ -2105,6 +2365,37 @@ fn text(input: &Value, keys: &[&str]) -> String {
 fn optional_text(input: &Value, keys: &[&str]) -> Option<String> {
     let value = text(input, keys);
     (!value.is_empty()).then_some(value)
+}
+
+fn optional_string_list(
+    input: &Value,
+    keys: &[&str],
+) -> Result<Option<Vec<String>>, CollaborationHostError> {
+    for key in keys {
+        if let Some(value) = input.get(*key) {
+            if value.is_null() {
+                return Ok(None);
+            }
+            let Some(array) = value.as_array() else {
+                return Err(CollaborationHostError::new(
+                    "invalid_argument",
+                    format!("{key} must be an array of strings"),
+                ));
+            };
+            let mut out = Vec::with_capacity(array.len());
+            for item in array {
+                let Some(text) = item.as_str() else {
+                    return Err(CollaborationHostError::new(
+                        "invalid_argument",
+                        format!("{key} must contain only strings"),
+                    ));
+                };
+                out.push(text.to_string());
+            }
+            return Ok(Some(out));
+        }
+    }
+    Ok(None)
 }
 
 fn required_text(input: &Value, keys: &[&str]) -> Result<String, CollaborationHostError> {

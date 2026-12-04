@@ -334,12 +334,25 @@ impl ConversationSessionService {
                 preferences.config.retain(|old| old.key != value.key);
                 preferences.config.push(value.clone());
             }
-            let write_access = crate::collaboration::member_write_access_for_conversation(
+            let member_profile = crate::collaboration::load_conversation_member_profile(
                 pool,
                 input.conversation_id,
             )
             .await
             .map_err(|error| ConversationServiceError::Internal(error.message))?;
+            preferences.mounted_mcps = member_profile
+                .as_ref()
+                .map(|profile| profile.mounted_mcps.clone())
+                .unwrap_or_default();
+            let write_access = match member_profile {
+                Some(profile) => profile.write_access,
+                None => crate::collaboration::member_write_access_for_conversation(
+                    pool,
+                    input.conversation_id,
+                )
+                .await
+                .map_err(|error| ConversationServiceError::Internal(error.message))?,
+            };
             let effective_auto_approve_mode = if write_access.is_read_only() {
                 agents::AgentAutoApproveMode::Off
             } else {
@@ -442,12 +455,25 @@ impl ConversationSessionService {
                 preferences.config.retain(|old| old.key != value.key);
                 preferences.config.push(value.clone());
             }
-            let write_access = crate::collaboration::member_write_access_for_conversation(
+            let member_profile = crate::collaboration::load_conversation_member_profile(
                 pool,
                 input.conversation_id,
             )
             .await
             .map_err(|error| ConversationServiceError::Internal(error.message))?;
+            preferences.mounted_mcps = member_profile
+                .as_ref()
+                .map(|profile| profile.mounted_mcps.clone())
+                .unwrap_or_default();
+            let write_access = match member_profile {
+                Some(profile) => profile.write_access,
+                None => crate::collaboration::member_write_access_for_conversation(
+                    pool,
+                    input.conversation_id,
+                )
+                .await
+                .map_err(|error| ConversationServiceError::Internal(error.message))?,
+            };
             let effective_auto_approve_mode = if write_access.is_read_only() {
                 agents::AgentAutoApproveMode::Off
             } else {

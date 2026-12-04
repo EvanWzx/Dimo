@@ -473,7 +473,8 @@ impl AgentConnectionRunner {
                 },
             );
         }
-        servers
+        let mounted_mcps = self.mounted_mcps_for_session(session_id).await;
+        crate::read_only::filter_acp_mcp_servers(servers, self.snapshot.write_access, &mounted_mcps)
     }
 
     pub(in crate::manager) async fn session_mcp_servers(&self) -> Vec<acp::schema::v1::McpServer> {
@@ -503,7 +504,7 @@ impl AgentConnectionRunner {
                 }
             }
         }
-        servers
+        crate::read_only::filter_acp_mcp_servers(servers, self.snapshot.write_access, &[])
     }
 
     fn omp_assigned_session_servers(

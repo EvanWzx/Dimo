@@ -131,6 +131,8 @@ impl AgentConnectionRunner {
                         preferences.wants_prompt_suggestions,
                     )
                     .await;
+                    self.record_mounted_mcps(session_id, &preferences.mounted_mcps)
+                        .await;
                     self.store_preferred_controls(session_id, preferences).await;
                     let result = match self
                         .ensure_acp_session(&conn, &working_dir, session_id, companion_capabilities)
@@ -192,6 +194,8 @@ impl AgentConnectionRunner {
                         preferences.wants_prompt_suggestions,
                     )
                     .await;
+                    self.record_mounted_mcps(session_id, &preferences.mounted_mcps)
+                        .await;
                     self.store_preferred_controls(session_id, preferences).await;
                     let result = self
                         .load_or_new_acp_session(
@@ -236,6 +240,7 @@ impl AgentConnectionRunner {
                             wants_prompt_suggestions: self
                                 .wants_prompt_suggestions(session_id)
                                 .await,
+                            mounted_mcps: self.mounted_mcps_for_session(session_id).await,
                         },
                     )
                     .await;

@@ -14,7 +14,7 @@
     },
     "crates/server/src/host/collaboration.rs": {
       "sqlx": 25,
-      "pool": 91,
+      "pool": 90,
       "reason": "协作域 role/team/space 直接读写库；J4 协作收核时随 CollaborationHost 一起迁出"
     },
     "crates/server/src/host/conversation.rs": {
@@ -89,7 +89,7 @@
     },
     "crates/server/src/host/surface.rs": {
       "sqlx": 41,
-      "pool": 87,
+      "pool": 86,
       "reason": "artifact / app.surface 及 Agent 管理操作恢复与取消直连池（含 9 处 #[cfg(test)] 内存库测试 SQL），待 J4 端口化收紧"
     },
     "crates/server/src/host/workspace_parity.rs": {

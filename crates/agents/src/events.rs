@@ -292,6 +292,10 @@ pub struct SessionControlPreferences {
     /// sessions explicitly disable SDK post-turn prediction on Claude.
     #[serde(default)]
     pub wants_prompt_suggestions: bool,
+    /// Optional per-Bot MCP server allowlist (from `collaboration_members.mounted_mcps_json`).
+    /// Empty means no additional allowlist restriction beyond `write_access`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mounted_mcps: Vec<String>,
 }
 
 impl SessionControlPreferences {
@@ -322,6 +326,7 @@ impl SessionControlPreferences {
             mode,
             config,
             wants_prompt_suggestions: false,
+            mounted_mcps: Vec::new(),
         }
     }
 }

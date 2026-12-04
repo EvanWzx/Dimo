@@ -426,6 +426,95 @@ pub fn decide_read_only_permission_response(
     }
 }
 
+/// Returns `true` when `server_name` is an internal Dimo companion MCP server
+/// required for Space/session messaging (its individual mutating tools remain
+/// guarded by `decide_read_only_permission_response`).
+fn is_builtin_dimo_companion_mcp(lower_name: &str) -> bool {
+    matches!(
+        lower_name,
+        "dimo-session-mcp" | "dimo-delegation-mcp" | "dimo-superagent-mcp"
+    )
+}
+
+/// Decides whether an MCP server named `server_name` may be attached to a
+/// session with `write_access` and optional per-Bot `mounted_mcps` allowlist.
+///
+/// - Internal Dimo companion MCPs remain attached so Space read/messaging stays
+///   functional (their mutating tools are auto-denied at the permission layer).
+/// - For `WriteAccess::ReadOnly`, external MCP servers whose names indicate
+///   desktop/host mutation (`computer-use`, `shell`, `terminal`, `bash`,
+///   `filesystem`, `file-write`, `git-write`, `exec`, `write`) are stripped.
+/// - When `mounted_mcps` is non-empty, only explicitly listed external MCP
+///   servers (case-insensitive trimmed match) are attached.
+pub fn mcp_server_allowed_for_member(
+    server_name: &str,
+    write_access: api_types::WriteAccess,
+    mounted_mcps: &[String],
+) -> bool {
+    let lower = server_name.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return false;
+    }
+    if is_builtin_dimo_companion_mcp(&lower) {
+        return true;
+    }
+    if write_access.is_read_only() {
+        const BLOCKED_READ_ONLY_MCP_MARKERS: &[&str] = &[
+            "computer-use",
+            "computer_use",
+            "shell",
+            "terminal",
+            "bash",
+            "filesystem",
+            "file-write",
+            "file_write",
+            "fs-write",
+            "fs_write",
+            "git-write",
+            "git_write",
+            "write",
+            "exec",
+        ];
+        if BLOCKED_READ_ONLY_MCP_MARKERS
+            .iter()
+            .any(|marker| lower.contains(marker))
+        {
+            return false;
+        }
+    }
+    if !mounted_mcps.is_empty() {
+        return mounted_mcps
+            .iter()
+            .any(|allowed| allowed.trim().eq_ignore_ascii_case(&lower));
+    }
+    true
+}
+
+/// Filters ACP `McpServer` entries according to `write_access` and per-Bot
+/// `mounted_mcps` allowlist before `session/new`, `session/resume`, `session/load`,
+/// or native engine startup.
+pub fn filter_acp_mcp_servers(
+    servers: Vec<agent_client_protocol::schema::v1::McpServer>,
+    write_access: api_types::WriteAccess,
+    mounted_mcps: &[String],
+) -> Vec<agent_client_protocol::schema::v1::McpServer> {
+    if !write_access.is_read_only() && mounted_mcps.is_empty() {
+        return servers;
+    }
+    servers
+        .into_iter()
+        .filter(|server| {
+            let name = match server {
+                agent_client_protocol::schema::v1::McpServer::Stdio(s) => s.name.as_str(),
+                agent_client_protocol::schema::v1::McpServer::Http(s) => s.name.as_str(),
+                agent_client_protocol::schema::v1::McpServer::Sse(s) => s.name.as_str(),
+                _ => return !write_access.is_read_only() && mounted_mcps.is_empty(),
+            };
+            mcp_server_allowed_for_member(name, write_access, mounted_mcps)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -568,6 +657,7 @@ mod tests {
                 },
             ],
             wants_prompt_suggestions: false,
+            mounted_mcps: Vec::new(),
         };
         enforce_read_only_launch_policy(
             WriteAccess::ReadOnly,
@@ -649,5 +739,65 @@ mod tests {
                 "read-safe tool {title} should not be auto-denied"
             );
         }
+    }
+
+    #[test]
+    fn read_only_mcp_filter_blocks_mutating_external_servers_and_enforces_allowlist() {
+        use agent_client_protocol::schema::v1::{McpServer, McpServerStdio};
+
+        let make_stdio = |name: &str| McpServer::Stdio(McpServerStdio::new(name, "/bin/true"));
+        let servers = vec![
+            make_stdio("dimo-session-mcp"),
+            make_stdio("vibex-plugin-computer-use"),
+            make_stdio("local-shell-mcp"),
+            make_stdio("quant-market-data"),
+            make_stdio("github-readonly"),
+        ];
+
+        // ReadOnly without allowlist strips computer-use & shell, keeps built-in + safe servers.
+        let ro_filtered = filter_acp_mcp_servers(servers.clone(), api_types::WriteAccess::ReadOnly, &[]);
+        let ro_names: Vec<&str> = ro_filtered
+            .iter()
+            .filter_map(|s| match s {
+                McpServer::Stdio(stdio) => Some(stdio.name.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            ro_names,
+            vec!["dimo-session-mcp", "quant-market-data", "github-readonly"]
+        );
+
+        // ReadOnly WITH allowlist keeps built-in companion + only listed safe servers (even if allowlist tried to include computer-use!).
+        let allowlist = vec![
+            "quant-market-data".to_string(),
+            "vibex-plugin-computer-use".to_string(),
+        ];
+        let ro_allow_filtered =
+            filter_acp_mcp_servers(servers.clone(), api_types::WriteAccess::ReadOnly, &allowlist);
+        let ro_allow_names: Vec<&str> = ro_allow_filtered
+            .iter()
+            .filter_map(|s| match s {
+                McpServer::Stdio(stdio) => Some(stdio.name.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ro_allow_names, vec!["dimo-session-mcp", "quant-market-data"]);
+
+        // Writable WITH allowlist enforces allowlist cleanly.
+        let writable_allow = vec!["github-readonly".to_string()];
+        let w_filtered = filter_acp_mcp_servers(
+            servers,
+            api_types::WriteAccess::WriteIsolated,
+            &writable_allow,
+        );
+        let w_names: Vec<&str> = w_filtered
+            .iter()
+            .filter_map(|s| match s {
+                McpServer::Stdio(stdio) => Some(stdio.name.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(w_names, vec!["dimo-session-mcp", "github-readonly"]);
     }
 }

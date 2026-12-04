@@ -92,6 +92,8 @@ pub(in crate::manager) struct AgentConnectionRunner {
     pub(in crate::manager) disconnect_tx: Option<mpsc::Sender<AgentConnectionCommand>>,
     pub(in crate::manager) session_wants_prompt_suggestions:
         Arc<RwLock<HashMap<AgentSessionId, bool>>>,
+    pub(in crate::manager) session_mounted_mcps:
+        Arc<RwLock<HashMap<AgentSessionId, Vec<String>>>>,
 }
 
 /// Non-standard wire surface an ACP agent requires for its vendor-advertised
@@ -329,6 +331,7 @@ impl AgentConnectionRunner {
             read_only_violated: Arc::new(AtomicBool::new(false)),
             disconnect_tx: None,
             session_wants_prompt_suggestions: Arc::new(RwLock::new(HashMap::new())),
+            session_mounted_mcps: Arc::new(RwLock::new(HashMap::new())),
         }
     }
 
@@ -564,6 +567,31 @@ impl AgentConnectionRunner {
             .write()
             .await
             .insert(session_id, preferences);
+    }
+
+    pub(in crate::manager) async fn record_mounted_mcps(
+        &self,
+        session_id: AgentSessionId,
+        mounted_mcps: &[String],
+    ) {
+        let mut map = self.session_mounted_mcps.write().await;
+        if mounted_mcps.is_empty() {
+            map.remove(&session_id);
+        } else {
+            map.insert(session_id, mounted_mcps.to_vec());
+        }
+    }
+
+    pub(in crate::manager) async fn mounted_mcps_for_session(
+        &self,
+        session_id: AgentSessionId,
+    ) -> Vec<String> {
+        self.session_mounted_mcps
+            .read()
+            .await
+            .get(&session_id)
+            .cloned()
+            .unwrap_or_default()
     }
 
     pub(in crate::manager) async fn run(

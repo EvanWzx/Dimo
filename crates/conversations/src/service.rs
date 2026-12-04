@@ -357,6 +357,21 @@ impl ConversationContext {
         .await
         .map_err(|error| ConversationServiceError::Internal(error.message))
     }
+
+    /// Resolve per-Bot `mounted_mcps` allowlist for `conversation_id`.
+    pub async fn member_mounted_mcps_for_conversation(
+        &self,
+        conversation_id: Uuid,
+    ) -> Result<Vec<String>, ConversationServiceError> {
+        Ok(crate::collaboration::load_conversation_member_profile(
+            &self.deployment.db().pool,
+            conversation_id,
+        )
+        .await
+        .map_err(|error| ConversationServiceError::Internal(error.message))?
+        .map(|profile| profile.mounted_mcps)
+        .unwrap_or_default())
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

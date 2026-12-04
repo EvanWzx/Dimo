@@ -1269,12 +1269,57 @@ pub async fn memory_context_text(
     query: Option<&str>,
     activity_limit: usize,
 ) -> Result<Option<String>, CollaborationError> {
+    if !crate::collaboration::member_memory_enabled_for_conversation(pool, conversation_id).await? {
+        return Ok(None);
+    }
     let Some(caller) = memory_caller(pool, conversation_id).await? else {
         return Ok(None);
     };
-    // Private entries only inside a private (direct) thread.
-    let activity = list_activity(pool, &caller.member_id, caller.private, activity_limit).await?;
-    let facts = search_facts(pool, &caller, query.unwrap_or_default(), DEFAULT_FACT_LIMIT).await?;
+    let current_project =
+        crate::collaboration::resolve_project_id_for_conversation(pool, conversation_id).await?;
+    let mut thread_project_cache: HashMap<String, Option<String>> = HashMap::new();
+
+    // Private entries only inside a private (direct) thread, and never leak
+    // activity from a different project into the current project's prompt.
+    let raw_activity = list_activity(pool, &caller.member_id, caller.private, activity_limit).await?;
+    let mut activity = Vec::with_capacity(raw_activity.len());
+    for entry in raw_activity {
+        if let Some(ref cur_proj) = current_project
+            && crate::collaboration::thread_belongs_to_other_project(
+                pool,
+                cur_proj,
+                &entry.thread_id,
+                &mut thread_project_cache,
+            )
+            .await?
+        {
+            continue;
+        }
+        activity.push(entry);
+    }
+
+    let raw_facts = search_facts(pool, &caller, query.unwrap_or_default(), DEFAULT_FACT_LIMIT).await?;
+    let mut facts = Vec::with_capacity(raw_facts.len());
+    for fact in raw_facts {
+        if let Some(ref cur_proj) = current_project {
+            let source_tid = match FactScope::parse(&fact.scope) {
+                Ok(FactScope::Thread(tid)) => Some(tid),
+                _ => fact.source_thread_id.clone(),
+            };
+            if let Some(tid) = source_tid.as_deref()
+                && crate::collaboration::thread_belongs_to_other_project(
+                    pool,
+                    cur_proj,
+                    tid,
+                    &mut thread_project_cache,
+                )
+                .await?
+            {
+                continue;
+            }
+        }
+        facts.push(fact);
+    }
     let topics = list_space_topics(&caller.thread_id).unwrap_or_default();
     let indexed_collection = list_indexed_space_collection_pointers(pool, &caller.thread_id).await;
     if activity.is_empty() && facts.is_empty() && topics.is_empty() && indexed_collection.is_empty()

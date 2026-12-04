@@ -21,6 +21,7 @@ use crate::ConversationRelationControl;
 mod collection;
 mod delivery;
 mod hot_group;
+mod project_context;
 mod prompt;
 mod reactions;
 mod roles;
@@ -80,7 +81,20 @@ pub use reactions::{
     canonical_space_message_id, list_space_reactions, list_space_reactions_batch,
     toggle_space_reaction,
 };
-pub use api_types::WriteAccess;
+pub use api_types::{
+    AssembledContextPreview, ContextLayerPreview, Department, MemberProfileView,
+    ProjectContextView, WriteAccess,
+};
+pub use project_context::{
+    DeskStageContext, FiveLayerContextInput, ProjectContextService, UpdateMemberProfile,
+    UpsertProjectContext, assemble_conversation_prompt_layers, assemble_five_layer_context,
+    invalidate_member_prompt_injections, load_conversation_member_profile, load_member_profile,
+    load_project_context, member_memory_enabled_for_conversation,
+    preview_member_five_layer_context, resolve_project_id_for_conversation,
+    resolve_project_id_for_thread, resolve_project_id_for_workspace, update_member_profile,
+    update_member_profile_with_write_access, upsert_project_context,
+};
+pub(crate) use project_context::thread_belongs_to_other_project;
 pub use roles::{
     BatchDeleteMemberTarget, BatchDeleteResult, CollaborationSpaceChangedEvent,
     ConversationListItem, ConversationPersonaView, CreateSpaceMemberRequest,

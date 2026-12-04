@@ -114,7 +114,10 @@ impl AgentConnectionRunner {
         let isolate_profile = launch_env
             .get("DIMO_ISOLATE_PROVIDER_PROFILE")
             .is_some_and(|value| value.trim() == "1");
-        let initial_mcp = self.build_native_session_mcp_json(None).await;
+        // Never pass unfiltered external MCP servers at process boot; each native
+        // session turn passes its own `write_access` + `mounted_mcps` filtered
+        // set via `build_native_session_mcp_json(Some(session_id))`.
+        let initial_mcp = json!({});
 
         let spec = EngineStartSpec {
             workspace_id: self.snapshot.workspace_id,
@@ -158,6 +161,8 @@ impl AgentConnectionRunner {
                         preferences.wants_prompt_suggestions,
                     )
                     .await;
+                    self.record_mounted_mcps(session_id, &preferences.mounted_mcps)
+                        .await;
                     self.store_preferred_controls(session_id, preferences).await;
                     let existing_real = self
                         .session_map
@@ -237,6 +242,8 @@ impl AgentConnectionRunner {
                         preferences.wants_prompt_suggestions,
                     )
                     .await;
+                    self.record_mounted_mcps(session_id, &preferences.mounted_mcps)
+                        .await;
                     self.store_preferred_controls(session_id, preferences).await;
                     *self.pending_session_id.lock().await = Some(session_id);
                     let is_placeholder = is_placeholder_engine_session_id(&external_session_id);
