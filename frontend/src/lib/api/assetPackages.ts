@@ -1,4 +1,6 @@
 import type {
+  AssetBundleExportResult,
+  AssetBundleImportResult,
   AssetKind,
   AssetPackageSyncSummary,
   AssetPackageView,
@@ -16,6 +18,13 @@ export interface AssetPackageExportParams {
   assetId?: string;
   memberId?: string;
   manifestJson?: string;
+  forbiddenTerms?: string[];
+}
+
+export interface AssetPackageExportZipParams {
+  assetIds: string[];
+  rootAssetId?: string;
+  fileName?: string;
   forbiddenTerms?: string[];
 }
 
@@ -54,6 +63,25 @@ export const assetPackagesApi = {
         ? { forbiddenTerms: params.forbiddenTerms }
         : {}),
     })) as ExportSanitizeReport;
+  },
+
+  async exportZip(
+    params: AssetPackageExportZipParams
+  ): Promise<AssetBundleExportResult> {
+    return (await getBackendTransport().call('asset.package.export_zip', {
+      assetIds: params.assetIds,
+      ...(params.rootAssetId ? { rootAssetId: params.rootAssetId } : {}),
+      ...(params.fileName ? { fileName: params.fileName } : {}),
+      ...(params.forbiddenTerms && params.forbiddenTerms.length > 0
+        ? { forbiddenTerms: params.forbiddenTerms }
+        : {}),
+    })) as AssetBundleExportResult;
+  },
+
+  async importZip(zipBase64: string): Promise<AssetBundleImportResult> {
+    return (await getBackendTransport().call('asset.package.import_zip', {
+      zipBase64,
+    })) as AssetBundleImportResult;
   },
 
   async setEnabled(id: string, enabled: boolean): Promise<AssetPackageView> {

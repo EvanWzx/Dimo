@@ -1,23 +1,36 @@
 import {
   CheckCircle2,
-  Copy,
+  Download,
   Package,
   RefreshCw,
   Search,
   ShieldAlert,
-  ShieldCheck,
+  Upload,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+} from 'react';
 import type {
+  AssetBundleImportResult,
   AssetKind,
   AssetPackageView,
-  ExportSanitizeReport,
 } from 'shared/types';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { assetPackagesApi } from '@/lib/api/assetPackages';
+import { getDesktopShell } from '@/lib/desktopShell';
 import { cn } from '@/lib/utils';
+
+import {
+  AssetPackageExportDialog,
+  resolveExportCandidates,
+} from './AssetPackageExportDialog';
 
 type KindFilter = 'all' | AssetKind;
 
@@ -31,27 +44,21 @@ const KIND_TABS: readonly { value: KindFilter; label: string }[] = [
 ];
 
 const KIND_LABELS: Record<AssetKind, string> = {
-  flow_blueprint: 'FlowBlueprint',
-  domain_pack: 'DomainPack',
-  role: 'Role',
-  skill: 'Skill',
-  mcp_pack: 'McpPack',
+  flow_blueprint: '流程范式',
+  domain_pack: '领域包',
+  role: '岗位原型',
+  skill: '技能包',
+  mcp_pack: 'MCP 权限组',
 };
 
-const DIRTY_SAMPLE_MANIFEST = JSON.stringify(
-  {
-    schema_version: '1.0',
-    id: 'local/role/leaky-sample@1.0.0',
-    kind: 'role',
-    title: '含本机路径与密钥的泄漏样例',
-    summary:
-      '读取 /mnt/d/WSL/projects/quant-analysis/AGENTS.md 并携带 sk-test1234567890abcdef',
-    engine_tier: 'reasoning_review',
-    private_rules_md: '项目私有红线绝不允许进入 L2 资产包',
-  },
-  null,
-  2
-);
+function encodeBytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
 
 function formatError(cause: unknown): string {
   if (cause instanceof Error && cause.message.trim()) return cause.message;
@@ -63,28 +70,28 @@ export function AssetPackagesSettings() {
   const [packages, setPackages] = useState<AssetPackageView[]>([]);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [syncNotice, setSyncNotice] = useState('');
+  const [importResult, setImportResult] =
+    useState<AssetBundleImportResult | null>(null);
 
   const [kindFilter, setKindFilter] = useState<KindFilter>('all');
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
-
-  const [exportMode, setExportMode] = useState<'selected' | 'custom'>(
-    'selected'
-  );
-  const [customDraftJson, setCustomDraftJson] = useState('');
-  const [forbiddenTermsInput, setForbiddenTermsInput] = useState('');
-  const [exportRunning, setExportRunning] = useState(false);
-  const [exportError, setExportError] = useState('');
-  const [exportReport, setExportReport] = useState<ExportSanitizeReport | null>(
-    null
-  );
-  const [copiedCleanJson, setCopiedCleanJson] = useState(false);
+  const [exportDialogOpen, setExportDialogOpen] = useState(false);
 
   const listSeqRef = useRef(0);
-  const exportSeqRef = useRef(0);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const shell = useMemo(() => {
+    try {
+      return getDesktopShell();
+    } catch {
+      return null;
+    }
+  }, []);
 
   const loadPackages = useCallback(async () => {
     const seq = ++listSeqRef.current;
@@ -118,6 +125,7 @@ export function AssetPackagesSettings() {
     setSyncing(true);
     setLoadError('');
     setSyncNotice('');
+    setImportResult(null);
     try {
       const summary = await assetPackagesApi.sync();
       if (listSeqRef.current !== seq) return;
@@ -141,6 +149,76 @@ export function AssetPackagesSettings() {
         setSyncing(false);
         setLoading(false);
       }
+    }
+  };
+
+  const runZipImportBytes = async (bytes: Uint8Array) => {
+    const seq = ++listSeqRef.current;
+    setImporting(true);
+    setLoadError('');
+    setSyncNotice('');
+    setImportResult(null);
+    try {
+      const base64 = encodeBytesToBase64(bytes);
+      const res = await assetPackagesApi.importZip(base64);
+      if (listSeqRef.current !== seq) return;
+      setImportResult(res);
+      if (res.passed && Array.isArray(res.packages)) {
+        setPackages(res.packages);
+        setSelectedId((prev) => {
+          if (prev && res.packages.some((item) => item.id === prev)) {
+            return prev;
+          }
+          return res.packages[0]?.id ?? null;
+        });
+      }
+    } catch (cause) {
+      if (listSeqRef.current !== seq) return;
+      setLoadError(formatError(cause));
+    } finally {
+      if (listSeqRef.current === seq) {
+        setImporting(false);
+        setLoading(false);
+      }
+    }
+  };
+
+  const handleImportClick = async () => {
+    if (importing) return;
+    if (shell?.kind === 'electron') {
+      try {
+        const picked = await shell.dialog.open({
+          title: '选择要导入注册的资产包 (.zip)',
+          multiple: false,
+          filters: [{ name: 'Dimo 资产包 (.zip)', extensions: ['zip'] }],
+        });
+        const path = Array.isArray(picked) ? picked[0] : picked;
+        if (!path) return;
+        const bytes = await shell.fs.readFile(path);
+        await runZipImportBytes(bytes);
+      } catch (cause) {
+        setLoadError(formatError(cause));
+      }
+      return;
+    }
+    fileInputRef.current?.click();
+  };
+
+  const handleWebFileSelected = async (
+    event: ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) {
+      setLoadError('所选 ZIP 文件超过 8 MiB 大小限制，无法导入');
+      return;
+    }
+    try {
+      const buffer = await file.arrayBuffer();
+      await runZipImportBytes(new Uint8Array(buffer));
+    } catch (cause) {
+      setLoadError(formatError(cause));
     }
   };
 
@@ -201,84 +279,27 @@ export function AssetPackagesSettings() {
     [filteredPackages, packages, selectedId]
   );
 
-  const runDryRunExport = async () => {
-    if (exportRunning) return;
-    const seq = ++exportSeqRef.current;
-    setExportRunning(true);
-    setExportError('');
-    setExportReport(null);
-    setCopiedCleanJson(false);
-
-    const forbiddenTerms = forbiddenTermsInput
-      .split(/[,，\n]/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-
-    try {
-      const report =
-        exportMode === 'custom'
-          ? await assetPackagesApi.dryRunExport({
-              manifestJson: customDraftJson,
-              forbiddenTerms,
-            })
-          : selectedPackage
-            ? await assetPackagesApi.dryRunExport({
-                assetId: selectedPackage.id,
-                forbiddenTerms,
-              })
-            : null;
-      if (exportSeqRef.current !== seq) return;
-      if (!report) {
-        setExportError('请先选择一个资产包，或切换到自定义草稿进行校验');
-        return;
-      }
-      setExportReport(report);
-    } catch (cause) {
-      if (exportSeqRef.current !== seq) return;
-      setExportError(formatError(cause));
-    } finally {
-      if (exportSeqRef.current === seq) {
-        setExportRunning(false);
-      }
-    }
-  };
-
-  const invalidatePendingExport = () => {
-    exportSeqRef.current += 1;
-    setExportRunning(false);
-    setExportReport(null);
-    setExportError('');
-  };
-
-  const handleFillDirtySample = () => {
-    invalidatePendingExport();
-    setExportMode('custom');
-    setCustomDraftJson(DIRTY_SAMPLE_MANIFEST);
-    setForbiddenTermsInput('quant-analysis');
-  };
-
-  const handleLoadSelectedIntoDraft = () => {
-    if (!selectedPackage) return;
-    invalidatePendingExport();
-    setExportMode('custom');
-    setCustomDraftJson(selectedPackage.manifest_json);
-  };
-
-  const handleCopyCleanJson = async () => {
-    if (!exportReport?.sanitized_manifest_json) return;
-    try {
-      await navigator.clipboard.writeText(exportReport.sanitized_manifest_json);
-      setCopiedCleanJson(true);
-    } catch {
-      setCopiedCleanJson(false);
-    }
-  };
+  const relatedAssets = useMemo(() => {
+    if (!selectedPackage) return [];
+    return resolveExportCandidates(selectedPackage, packages).filter(
+      (item) => item.id !== selectedPackage.id
+    );
+  }, [packages, selectedPackage]);
 
   return (
     <div
       className="mx-auto flex max-w-6xl flex-col gap-4"
       data-testid="asset-packages-settings"
     >
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".zip,application/zip"
+        className="hidden"
+        data-testid="asset-import-file-input"
+        onChange={(event) => void handleWebFileSelected(event)}
+      />
+
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
@@ -287,16 +308,16 @@ export function AssetPackagesSettings() {
               资产包（AssetPackage）
             </h1>
             <span className="rounded-full border border-[var(--border-subtle)] bg-muted/60 px-2 py-0.5 text-[11px] tabular-nums text-muted-foreground">
-              L2 本地库 · {packages.length} 项
+              已注册 {packages.length} 项
             </span>
           </div>
           <p className="text-xs text-muted-foreground">
-            管理可跨项目复用的 5 类声明式资产包（仅含 Layer 1–3；本机路径、密钥与
-            Layer 4/5 项目私有上下文由 ExportSanitizer 硬门禁物理隔离）。
+            管理可跨项目复用的流程范式、领域包、岗位原型、技能与 MCP
+            权限组。支持导入 .zip 一键注册，或选择资产包执行脱敏导出为标准 .zip。
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {syncNotice ? (
             <span
               className="text-xs text-emerald-600 dark:text-emerald-400"
@@ -305,6 +326,17 @@ export function AssetPackagesSettings() {
               {syncNotice}
             </span>
           ) : null}
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            data-testid="asset-import-zip-btn"
+            disabled={importing}
+            onClick={() => void handleImportClick()}
+          >
+            <Upload className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+            {importing ? '导入校验中…' : '导入资产包 (.zip)'}
+          </Button>
           <Button
             type="button"
             variant="outline"
@@ -317,7 +349,7 @@ export function AssetPackagesSettings() {
               className={cn('mr-1.5 h-3.5 w-3.5', syncing && 'animate-spin')}
               aria-hidden="true"
             />
-            {syncing ? '扫描同步中…' : '重新扫描本地资产'}
+            {syncing ? '扫描中…' : '重新扫描'}
           </Button>
         </div>
       </div>
@@ -328,6 +360,78 @@ export function AssetPackagesSettings() {
           data-testid="asset-load-error"
         >
           {loadError}
+        </div>
+      ) : null}
+
+      {importResult ? (
+        <div
+          className={cn(
+            'space-y-2 rounded-[var(--radius)] border px-3 py-2.5 text-xs',
+            importResult.passed
+              ? 'border-emerald-500/40 bg-emerald-500/5'
+              : 'border-destructive/50 bg-destructive/5'
+          )}
+          data-testid="asset-import-result"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 font-medium">
+              {importResult.passed ? (
+                <>
+                  <CheckCircle2
+                    className="h-4 w-4 text-emerald-600 dark:text-emerald-400"
+                    aria-hidden="true"
+                  />
+                  <span className="text-emerald-700 dark:text-emerald-300">
+                    导入完成：已通过脱敏安检并注册 {importResult.imported_count}{' '}
+                    个资产包
+                  </span>
+                </>
+              ) : (
+                <>
+                  <ShieldAlert
+                    className="h-4 w-4 text-destructive"
+                    aria-hidden="true"
+                  />
+                  <span className="text-destructive">
+                    导入已拦截：ZIP 内存在 {importResult.violations.length}{' '}
+                    项不合规或敏感信息
+                  </span>
+                </>
+              )}
+            </div>
+            <button
+              type="button"
+              className="text-[11px] text-muted-foreground hover:text-foreground"
+              onClick={() => setImportResult(null)}
+            >
+              关闭提示
+            </button>
+          </div>
+          {importResult.warnings.length > 0 ? (
+            <ul className="space-y-1 text-[11px] text-amber-700 dark:text-amber-300">
+              {importResult.warnings.map((warn, idx) => (
+                <li key={`warn-${idx}`}>提示：{warn}</li>
+              ))}
+            </ul>
+          ) : null}
+          {importResult.violations.length > 0 ? (
+            <ul className="space-y-1">
+              {importResult.violations.map((v, idx) => (
+                <li
+                  key={`${v.rule}-${v.field_path}-${idx}`}
+                  className="rounded border border-destructive/30 bg-background/80 px-2 py-1 text-[11px]"
+                >
+                  <span className="mr-1.5 rounded bg-destructive/15 px-1 py-0.5 font-mono text-[10px] font-semibold text-destructive">
+                    {v.rule}
+                  </span>
+                  <code className="mr-1.5 font-mono text-[10px]">
+                    {v.field_path}
+                  </code>
+                  <span>{v.message}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </div>
       ) : null}
 
@@ -371,7 +475,7 @@ export function AssetPackagesSettings() {
           <Input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="搜索资产 ID、标题或算力档位…"
+            placeholder="搜索资产名称、摘要或 ID…"
             aria-label="搜索资产包"
             className="h-8 pl-8 text-xs"
           />
@@ -404,10 +508,7 @@ export function AssetPackagesSettings() {
                       ? 'border-primary/60 bg-primary/5'
                       : 'border-[var(--border-subtle)] bg-[var(--surface-control-solid)]/40 hover:border-foreground/30'
                   )}
-                  onClick={() => {
-                    setSelectedId(pkg.id);
-                    invalidatePendingExport();
-                  }}
+                  onClick={() => setSelectedId(pkg.id)}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 space-y-0.5">
@@ -418,11 +519,6 @@ export function AssetPackagesSettings() {
                         <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
                           {KIND_LABELS[pkg.kind]}
                         </span>
-                        {pkg.engine_tier ? (
-                          <span className="rounded border border-[var(--border-subtle)] bg-background/80 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                            tier:{pkg.engine_tier}
-                          </span>
-                        ) : null}
                       </div>
                       <p className="truncate font-mono text-[11px] text-muted-foreground">
                         {pkg.id}
@@ -460,26 +556,42 @@ export function AssetPackagesSettings() {
         <div className="space-y-4 lg:col-span-7">
           {selectedPackage ? (
             <div
-              className="space-y-3 rounded-[var(--radius)] border border-[var(--border-subtle)] bg-[var(--surface-control-solid)]/40 p-3.5"
+              className="space-y-4 rounded-[var(--radius)] border border-[var(--border-subtle)] bg-[var(--surface-control-solid)]/40 p-4"
               data-testid="asset-detail-panel"
             >
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-semibold text-foreground">
-                    {selectedPackage.title}
-                  </h2>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-sm font-semibold text-foreground">
+                      {selectedPackage.title}
+                    </h2>
+                    <span className="rounded bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+                      {KIND_LABELS[selectedPackage.kind]}
+                    </span>
+                    <span className="rounded border border-[var(--border-subtle)] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-muted-foreground">
+                      v{selectedPackage.version}
+                    </span>
+                  </div>
                   <p className="font-mono text-[11px] text-muted-foreground">
                     {selectedPackage.id}
                   </p>
                 </div>
-                <span className="rounded bg-muted px-2 py-0.5 font-mono text-[10px] tabular-nums text-muted-foreground">
-                  v{selectedPackage.version} · {selectedPackage.digest.slice(0, 10)}
-                </span>
+
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  data-testid="open-export-dialog-btn"
+                  onClick={() => setExportDialogOpen(true)}
+                >
+                  <Download className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                  脱敏导出
+                </Button>
               </div>
 
-              <div className="grid grid-cols-1 gap-2 rounded-[var(--radius-inner)] border border-[var(--border-subtle)] bg-background/60 p-2.5 text-xs">
+              <div className="space-y-2.5 rounded-[var(--radius-inner)] border border-[var(--border-subtle)] bg-background/70 p-3 text-xs">
                 <div>
-                  <span className="font-medium text-foreground">L0 摘要：</span>
+                  <span className="font-medium text-foreground">定位摘要：</span>
                   <span className="text-muted-foreground">
                     {selectedPackage.summary}
                   </span>
@@ -487,16 +599,16 @@ export function AssetPackagesSettings() {
                 {selectedPackage.trigger_hint ? (
                   <div>
                     <span className="font-medium text-foreground">
-                      L1 触发条件：
+                      适用场景：
                     </span>
                     <span className="text-muted-foreground">
                       {selectedPackage.trigger_hint}
                     </span>
                   </div>
                 ) : null}
-                <div className="flex flex-wrap gap-3 text-[11px] text-muted-foreground">
+                <div className="flex flex-wrap gap-4 text-[11px] text-muted-foreground">
                   <span>
-                    逻辑算力档位 (I9 槽位)：
+                    逻辑算力档位：
                     <code className="ml-1 font-mono text-foreground">
                       {selectedPackage.engine_tier ?? 'default'}
                     </code>
@@ -510,251 +622,57 @@ export function AssetPackagesSettings() {
                 </div>
               </div>
 
-              <div className="space-y-1">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-medium text-muted-foreground">
-                    声明清单（asset.json）
+              {relatedAssets.length > 0 ? (
+                <div className="space-y-1.5">
+                  <span className="text-xs font-medium text-foreground">
+                    关联组合资产（脱敏导出时默认一并打包，可自由反勾选）
                   </span>
-                  <button
-                    type="button"
-                    className="text-[11px] text-primary hover:underline"
-                    onClick={handleLoadSelectedIntoDraft}
-                  >
-                    载入到下方脱敏测试草稿
-                  </button>
+                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                    {relatedAssets.map((rel) => (
+                      <div
+                        key={rel.id}
+                        className="rounded-[var(--radius-inner)] border border-[var(--border-subtle)] bg-background/60 px-2.5 py-2 text-xs"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate font-medium text-foreground">
+                            {rel.title}
+                          </span>
+                          <span className="shrink-0 rounded bg-muted px-1 py-0.5 text-[10px] text-muted-foreground">
+                            {KIND_LABELS[rel.kind]}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 line-clamp-1 text-[11px] text-muted-foreground">
+                          {rel.summary}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-                <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-[var(--radius-inner)] border border-[var(--border-subtle)] bg-muted/40 p-2.5 font-mono text-[11px] text-foreground">
+              ) : null}
+
+              <details className="rounded-[var(--radius-inner)] border border-[var(--border-subtle)] bg-background/40 px-3 py-2">
+                <summary className="cursor-pointer select-none text-[11px] font-medium text-muted-foreground hover:text-foreground">
+                  查看技术清单（asset.json · 摘要 {selectedPackage.digest.slice(0, 10)}）
+                </summary>
+                <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap break-words rounded bg-muted/40 p-2.5 font-mono text-[11px] text-foreground">
                   {selectedPackage.manifest_json}
                 </pre>
-              </div>
+              </details>
             </div>
-          ) : null}
-
-          <div
-            className="space-y-3 rounded-[var(--radius)] border border-[var(--border-subtle)] bg-[var(--surface-control-solid)]/40 p-3.5"
-            data-testid="export-sanitizer-panel"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <ShieldCheck
-                  className="h-4 w-4 text-primary"
-                  aria-hidden="true"
-                />
-                <h3 className="text-xs font-semibold text-foreground">
-                  脱敏试导出校验（ExportSanitizer）
-                </h3>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  data-testid="export-mode-selected"
-                  onClick={() => {
-                    setExportMode('selected');
-                    invalidatePendingExport();
-                  }}
-                  className={cn(
-                    'rounded-[var(--radius-inner)] border px-2 py-0.5 text-[11px] transition-colors',
-                    exportMode === 'selected'
-                      ? 'border-primary/50 bg-primary/10 font-medium text-foreground'
-                      : 'border-[var(--border-subtle)] text-muted-foreground hover:text-foreground'
-                  )}
-                >
-                  校验选中资产包
-                </button>
-                <button
-                  type="button"
-                  data-testid="export-mode-custom"
-                  onClick={() => {
-                    setExportMode('custom');
-                    if (!customDraftJson && selectedPackage) {
-                      setCustomDraftJson(selectedPackage.manifest_json);
-                    }
-                    invalidatePendingExport();
-                  }}
-                  className={cn(
-                    'rounded-[var(--radius-inner)] border px-2 py-0.5 text-[11px] transition-colors',
-                    exportMode === 'custom'
-                      ? 'border-primary/50 bg-primary/10 font-medium text-foreground'
-                      : 'border-[var(--border-subtle)] text-muted-foreground hover:text-foreground'
-                  )}
-                >
-                  自定义草稿试测
-                </button>
-              </div>
+          ) : (
+            <div className="rounded-[var(--radius)] border border-dashed border-[var(--border-subtle)] p-8 text-center text-xs text-muted-foreground">
+              请从左侧选择一个资产包查看详情或执行脱敏导出
             </div>
-
-            {exportMode === 'custom' ? (
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] text-muted-foreground">
-                    编辑或粘贴候选 `asset.json`（测试绝对路径、密钥或私有字段拦截）
-                  </span>
-                  <button
-                    type="button"
-                    data-testid="fill-dirty-sample-btn"
-                    className="text-[11px] font-medium text-amber-600 hover:underline dark:text-amber-400"
-                    onClick={handleFillDirtySample}
-                  >
-                    填入敏感路径/密钥负例
-                  </button>
-                </div>
-                <textarea
-                  value={customDraftJson}
-                  onChange={(event) => setCustomDraftJson(event.target.value)}
-                  rows={7}
-                  aria-label="候选资产清单 JSON"
-                  data-testid="export-custom-draft-textarea"
-                  placeholder='{"id": "local/role/example@1.0.0", "kind": "role", ...}'
-                  className="w-full rounded-[var(--radius-inner)] border border-[var(--border-subtle)] bg-background p-2 font-mono text-[11px] text-foreground focus:border-primary focus:outline-none"
-                />
-              </div>
-            ) : (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-inner)] border border-[var(--border-subtle)] bg-background/60 px-2.5 py-2 text-[11px] text-muted-foreground">
-                <span>
-                  待校验目标：
-                  <code className="ml-1 font-mono text-foreground">
-                    {selectedPackage?.id ?? '（未选择）'}
-                  </code>
-                </span>
-                <button
-                  type="button"
-                  data-testid="quick-dirty-sample-btn"
-                  className="font-medium text-amber-600 hover:underline dark:text-amber-400"
-                  onClick={handleFillDirtySample}
-                >
-                  一键测敏感路径/密钥拦截
-                </button>
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center gap-2">
-              <Input
-                value={forbiddenTermsInput}
-                onChange={(event) => setForbiddenTermsInput(event.target.value)}
-                placeholder="可选：额外禁止泄露的项目词（逗号分隔，如 quant-analysis）"
-                aria-label="额外禁止泄露的项目词"
-                className="h-8 flex-1 text-xs"
-              />
-              <Button
-                type="button"
-                variant="primary"
-                size="sm"
-                data-testid="run-dry-run-export-btn"
-                disabled={exportRunning}
-                onClick={() => void runDryRunExport()}
-              >
-                {exportRunning ? '脱敏校验中…' : '脱敏试导出'}
-              </Button>
-            </div>
-
-            {exportError ? (
-              <p
-                className="text-xs text-destructive"
-                data-testid="export-error-msg"
-              >
-                {exportError}
-              </p>
-            ) : null}
-
-            {exportReport ? (
-              <div
-                className={cn(
-                  'space-y-2.5 rounded-[var(--radius-inner)] border p-3',
-                  exportReport.passed
-                    ? 'border-emerald-500/40 bg-emerald-500/5'
-                    : 'border-destructive/50 bg-destructive/5'
-                )}
-                data-testid="export-sanitize-report"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold">
-                    {exportReport.passed ? (
-                      <>
-                        <CheckCircle2
-                          className="h-4 w-4 text-emerald-600 dark:text-emerald-400"
-                          aria-hidden="true"
-                        />
-                        <span className="text-emerald-700 dark:text-emerald-300">
-                          脱敏校验通过（可安全导出）
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        <ShieldAlert
-                          className="h-4 w-4 text-destructive"
-                          aria-hidden="true"
-                        />
-                        <span className="text-destructive">
-                          导出已阻断（命中 {exportReport.violations.length}{' '}
-                          项风险）
-                        </span>
-                      </>
-                    )}
-                  </div>
-                  <span className="text-[11px] tabular-nums text-muted-foreground">
-                    校验范围：Layer {exportReport.checked_layers.join(' / ')}
-                    （已物理剥离 Layer 4 / 5）
-                  </span>
-                </div>
-
-                {exportReport.violations.length > 0 ? (
-                  <ul
-                    className="space-y-1.5"
-                    data-testid="export-violations-list"
-                  >
-                    {exportReport.violations.map((v, idx) => (
-                      <li
-                        key={`${v.rule}-${v.field_path}-${idx}`}
-                        className="rounded-[var(--radius-inner)] border border-destructive/30 bg-background/80 p-2 text-[11px]"
-                      >
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="rounded bg-destructive/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-destructive">
-                            {v.rule}
-                          </span>
-                          <code className="font-mono text-[10px] text-foreground">
-                            {v.field_path}
-                          </code>
-                        </div>
-                        <p className="mt-1 text-foreground">{v.message}</p>
-                        {v.matched_excerpt ? (
-                          <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">
-                            脱敏摘录：{v.matched_excerpt}
-                          </p>
-                        ) : null}
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-
-                {exportReport.passed && exportReport.sanitized_manifest_json ? (
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-medium text-muted-foreground">
-                        干净导出产物（可直接归档至本地 L2 资产库）
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyCleanJson()}
-                        className="inline-flex items-center gap-1 text-[11px] text-primary hover:underline"
-                      >
-                        <Copy className="h-3 w-3" aria-hidden="true" />
-                        {copiedCleanJson ? '已复制' : '复制 JSON'}
-                      </button>
-                    </div>
-                    <pre
-                      className="max-h-44 overflow-auto whitespace-pre-wrap break-words rounded-[var(--radius-inner)] border border-[var(--border-subtle)] bg-background p-2 font-mono text-[11px] text-foreground"
-                      data-testid="export-sanitized-output"
-                    >
-                      {exportReport.sanitized_manifest_json}
-                    </pre>
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
+          )}
         </div>
       </div>
+
+      <AssetPackageExportDialog
+        open={exportDialogOpen}
+        rootPackage={selectedPackage}
+        allPackages={packages}
+        onClose={() => setExportDialogOpen(false)}
+      />
     </div>
   );
 }
