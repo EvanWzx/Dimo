@@ -65,6 +65,7 @@ async fn run_agent_fixture_gate(
             session_id: AgentSessionId::new(),
             acp_session_id: String::new(),
             auto_approve_mode: AgentAutoApproveMode::Off,
+            write_access: Default::default(),
             env: HashMap::new(),
             preferences: Default::default(),
         })
@@ -181,6 +182,7 @@ async fn run_agent_fixture_gate(
             session_id: resumed_session_id,
             external_session_id: format!("{agent_id}-resume-session"),
             auto_approve_mode: AgentAutoApproveMode::Off,
+            write_access: Default::default(),
             env: HashMap::new(),
             preferences: Default::default(),
         })
@@ -361,6 +363,7 @@ async fn missing_acp_program_fails_with_actionable_error_not_raw_enoent() {
             working_dir: PathBuf::from("fixture-workspace/missing-acp"),
             additional_directories: Vec::new(),
             auto_approve_mode: AgentAutoApproveMode::Off,
+            write_access: Default::default(),
             env: HashMap::new(),
         })
         .await;
@@ -396,6 +399,7 @@ async fn prepare_session_emits_session_scoped_connecting_event_for_fresh_and_reb
             session_id,
             acp_session_id: String::new(),
             auto_approve_mode: AgentAutoApproveMode::Off,
+            write_access: Default::default(),
             env: HashMap::new(),
             preferences: Default::default(),
         })
@@ -436,6 +440,7 @@ async fn prepare_session_emits_session_scoped_connecting_event_for_fresh_and_reb
             session_id,
             external_session_id: prepared.session.acp_session_id.clone(),
             auto_approve_mode: AgentAutoApproveMode::Off,
+            write_access: Default::default(),
             env: HashMap::new(),
             preferences: Default::default(),
         })

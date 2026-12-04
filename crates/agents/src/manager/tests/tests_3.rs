@@ -1023,6 +1023,7 @@ pub(super) fn dummy_runner_for_agent(
             working_dir: PathBuf::from("C:/workspace"),
             additional_directories: Vec::new(),
             auto_approve_mode: AgentAutoApproveMode::default(),
+            write_access: Default::default(),
             env: HashMap::new(),
         },
         event_tx,

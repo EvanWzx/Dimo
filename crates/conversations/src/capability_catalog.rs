@@ -952,6 +952,7 @@ async fn refresh_open_capability_catalog_uncached(
                 session_id,
                 acp_session_id: String::new(),
                 auto_approve_mode: launch.auto_approve_mode,
+                write_access: agents::WriteAccess::default(),
                 env: launch.env.clone(),
                 preferences: Default::default(),
             })

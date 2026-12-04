@@ -535,12 +535,153 @@ pub struct MemberWritePlan {
 }
 
 impl MemberWritePlan {
+    /// True when this member is hard-locked to read-only access.
+    pub fn is_read_only(&self) -> bool {
+        self.access.is_read_only()
+    }
+
     /// True when this session must get its own worktree before writing.
     pub fn needs_isolated_workspace(&self) -> bool {
         self.access == MemberWriteAccess::WriteIsolated
             && !self.primary
             && self.isolated_workspace_id.is_none()
     }
+}
+
+/// Resolves the effective `WriteAccess` for `conversation_id`.
+///
+/// - Checks direct collaboration member binding for `conversation_id`.
+/// - Walks `conversation_relations` ancestors (delegation, fork, workflow_step,
+///   spawned) so any child session launched by a `read_only` Bot inherits
+///   `WriteAccess::ReadOnly` and cannot escape read-only via delegation (N4).
+/// - Database lookup errors are propagated (fail-closed) so callers never
+///   silently treat a `read_only` Bot as writable on error.
+pub async fn member_write_access_for_conversation(
+    pool: &SqlitePool,
+    conversation_id: Uuid,
+) -> Result<api_types::WriteAccess, CollaborationError> {
+    let mut visited = std::collections::HashSet::new();
+    let mut queue = std::collections::VecDeque::from([(conversation_id, 0_usize)]);
+    let mut direct_access: Option<api_types::WriteAccess> = None;
+
+    while let Some((current, depth)) = queue.pop_front() {
+        if depth > 16 || !visited.insert(current) {
+            continue;
+        }
+        if let Some(binding) = seat_binding(pool, current).await? {
+            let access: Option<String> =
+                sqlx::query_scalar("SELECT write_access FROM collaboration_members WHERE id = ?")
+                    .bind(&binding.member_id)
+                    .fetch_optional(pool)
+                    .await
+                    .map_err(db)?;
+            let Some(raw) = access else {
+                return Err(CollaborationError::new(
+                    "not_found",
+                    format!("collaboration member {} was not found", binding.member_id),
+                ));
+            };
+            let parsed = api_types::WriteAccess::parse(&raw).ok_or_else(|| {
+                CollaborationError::new(
+                    "invalid_write_access",
+                    format!("unrecognized write_access value '{raw}'"),
+                )
+            })?;
+            if parsed.is_read_only() {
+                return Ok(api_types::WriteAccess::ReadOnly);
+            }
+            if current == conversation_id {
+                direct_access = Some(parsed);
+            }
+        }
+        let parent_rows: Vec<String> = sqlx::query_scalar(
+            "SELECT parent_conversation_id FROM conversation_relations
+             WHERE child_conversation_id = ?",
+        )
+        .bind(current.to_string())
+        .fetch_all(pool)
+        .await
+        .map_err(db)?;
+        for parent_raw in parent_rows {
+            if let Ok(parent_id) = Uuid::parse_str(&parent_raw)
+                && !visited.contains(&parent_id)
+            {
+                queue.push_back((parent_id, depth + 1));
+            }
+        }
+    }
+
+    Ok(direct_access.unwrap_or(api_types::WriteAccess::WriteIsolated))
+}
+
+/// Collects every conversation ID belonging to `member_id` plus all transitive
+/// descendant conversations (up to depth 16, cycle-safe) in `conversation_relations`.
+pub(crate) async fn member_disconnect_conversation_ids(
+    pool: &SqlitePool,
+    member_id: &str,
+) -> std::collections::HashSet<Uuid> {
+    let Ok(rows) = identity::member_bindings(pool, member_id).await else {
+        return std::collections::HashSet::new();
+    };
+    let mut to_drop = std::collections::HashSet::new();
+    for row in rows {
+        if let Ok(root_id) = Uuid::parse_str(&row.conversation_id) {
+            to_drop.insert(root_id);
+            if let Ok(descendants) = sqlx::query_scalar::<_, String>(
+                "WITH RECURSIVE desc_tree(id, depth) AS (
+                     SELECT child_conversation_id, 1
+                     FROM conversation_relations
+                     WHERE parent_conversation_id = ?
+                   UNION
+                     SELECT cr.child_conversation_id, dt.depth + 1
+                     FROM conversation_relations cr
+                     JOIN desc_tree dt ON cr.parent_conversation_id = dt.id
+                     WHERE dt.depth < 16
+                 )
+                 SELECT DISTINCT id FROM desc_tree",
+            )
+            .bind(root_id.to_string())
+            .fetch_all(pool)
+            .await
+            {
+                for child in descendants {
+                    if let Ok(child_id) = Uuid::parse_str(&child) {
+                        to_drop.insert(child_id);
+                    }
+                }
+            }
+        }
+    }
+    to_drop
+}
+
+/// Disconnects all live runtime connections belonging to `member_id` and ALL
+/// transitive descendant conversations (`conversation_relations` recursive CTE)
+/// so a `write_access` tightening takes effect immediately across any nesting
+/// depth (N2 / P1-C).
+pub async fn disconnect_member_live_connections_with_runtime(
+    pool: &SqlitePool,
+    runtime: &agents::AgentRuntime,
+    member_id: &str,
+) {
+    let to_drop = member_disconnect_conversation_ids(pool, member_id).await;
+    for conv_id in to_drop {
+        let session_id = agents::AgentSessionId(conv_id);
+        if let Some(conn_id) = runtime.live_connection_id(session_id).await {
+            let _ = runtime.disconnect(conn_id).await;
+        }
+    }
+}
+
+/// True when `conversation_id` belongs to a collaboration `Bot` whose
+/// `write_access` is hard-locked to `read_only`.
+pub async fn is_member_read_only(
+    pool: &SqlitePool,
+    conversation_id: Uuid,
+) -> Result<bool, CollaborationError> {
+    Ok(member_write_access_for_conversation(pool, conversation_id)
+        .await?
+        .is_read_only())
 }
 
 /// Creates the worktree workspace for a WriteIsolated member session.
@@ -600,13 +741,14 @@ pub async fn execution_workspace_id(
     session_workspace_id: Uuid,
     provisioner: &dyn IsolatedWorkspaceProvisioner,
 ) -> Result<Uuid, CollaborationError> {
-    let existing_isolated = existing_isolated_workspace_id(pool, conversation_id).await?;
     let Some(plan) = plan_member_write(pool, conversation_id).await? else {
+        let existing_isolated = existing_isolated_workspace_id(pool, conversation_id).await?;
         return Ok(existing_isolated.unwrap_or(session_workspace_id));
     };
     if plan.access != MemberWriteAccess::WriteIsolated {
         return Ok(session_workspace_id);
     }
+    let existing_isolated = existing_isolated_workspace_id(pool, conversation_id).await?;
     if let Some(existing) = plan.isolated_workspace_id.or(existing_isolated) {
         return Ok(existing);
     }

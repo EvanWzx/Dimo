@@ -71,6 +71,7 @@ pub mod pi_trust;
 pub mod plan_usage;
 pub mod profiles;
 pub mod rate_limit_recovery;
+pub mod read_only;
 pub mod registry_client;
 pub mod request_status;
 pub mod runtime;
@@ -305,6 +306,14 @@ pub use omp_auth::{
     credential_presence as omp_credential_presence,
 };
 pub use operations::{InstallOperationError, InstallOrchestrator, OrchestratorAgentSnapshot};
+pub use api_types::WriteAccess;
+pub use read_only::{
+    check_read_only_native_yolo, decide_read_only_permission_response,
+    enforce_read_only_launch_policy, is_api_advisor_launch, is_non_permission_safe_config_key,
+    is_read_only_config_value, is_read_only_mode, is_read_safe_permission_request,
+    launch_args_enable_yolo, select_read_only_mode, validate_config_change_for_write_access,
+    validate_mode_change_for_write_access, validate_prompt_overrides_for_write_access,
+};
 pub use permissions::{
     AgentAutoApproveMode, AgentPermissionOption, AgentPermissionOptionKind, AgentPermissionRequest,
     AgentPermissionResponse, RemotePermissionIntent, decide_auto_permission_response,

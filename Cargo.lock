@@ -710,6 +710,7 @@ name = "conversations"
 version = "0.5.5"
 dependencies = [
  "agents",
+ "api-types",
  "async-trait",
  "base64",
  "chrono",

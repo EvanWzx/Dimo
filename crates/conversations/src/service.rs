@@ -344,6 +344,19 @@ impl ConversationContext {
             .await;
         Ok(())
     }
+
+    /// Resolve persisted `WriteAccess` for `conversation_id` (fail-closed on DB errors).
+    pub async fn write_access_for_conversation(
+        &self,
+        conversation_id: Uuid,
+    ) -> Result<agents::WriteAccess, ConversationServiceError> {
+        crate::collaboration::member_write_access_for_conversation(
+            &self.deployment.db().pool,
+            conversation_id,
+        )
+        .await
+        .map_err(|error| ConversationServiceError::Internal(error.message))
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

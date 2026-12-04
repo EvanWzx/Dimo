@@ -93,19 +93,11 @@ impl AcpClientBridge {
             details.as_ref(),
             args.tool_call.fields.title.as_deref(),
         );
-        if let Some(question_schema) = interaction_question_from_permission(&args, &title) {
-            let elicitation = self
-                .wait_for_question(session_id, title, question_schema)
-                .await;
-            return Ok(RequestPermissionResponse::new(
-                interaction_permission_outcome_from_elicitation(elicitation, &args.options),
-            ));
-        }
         let revision = self.apply.allocate_permission_revision();
         let request = AgentPermissionRequest {
             id: permission_id,
             session_id,
-            title,
+            title: title.clone(),
             details,
             options: args
                 .options
@@ -120,13 +112,46 @@ impl AcpClientBridge {
             revision,
         };
 
+        // P2-A: Enforce read-only auto-deny BEFORE interaction-question conversion
+        // so an agent cannot disguise a mutating tool call as an interactive question.
+        if self.apply.snapshot.write_access.is_read_only()
+            && let Some(response) = crate::read_only::decide_read_only_permission_response(&request)
+        {
+            send_manager_event(
+                &self.event_tx,
+                AgentConnectionManagerEvent {
+                    connection_id: self.connection_id,
+                    session_id: Some(session_id),
+                    prompt_id: None,
+                    event: AgentEvent::PermissionResponded {
+                        permission_id,
+                        response: response.clone(),
+                        auto: true,
+                    },
+                },
+            );
+            return Ok(RequestPermissionResponse::new(permission_response_outcome(
+                response,
+            )));
+        }
+
+        if let Some(question_schema) = interaction_question_from_permission(&args, &title) {
+            let elicitation = self
+                .wait_for_question(session_id, title, question_schema)
+                .await;
+            return Ok(RequestPermissionResponse::new(
+                interaction_permission_outcome_from_elicitation(elicitation, &args.options),
+            ));
+        }
+
         if let Some(response) = decide_companion_mcp_permission_response(&request) {
             return Ok(RequestPermissionResponse::new(permission_response_outcome(
                 response,
             )));
         }
 
-        let force_manual = AgentConnectionRunner::is_plan_approval_tool(&request.title)
+        let force_manual = self.apply.snapshot.write_access.is_read_only()
+            || AgentConnectionRunner::is_plan_approval_tool(&request.title)
             || AgentConnectionRunner::session_controls_in_plan_mode(
                 &self.session_controls,
                 session_id,

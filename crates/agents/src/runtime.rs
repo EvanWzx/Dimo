@@ -244,6 +244,7 @@ pub struct ConnectAgentInput {
     pub working_dir: PathBuf,
     pub additional_directories: Vec<PathBuf>,
     pub auto_approve_mode: AgentAutoApproveMode,
+    pub write_access: api_types::WriteAccess,
     pub env: HashMap<String, String>,
 }
 
@@ -295,6 +296,7 @@ pub struct EnsureAgentSessionInput {
     pub session_id: AgentSessionId,
     pub acp_session_id: String,
     pub auto_approve_mode: AgentAutoApproveMode,
+    pub write_access: api_types::WriteAccess,
     pub env: HashMap<String, String>,
     /// Applied at `session/new` before the first controls event (CodeG).
     pub preferences: crate::SessionControlPreferences,
@@ -318,6 +320,7 @@ pub struct ResumeAgentSessionInput {
     pub session_id: AgentSessionId,
     pub external_session_id: String,
     pub auto_approve_mode: AgentAutoApproveMode,
+    pub write_access: api_types::WriteAccess,
     pub env: HashMap<String, String>,
     /// Applied at `session/load` / `session/resume` before the first controls event.
     pub preferences: crate::SessionControlPreferences,
@@ -339,6 +342,7 @@ pub struct RuntimeSnapshot {
 struct RuntimeConnectionLaunch {
     launch_lock: SessionLaunchLock,
     auto_approve_mode: AgentAutoApproveMode,
+    write_access: api_types::WriteAccess,
     env: HashMap<String, String>,
 }
 
@@ -995,6 +999,19 @@ impl AgentRuntime {
         sessions.len()
     }
 
+    /// Returns the `WriteAccess` policy bound to `session_id`'s live connection.
+    pub async fn session_connection_write_access(
+        &self,
+        session_id: AgentSessionId,
+    ) -> Option<api_types::WriteAccess> {
+        let state = self.state.read().await;
+        let conn_id = state.sessions.get(&session_id)?.snapshot.connection_id;
+        state
+            .connections
+            .get(&conn_id)
+            .map(|connection| connection.launch.write_access)
+    }
+
     pub async fn session_connection_config_stale(&self, session_id: AgentSessionId) -> bool {
         let state = self.state.read().await;
         let Some(session) = state.sessions.get(&session_id) else {
@@ -1128,6 +1145,18 @@ impl AgentRuntime {
             }
         }
 
+        let effective_auto_approve_mode = if input.write_access.is_read_only() {
+            crate::read_only::check_read_only_native_yolo(
+                input.write_access,
+                &input.agent_id,
+                &input.launch_lock,
+                &input.env,
+            )?;
+            AgentAutoApproveMode::Off
+        } else {
+            input.auto_approve_mode
+        };
+
         let now = Utc::now();
         let snapshot = AgentConnectionSnapshot {
             id: AgentConnectionId::new(),
@@ -1147,7 +1176,8 @@ impl AgentRuntime {
                 snapshot: snapshot.clone(),
                 launch: RuntimeConnectionLaunch {
                     launch_lock: input.launch_lock.clone(),
-                    auto_approve_mode: input.auto_approve_mode,
+                    auto_approve_mode: effective_auto_approve_mode,
+                    write_access: input.write_access,
                     env: input.env.clone(),
                 },
                 config_stale: false,
@@ -1184,7 +1214,8 @@ impl AgentRuntime {
                 workspace_id: snapshot.workspace_id,
                 working_dir: input.working_dir,
                 additional_directories: input.additional_directories,
-                auto_approve_mode: input.auto_approve_mode,
+                auto_approve_mode: effective_auto_approve_mode,
+                write_access: input.write_access,
                 env: input.env,
             })
             .await;
@@ -1444,6 +1475,7 @@ impl AgentRuntime {
                     working_dir: input.working_dir,
                     additional_directories: input.additional_directories,
                     auto_approve_mode: input.auto_approve_mode,
+                    write_access: input.write_access,
                     env: env_with_conversation_id(input.env, input.session_id),
                 },
             )
@@ -1574,7 +1606,7 @@ impl AgentRuntime {
     /// conversation whose UUID equals `input.session_id`.
     pub async fn prepare_session(
         &self,
-        input: EnsureAgentSessionInput,
+        mut input: EnsureAgentSessionInput,
     ) -> AgentResult<AgentPreparedSessionSnapshot> {
         if is_restorable_acp_session_id(&input.acp_session_id) {
             return Err(AgentError::Runtime(
@@ -1582,12 +1614,22 @@ impl AgentRuntime {
                     .into(),
             ));
         }
+        crate::read_only::enforce_read_only_launch_policy(
+            input.write_access,
+            &input.agent_id,
+            &input.launch_lock,
+            &input.env,
+            &mut input.auto_approve_mode,
+            &mut input.preferences,
+        )?;
         let already_registered = self
             .state
             .read()
             .await
             .sessions
             .contains_key(&input.session_id);
+        let write_access = input.write_access;
+        let launch_lock = input.launch_lock.clone();
         let session = self.ensure_session(input.clone()).await?;
         if !already_registered
             && let Some(stored) = self.state.write().await.sessions.get_mut(&session.id)
@@ -1596,6 +1638,7 @@ impl AgentRuntime {
             // preparation can still be cleaned up as a draft session.
             stored.ownership = RuntimeSessionOwnership::Prepared;
         }
+        let mut active_connection_id = session.connection_id;
         let mut prepared = self
             .connection_manager
             .prepare_session(session.connection_id, session.id, input.preferences.clone())
@@ -1611,6 +1654,7 @@ impl AgentRuntime {
                 .await;
             let preferences = input.preferences.clone();
             let rebound = self.ensure_session(input).await?;
+            active_connection_id = rebound.connection_id;
             prepared = self
                 .connection_manager
                 .prepare_session(rebound.connection_id, rebound.id, preferences)
@@ -1622,6 +1666,25 @@ impl AgentRuntime {
                 if !already_registered {
                     let _ = self.discard_prepared_session(session.id).await;
                 }
+                return Err(error);
+            }
+        };
+        let controls = match self
+            .enforce_read_only_controls_post_bind(
+                write_access,
+                &launch_lock,
+                active_connection_id,
+                session.id,
+                controls,
+            )
+            .await
+        {
+            Ok(controls) => controls,
+            Err(error) => {
+                if !already_registered {
+                    let _ = self.discard_prepared_session(session.id).await;
+                }
+                let _ = self.disconnect(active_connection_id).await;
                 return Err(error);
             }
         };
@@ -1662,7 +1725,7 @@ impl AgentRuntime {
         session_id: AgentSessionId,
         preferences: crate::SessionControlPreferences,
     ) -> AgentResult<AgentPreparedSessionSnapshot> {
-        let (agent_id, workspace_id, working_dir, launch_lock, auto_approve_mode, env) = {
+        let (agent_id, workspace_id, working_dir, launch_lock, auto_approve_mode, write_access, env) = {
             let state = self.state.read().await;
             let connection = state
                 .connections
@@ -1674,6 +1737,7 @@ impl AgentRuntime {
                 PathBuf::from(&connection.snapshot.working_dir),
                 connection.launch.launch_lock.clone(),
                 connection.launch.auto_approve_mode,
+                connection.launch.write_access,
                 connection.launch.env.clone(),
             )
         };
@@ -1690,6 +1754,7 @@ impl AgentRuntime {
             session_id,
             acp_session_id: String::new(),
             auto_approve_mode,
+            write_access,
             env,
             preferences,
         })
@@ -1912,13 +1977,76 @@ impl AgentRuntime {
         Ok(())
     }
 
+    async fn enforce_read_only_controls_post_bind(
+        &self,
+        write_access: api_types::WriteAccess,
+        launch_lock: &SessionLaunchLock,
+        connection_id: AgentConnectionId,
+        session_id: AgentSessionId,
+        controls: AgentSessionControlsSnapshot,
+    ) -> AgentResult<AgentSessionControlsSnapshot> {
+        if !write_access.is_read_only() || crate::read_only::is_api_advisor_launch(launch_lock) {
+            return Ok(controls);
+        }
+        if controls
+            .current_mode
+            .as_deref()
+            .is_some_and(crate::read_only::is_read_only_mode)
+        {
+            return Ok(controls);
+        }
+        let Some(target_mode) = crate::read_only::select_read_only_mode(&controls.modes, None)
+        else {
+            return Err(AgentError::Runtime(format!(
+                "read_only session refused to run: agent advertised no whitelisted read-only mode \
+                 (current_mode={:?}, modes={:?})",
+                controls.current_mode,
+                controls
+                    .modes
+                    .iter()
+                    .map(|m| m.id.as_str())
+                    .collect::<Vec<_>>()
+            )));
+        };
+        let updated = self
+            .connection_manager
+            .set_session_mode(connection_id, session_id, target_mode.clone())
+            .await
+            .map_err(|error| {
+                AgentError::Runtime(format!(
+                    "read_only session failed to enforce read-only mode '{target_mode}': {error}"
+                ))
+            })?;
+        if !updated
+            .current_mode
+            .as_deref()
+            .is_some_and(crate::read_only::is_read_only_mode)
+        {
+            return Err(AgentError::Runtime(format!(
+                "read_only session remained in non-read-only mode {:?} after requesting '{target_mode}'",
+                updated.current_mode
+            )));
+        }
+        Ok(updated)
+    }
+
     pub async fn resume_session(
         &self,
-        input: ResumeAgentSessionInput,
+        mut input: ResumeAgentSessionInput,
     ) -> AgentResult<(
         AgentSessionSnapshot,
         Option<crate::conversation::SessionRecoveryStrategy>,
     )> {
+        crate::read_only::enforce_read_only_launch_policy(
+            input.write_access,
+            &input.agent_id,
+            &input.launch_lock,
+            &input.env,
+            &mut input.auto_approve_mode,
+            &mut input.preferences,
+        )?;
+        let write_access = input.write_access;
+        let launch_lock = input.launch_lock.clone();
         let session = self
             .ensure_session(EnsureAgentSessionInput {
                 agent_id: input.agent_id.clone(),
@@ -1929,10 +2057,12 @@ impl AgentRuntime {
                 session_id: input.session_id,
                 acp_session_id: input.external_session_id.clone(),
                 auto_approve_mode: input.auto_approve_mode,
+                write_access: input.write_access,
                 env: input.env.clone(),
                 preferences: input.preferences.clone(),
             })
             .await?;
+        let mut active_connection_id = session.connection_id;
         let mut restored = self
             .connection_manager
             .resume_session(
@@ -1961,10 +2091,12 @@ impl AgentRuntime {
                     session_id: input.session_id,
                     acp_session_id: input.external_session_id.clone(),
                     auto_approve_mode: input.auto_approve_mode,
+                    write_access: input.write_access,
                     env: input.env,
                     preferences: input.preferences.clone(),
                 })
                 .await?;
+            active_connection_id = rebound.connection_id;
             restored = self
                 .connection_manager
                 .resume_session(
@@ -1976,6 +2108,22 @@ impl AgentRuntime {
                 .await;
         }
         let (acp_session_id, controls, restore_strategy) = restored?;
+        let controls = match self
+            .enforce_read_only_controls_post_bind(
+                write_access,
+                &launch_lock,
+                active_connection_id,
+                input.session_id,
+                controls,
+            )
+            .await
+        {
+            Ok(controls) => controls,
+            Err(error) => {
+                let _ = self.disconnect(active_connection_id).await;
+                return Err(error);
+            }
+        };
 
         let mut state = self.state.write().await;
         let Some(session_state) = state.sessions.get_mut(&input.session_id) else {
@@ -2137,16 +2285,26 @@ impl AgentRuntime {
         session_id: AgentSessionId,
         mode_id: impl Into<String>,
     ) -> AgentResult<AgentSessionControlsSnapshot> {
-        let connection_id = {
+        let mode_id = mode_id.into();
+        let (connection_id, write_access) = {
             let state = self.state.read().await;
-            state
-                .sessions
-                .get(&session_id)
-                .map(|session| session.snapshot.connection_id)
+            match state.sessions.get(&session_id) {
+                Some(session) => {
+                    let conn_id = session.snapshot.connection_id;
+                    let access = state
+                        .connections
+                        .get(&conn_id)
+                        .map(|c| c.launch.write_access)
+                        .unwrap_or(api_types::WriteAccess::ReadOnly);
+                    (Some(conn_id), access)
+                }
+                None => (None, api_types::WriteAccess::ReadOnly),
+            }
         };
         let Some(connection_id) = connection_id else {
             return Err(AgentError::SessionNotFound(session_id.to_string()));
         };
+        crate::read_only::validate_mode_change_for_write_access(write_access, &mode_id)?;
         let controls = self
             .connection_manager
             .set_session_mode(connection_id, session_id, mode_id)
@@ -2166,16 +2324,30 @@ impl AgentRuntime {
         key: impl Into<String>,
         value: serde_json::Value,
     ) -> AgentResult<AgentSessionControlsSnapshot> {
-        let connection_id = {
+        let key = key.into();
+        let (connection_id, write_access) = {
             let state = self.state.read().await;
-            state
-                .sessions
-                .get(&session_id)
-                .map(|session| session.snapshot.connection_id)
+            match state.sessions.get(&session_id) {
+                Some(session) => {
+                    let conn_id = session.snapshot.connection_id;
+                    let access = state
+                        .connections
+                        .get(&conn_id)
+                        .map(|c| c.launch.write_access)
+                        .unwrap_or(api_types::WriteAccess::ReadOnly);
+                    (Some(conn_id), access)
+                }
+                None => (None, api_types::WriteAccess::ReadOnly),
+            }
         };
         let Some(connection_id) = connection_id else {
             return Err(AgentError::SessionNotFound(session_id.to_string()));
         };
+        let value_str = value
+            .as_str()
+            .map(str::to_string)
+            .unwrap_or_else(|| value.to_string());
+        crate::read_only::validate_config_change_for_write_access(write_access, &key, &value_str)?;
         let controls = self
             .connection_manager
             .set_session_config_option(connection_id, session_id, key, value)
@@ -2290,11 +2462,16 @@ impl AgentRuntime {
                 session_connection_id.to_string(),
             ));
         };
-        let workspace_id = state
+        let (workspace_id, session_write_access) = state
             .connections
             .get(&connection_id)
-            .map(|connection| connection.snapshot.workspace_id)
+            .map(|connection| (connection.snapshot.workspace_id, connection.launch.write_access))
             .ok_or_else(|| AgentError::ConnectionNotFound(connection_id.to_string()))?;
+        crate::read_only::validate_prompt_overrides_for_write_access(
+            session_write_access,
+            input.mode_override.as_deref(),
+            &input.config_overrides,
+        )?;
         let (transition, cleared_prompt_suggestion) = {
             let session = state
                 .sessions
@@ -2556,6 +2733,7 @@ impl AgentRuntime {
                 || connection.snapshot.working_dir != input.working_dir.display().to_string()
                 || connection.launch.launch_lock != input.launch_lock
                 || connection.launch.auto_approve_mode != input.auto_approve_mode
+                || connection.launch.write_access != input.write_access
                 || !launch_env_matches(&connection.launch.env, &input.env, input.session_id)
             {
                 return false;
@@ -2876,7 +3054,8 @@ impl AgentRuntime {
             let mut state = self.state.write().await;
             let mut targets = Vec::new();
             for (connection_id, connection) in state.connections.iter_mut() {
-                if !connection_agent_matches(&connection.snapshot.agent_id, agent_id)
+                if connection.launch.write_access.is_read_only()
+                    || !connection_agent_matches(&connection.snapshot.agent_id, agent_id)
                     || !matches!(
                         connection.snapshot.status,
                         AgentConnectionStatus::Ready
@@ -3691,6 +3870,7 @@ mod tests {
                 working_dir: std::env::temp_dir(),
                 additional_directories: Vec::new(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
             })
             .await;
@@ -3831,6 +4011,7 @@ mod tests {
                 session_id: AgentSessionId::new(),
                 acp_session_id: String::new(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
                 preferences: Default::default(),
             })
@@ -3890,6 +4071,7 @@ mod tests {
                 session_id: AgentSessionId::new(),
                 acp_session_id: String::new(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
                 preferences: Default::default(),
             })
@@ -3921,6 +4103,7 @@ mod tests {
                 working_dir: PathBuf::from("C:/work"),
                 additional_directories: Vec::new(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
             })
             .await
@@ -3955,6 +4138,7 @@ mod tests {
                 working_dir: PathBuf::from("C:/work"),
                 additional_directories: Vec::new(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
             })
             .await
@@ -3999,6 +4183,7 @@ mod tests {
                 working_dir: PathBuf::from("C:/delegate"),
                 additional_directories: Vec::new(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
             })
             .await
@@ -4043,6 +4228,7 @@ mod tests {
                 working_dir: PathBuf::from("C:/work"),
                 additional_directories: Vec::new(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
             })
             .await
@@ -4079,6 +4265,7 @@ mod tests {
                 session_id: session.id,
                 external_session_id: "persisted-acp-sid".into(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
                 preferences: Default::default(),
             })
@@ -4114,6 +4301,7 @@ mod tests {
                 working_dir: PathBuf::from("C:/work"),
                 additional_directories: Vec::new(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
             })
             .await
@@ -4160,6 +4348,7 @@ mod tests {
                 working_dir: PathBuf::from("C:/work"),
                 additional_directories: Vec::new(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
             })
             .await
@@ -4210,6 +4399,7 @@ mod tests {
                 working_dir: PathBuf::from("C:/work"),
                 additional_directories: Vec::new(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
             })
             .await
@@ -4309,6 +4499,7 @@ mod tests {
                 working_dir: PathBuf::from("C:/work"),
                 additional_directories: Vec::new(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
             })
             .await
@@ -4373,6 +4564,7 @@ mod tests {
                 working_dir: PathBuf::from("C:/work"),
                 additional_directories: Vec::new(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
             })
             .await
@@ -4411,6 +4603,7 @@ mod tests {
                 working_dir: PathBuf::from("C:/work"),
                 additional_directories: Vec::new(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
             })
             .await
@@ -4592,6 +4785,7 @@ mod tests {
                 session_id: AgentSessionId::new(),
                 acp_session_id: "codex-thread-existing".into(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: Default::default(),
                 preferences: Default::default(),
             })
@@ -4813,6 +5007,7 @@ mod tests {
                 working_dir: PathBuf::from("C:/work"),
                 additional_directories: Vec::new(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
             })
             .await
@@ -4930,6 +5125,7 @@ mod tests {
                 working_dir: PathBuf::from("C:/work"),
                 additional_directories: Vec::new(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
             })
             .await
@@ -5079,6 +5275,7 @@ mod tests {
                 working_dir: working_dir.clone(),
                 additional_directories: Vec::new(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
             })
             .await
@@ -5102,6 +5299,7 @@ mod tests {
                 session_id: session.id,
                 acp_session_id: session.acp_session_id.clone(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
                 preferences: Default::default(),
             })
@@ -5127,6 +5325,7 @@ mod tests {
                 session_id: rebound.id,
                 external_session_id: session.acp_session_id.clone(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
                 preferences: Default::default(),
             })
@@ -5162,6 +5361,7 @@ mod tests {
             session_id,
             acp_session_id: format!("pending-{session_id}"),
             auto_approve_mode: AgentAutoApproveMode::Off,
+            write_access: Default::default(),
             env: HashMap::new(),
             preferences: Default::default(),
         };
@@ -5253,6 +5453,7 @@ mod tests {
             session_id,
             acp_session_id: format!("pending-{session_id}"),
             auto_approve_mode: AgentAutoApproveMode::Off,
+            write_access: Default::default(),
             env: HashMap::new(),
             preferences: Default::default(),
         };
@@ -5314,6 +5515,7 @@ mod tests {
                 session_id,
                 acp_session_id: format!("pending-{session_id}"),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
                 preferences: Default::default(),
             })
@@ -5405,6 +5607,7 @@ mod tests {
                         session_id,
                         acp_session_id: "shared-acp-session".to_string(),
                         auto_approve_mode: AgentAutoApproveMode::Off,
+                        write_access: Default::default(),
                         env: HashMap::new(),
                         preferences: Default::default(),
                     })
@@ -5443,6 +5646,7 @@ mod tests {
                 session_id: active_session_id,
                 acp_session_id: "active-acp-session".to_string(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
                 preferences: Default::default(),
             })
@@ -5485,6 +5689,7 @@ mod tests {
                 session_id: new_session_id,
                 acp_session_id: format!("pending-{new_session_id}"),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
                 preferences: Default::default(),
             }),
@@ -5516,6 +5721,7 @@ mod tests {
                 session_id: AgentSessionId::new(),
                 acp_session_id: acp_session_id.to_string(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
                 preferences: Default::default(),
             })
@@ -5650,6 +5856,7 @@ mod tests {
                 session_id: session_a.id,
                 external_session_id: "acp-a".to_string(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
                 preferences: Default::default(),
             })
@@ -5666,6 +5873,7 @@ mod tests {
                 session_id: session_b.id,
                 external_session_id: "acp-b".to_string(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
                 preferences: Default::default(),
             })
@@ -5823,6 +6031,7 @@ mod tests {
                 session_id: session.id,
                 external_session_id: "acp-a".to_string(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
                 preferences: Default::default(),
             }),
@@ -5875,6 +6084,7 @@ mod tests {
                 session_id,
                 external_session_id: "codex-session-123".to_string(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
                 preferences: Default::default(),
             })
@@ -5908,6 +6118,7 @@ mod tests {
                 session_id,
                 acp_session_id: String::new(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
                 preferences: Default::default(),
             })
@@ -5942,6 +6153,7 @@ mod tests {
                 session_id,
                 acp_session_id: String::new(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
                 preferences: Default::default(),
             })
@@ -5983,6 +6195,7 @@ mod tests {
                 session_id: local_session_id,
                 external_session_id: "external-acp-session".to_string(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
                 preferences: Default::default(),
             })
@@ -6013,6 +6226,7 @@ mod tests {
                 session_id: session_a,
                 acp_session_id: "pending-a".to_string(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
                 preferences: Default::default(),
             })
@@ -6028,6 +6242,7 @@ mod tests {
                 session_id: session_b,
                 acp_session_id: "pending-b".to_string(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
                 preferences: Default::default(),
             })
@@ -6065,6 +6280,7 @@ mod tests {
                 session_id: session_a,
                 external_session_id: "acp-session-a".to_string(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
                 preferences: Default::default(),
             })
@@ -6080,6 +6296,7 @@ mod tests {
                 session_id: session_b,
                 external_session_id: "acp-session-b".to_string(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
                 preferences: Default::default(),
             })
@@ -6114,6 +6331,7 @@ mod tests {
                         session_id: AgentSessionId::new(),
                         acp_session_id: format!("pending-hang-{index}"),
                         auto_approve_mode: AgentAutoApproveMode::Off,
+                        write_access: Default::default(),
                         env: HashMap::new(),
                         preferences: Default::default(),
                     })
@@ -6165,6 +6383,7 @@ mod tests {
                 working_dir: PathBuf::from("C:/work"),
                 additional_directories: Vec::new(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
             })
             .await
@@ -6627,6 +6846,7 @@ mod tests {
                 session_id: AgentSessionId::new(),
                 acp_session_id: "acp-c".to_string(),
                 auto_approve_mode: AgentAutoApproveMode::Yolo,
+                write_access: Default::default(),
                 env: HashMap::new(),
                 preferences: Default::default(),
             })
@@ -6645,6 +6865,7 @@ mod tests {
                 session_id: AgentSessionId::new(),
                 acp_session_id: "acp-d".to_string(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
                 preferences: Default::default(),
             })
@@ -6929,5 +7150,195 @@ mod tests {
             state.prompts.get(&prompt.id).unwrap().status,
             AgentPromptStatus::Failed { .. }
         ));
+    }
+
+    #[tokio::test]
+    async fn read_only_runtime_blocks_mode_config_prompt_bypass_and_skips_auto_approve_broadcast() {
+        let runtime = AgentRuntime::new_with_driver(Arc::new(NoopEventSink), false);
+        let workspace_id = Uuid::new_v4();
+        let codex_id = AgentId::parse("codex").unwrap();
+
+        // 1. Native yolo env must be rejected fail-closed before connecting.
+        let mut yolo_env = HashMap::new();
+        yolo_env.insert("INITIAL_AGENT_MODE".into(), "agent-full-access".into());
+        let yolo_err = runtime
+            .connect(ConnectAgentInput {
+                agent_id: codex_id.clone(),
+                launch_lock: test_launch_lock(),
+                workspace_id,
+                working_dir: PathBuf::from("/tmp/ro-yolo"),
+                additional_directories: Vec::new(),
+                auto_approve_mode: AgentAutoApproveMode::Yolo,
+                write_access: api_types::WriteAccess::ReadOnly,
+                env: yolo_env,
+            })
+            .await
+            .unwrap_err();
+        assert!(yolo_err.to_string().contains("yolo"));
+
+        // 2. Open one writable connection and one read_only connection on the same agent.
+        let writable_conn = runtime
+            .connect(ConnectAgentInput {
+                agent_id: codex_id.clone(),
+                launch_lock: test_launch_lock(),
+                workspace_id,
+                working_dir: PathBuf::from("/tmp/rw-conn"),
+                additional_directories: Vec::new(),
+                auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: api_types::WriteAccess::WriteIsolated,
+                env: HashMap::new(),
+            })
+            .await
+            .expect("writable connect");
+
+        let ro_conn = runtime
+            .connect(ConnectAgentInput {
+                agent_id: codex_id.clone(),
+                launch_lock: test_launch_lock(),
+                workspace_id,
+                working_dir: PathBuf::from("/tmp/ro-conn"),
+                additional_directories: Vec::new(),
+                auto_approve_mode: AgentAutoApproveMode::Yolo,
+                write_access: api_types::WriteAccess::ReadOnly,
+                env: HashMap::new(),
+            })
+            .await
+            .expect("read_only connect");
+
+        // Auto-approve on the read_only connection must be clamped to Off.
+        {
+            let state = runtime.state.read().await;
+            assert_eq!(
+                state.connections.get(&ro_conn.id).unwrap().launch.auto_approve_mode,
+                AgentAutoApproveMode::Off
+            );
+        }
+
+        // 3. Cross-session "Always Allow" broadcast must update writable_conn and SKIP ro_conn.
+        runtime
+            .set_agent_auto_approve_mode(&codex_id, AgentAutoApproveMode::AllowAlways)
+            .await;
+        {
+            let state = runtime.state.read().await;
+            assert_eq!(
+                state.connections.get(&writable_conn.id).unwrap().launch.auto_approve_mode,
+                AgentAutoApproveMode::AllowAlways
+            );
+            assert_eq!(
+                state.connections.get(&ro_conn.id).unwrap().launch.auto_approve_mode,
+                AgentAutoApproveMode::Off,
+                "set_agent_auto_approve_mode must skip read_only connections"
+            );
+        }
+
+        // 4. Bind a session on ro_conn and verify live mode/config/prompt overrides are blocked
+        // specifically by the read_only guard (not AcpSessionNotBound).
+        let ro_session = runtime
+            .new_session_with_id(ro_conn.id, AgentSessionId::new(), "acp-ro-1")
+            .await
+            .expect("bind ro session");
+        runtime
+            .connection_manager
+            .bind_known_acp_session(ro_conn.id, ro_session.id, "acp-ro-1".to_string())
+            .await;
+        assert_eq!(
+            runtime.session_connection_write_access(ro_session.id).await,
+            Some(api_types::WriteAccess::ReadOnly)
+        );
+
+        for blocked_mode in ["acceptEdits", "agent-full-access", "yolo", "build"] {
+            let err = runtime
+                .set_session_mode(ro_session.id, blocked_mode)
+                .await
+                .unwrap_err();
+            assert!(
+                err.to_string().contains("read_only"),
+                "set_session_mode('{blocked_mode}') must fail with read_only error, got: {err}"
+            );
+            let err = runtime
+                .set_session_config_option(
+                    ro_session.id,
+                    "mode",
+                    serde_json::json!(blocked_mode),
+                )
+                .await
+                .unwrap_err();
+            assert!(
+                err.to_string().contains("read_only"),
+                "set_session_config_option('mode', '{blocked_mode}') must fail with read_only error, got: {err}"
+            );
+        }
+        for (key, value) in [
+            ("sandbox", "danger-full-access"),
+            ("approval_mode", "auto"),
+            ("approvalMode", "never"),
+            ("permission-mode", "acceptEdits"),
+        ] {
+            let err = runtime
+                .set_session_config_option(ro_session.id, key, serde_json::json!(value))
+                .await
+                .unwrap_err();
+            assert!(
+                err.to_string().contains("read_only"),
+                "set_session_config_option('{key}', '{value}') must fail with read_only error, got: {err}"
+            );
+        }
+        let err = runtime
+            .send_prompt(SendAgentPromptInput {
+                connection_id: ro_conn.id,
+                session_id: ro_session.id,
+                blocks: vec![AgentContentBlock::Text {
+                    text: "try bypass".into(),
+                }],
+                mode_override: Some("acceptEdits".into()),
+                config_overrides: Vec::new(),
+            })
+            .await
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("read_only"),
+            "send_prompt mode_override must fail with read_only error, got: {err}"
+        );
+        let err = runtime
+            .send_prompt(SendAgentPromptInput {
+                connection_id: ro_conn.id,
+                session_id: ro_session.id,
+                blocks: vec![AgentContentBlock::Text {
+                    text: "try sandbox bypass".into(),
+                }],
+                mode_override: None,
+                config_overrides: vec![AgentSessionConfigOverride {
+                    key: "approval_mode".into(),
+                    value: "never".into(),
+                }],
+            })
+            .await
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("read_only"),
+            "send_prompt config_overrides must fail with read_only error, got: {err}"
+        );
+
+        // 5. Post-bind enforcement must fail closed when no read-only mode is advertised.
+        let no_ro_controls = AgentSessionControlsSnapshot {
+            current_mode: Some("build".into()),
+            modes: vec![crate::AgentSessionMode {
+                id: "build".into(),
+                label: "Build".into(),
+                description: None,
+            }],
+            ..Default::default()
+        };
+        let post_bind_err = runtime
+            .enforce_read_only_controls_post_bind(
+                api_types::WriteAccess::ReadOnly,
+                &test_launch_lock(),
+                ro_conn.id,
+                ro_session.id,
+                no_ro_controls,
+            )
+            .await
+            .unwrap_err();
+        assert!(post_bind_err.to_string().contains("no whitelisted read-only mode"));
     }
 }

@@ -1346,19 +1346,27 @@ impl HostCollaborationHost {
         }))
     }
 
-    /// `writeAccess`: `write_isolated` (default) or `write_serialized`.
+    /// `writeAccess`: `read_only`, `write_isolated` (default), or `write_serialized`.
     async fn set_write_access(&self, input: &Value) -> Result<Value, CollaborationHostError> {
         let member_id = required_text(input, &["memberId", "member_id"])?;
         let raw = required_text(input, &["writeAccess", "write_access"])?;
         let access = collaboration::MemberWriteAccess::parse(&raw).ok_or_else(|| {
             CollaborationHostError::new(
                 "conversation_control_failed",
-                "writeAccess must be write_isolated or write_serialized",
+                "writeAccess must be read_only, write_isolated, or write_serialized",
             )
         })?;
         collaboration::set_member_write_access(&self.pool, &member_id, access)
             .await
             .map_err(host_error)?;
+        if let Some(runtime) = self.runtime.as_deref() {
+            collaboration::disconnect_member_live_connections_with_runtime(
+                &self.pool,
+                runtime,
+                &member_id,
+            )
+            .await;
+        }
         Ok(json!({ "memberId": member_id, "writeAccess": access.as_str() }))
     }
 

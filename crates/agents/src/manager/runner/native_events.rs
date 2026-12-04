@@ -728,20 +728,13 @@ impl AgentConnectionRunner {
                     revision,
                 };
 
-                let force_manual = Self::is_plan_approval_tool(&request.title)
-                    || self.is_session_in_plan_mode(session_id).await;
-                let auto_resp = if force_manual {
-                    None
+                let read_only_deny = if self.snapshot.write_access.is_read_only() {
+                    crate::read_only::decide_read_only_permission_response(&request)
                 } else {
-                    let configured = *self.auto_approve_mode.lock().await;
-                    let auto_mode =
-                        effective_auto_approve_mode(configured, &self.session_controls, session_id)
-                            .await;
-                    decide_auto_permission_response(auto_mode, &request)
+                    None
                 };
-                if let Some(auto_resp) = auto_resp {
-                    let is_cancelled = matches!(auto_resp, AgentPermissionResponse::Cancelled);
-                    let selected_id = match &auto_resp {
+                if let Some(deny_resp) = read_only_deny {
+                    let selected_id = match &deny_resp {
                         AgentPermissionResponse::Selected { option_id, .. } => {
                             Some(option_id.clone())
                         }
@@ -752,7 +745,7 @@ impl AgentConnectionRunner {
                         Some(prompt_id),
                         AgentEvent::PermissionResponded {
                             permission_id: perm_id,
-                            response: auto_resp,
+                            response: deny_resp,
                             auto: true,
                         },
                     );
@@ -761,76 +754,126 @@ impl AgentConnectionRunner {
                             handle,
                             EnginePermissionDecision {
                                 permission_id,
-                                approved: !is_cancelled,
+                                approved: false,
                                 option_id: selected_id,
                                 updated_input: None,
-                                message: None,
-                                interrupt: is_cancelled,
+                                message: Some(
+                                    "Denied: session is hard-locked to read_only write_access"
+                                        .to_string(),
+                                ),
+                                interrupt: false,
                             },
                         )
                         .await;
                 } else {
-                    let (tx, rx) = oneshot::channel();
-                    self.pending_permissions.lock().await.insert(
-                        perm_id.to_string(),
-                        PendingPermission {
-                            permission_id: perm_id,
+                    let force_manual = self.snapshot.write_access.is_read_only()
+                        || Self::is_plan_approval_tool(&request.title)
+                        || self.is_session_in_plan_mode(session_id).await;
+                    let auto_resp = if force_manual {
+                        None
+                    } else {
+                        let configured = *self.auto_approve_mode.lock().await;
+                        let auto_mode = effective_auto_approve_mode(
+                            configured,
+                            &self.session_controls,
                             session_id,
-                            title: request.title.clone(),
-                            details: request.details.clone(),
-                            options: options.clone(),
-                            revision,
-                            tx,
-                        },
-                    );
-                    self.emit(
-                        Some(session_id),
-                        Some(prompt_id),
-                        AgentEvent::PermissionRequested { request },
-                    );
-                    let driver = Arc::clone(driver);
-                    let handle = handle.clone();
-                    tokio::spawn(async move {
-                        if let Ok(resp) = rx.await {
-                            let (approved, selected_option_id) = match resp {
-                                AgentPermissionResponse::Selected { option_id, .. } => {
-                                    let is_allow = options
-                                        .iter()
-                                        .find(|opt| opt.id == option_id)
-                                        .map(|opt| opt.kind.is_allow())
-                                        .unwrap_or_else(|| {
-                                            matches!(
-                                                option_id.as_str(),
-                                                "allow"
-                                                    | "allow_once"
-                                                    | "allow_always"
-                                                    | "accept"
-                                                    | "acceptForSession"
-                                            ) || option_id.contains("allow")
-                                        });
-                                    (is_allow, Some(option_id))
-                                }
-                                AgentPermissionResponse::Cancelled => (false, None),
-                            };
-                            let interrupt = selected_option_id.is_none();
-                            let message = (!approved && !interrupt).then(|| {
-                                "The user declined permission to run this tool.".to_string()
-                            });
-                            let _ = driver
-                                .respond_permission(
-                                    &handle,
-                                    EnginePermissionDecision {
-                                        permission_id,
-                                        approved,
-                                        option_id: selected_option_id,
-                                        updated_input: None,
-                                        message,
-                                        interrupt,
-                                    },
-                                )
-                                .await;
-                        }
-                    });
+                        )
+                        .await;
+                        decide_auto_permission_response(auto_mode, &request)
+                    };
+                    if let Some(auto_resp) = auto_resp {
+                        let is_cancelled = matches!(auto_resp, AgentPermissionResponse::Cancelled);
+                        let selected_id = match &auto_resp {
+                            AgentPermissionResponse::Selected { option_id, .. } => {
+                                Some(option_id.clone())
+                            }
+                            AgentPermissionResponse::Cancelled => None,
+                        };
+                        self.emit(
+                            Some(session_id),
+                            Some(prompt_id),
+                            AgentEvent::PermissionResponded {
+                                permission_id: perm_id,
+                                response: auto_resp,
+                                auto: true,
+                            },
+                        );
+                        let _ = driver
+                            .respond_permission(
+                                handle,
+                                EnginePermissionDecision {
+                                    permission_id,
+                                    approved: !is_cancelled,
+                                    option_id: selected_id,
+                                    updated_input: None,
+                                    message: None,
+                                    interrupt: is_cancelled,
+                                },
+                            )
+                            .await;
+                    } else {
+                        let (tx, rx) = oneshot::channel();
+                        self.pending_permissions.lock().await.insert(
+                            perm_id.to_string(),
+                            PendingPermission {
+                                permission_id: perm_id,
+                                session_id,
+                                title: request.title.clone(),
+                                details: request.details.clone(),
+                                options: options.clone(),
+                                revision,
+                                tx,
+                            },
+                        );
+                        self.emit(
+                            Some(session_id),
+                            Some(prompt_id),
+                            AgentEvent::PermissionRequested { request },
+                        );
+                        let driver = Arc::clone(driver);
+                        let handle = handle.clone();
+                        tokio::spawn(async move {
+                            if let Ok(resp) = rx.await {
+                                let (approved, selected_option_id) = match resp {
+                                    AgentPermissionResponse::Selected { option_id, .. } => {
+                                        let is_allow = options
+                                            .iter()
+                                            .find(|opt| opt.id == option_id)
+                                            .map(|opt| opt.kind.is_allow())
+                                            .unwrap_or_else(|| {
+                                                matches!(
+                                                    option_id.as_str(),
+                                                    "allow"
+                                                        | "allow_once"
+                                                        | "allow_always"
+                                                        | "accept"
+                                                        | "acceptForSession"
+                                                ) || option_id.contains("allow")
+                                            });
+                                        (is_allow, Some(option_id))
+                                    }
+                                    AgentPermissionResponse::Cancelled => (false, None),
+                                };
+                                let interrupt = selected_option_id.is_none();
+                                let message = (!approved && !interrupt).then(|| {
+                                    "The user declined permission to run this tool.".to_string()
+                                });
+                                let _ = driver
+                                    .respond_permission(
+                                        &handle,
+                                        EnginePermissionDecision {
+                                            permission_id,
+                                            approved,
+                                            option_id: selected_option_id,
+                                            updated_input: None,
+                                            message,
+                                            interrupt,
+                                        },
+                                    )
+                                    .await;
+                            }
+                        });
+                    }
                 }
                 false
             }

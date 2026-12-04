@@ -1563,6 +1563,273 @@ async fn write_serialized_member_sessions_take_turns() {
 }
 
 #[tokio::test]
+async fn write_access_read_only_member_never_provisions_worktree_or_takes_write_lease() {
+    let pool = setup_pool().await;
+    let workspace = Uuid::new_v4();
+    let a = Uuid::new_v4();
+    let b = Uuid::new_v4();
+    create_session(&pool, a, workspace, Some("小A")).await;
+    create_session(&pool, b, workspace, Some("架构师")).await;
+    let first = space_of(&pool, a).await;
+    let second = space_of(&pool, a).await;
+    add_space_member(&pool, a, &first, b, "架构师", Uuid::new_v4())
+        .await
+        .unwrap();
+    let forked = Uuid::parse_str(
+        add_space_member(&pool, a, &second, b, "架构师", Uuid::new_v4())
+            .await
+            .unwrap()
+            .conversation_id
+            .as_deref()
+            .unwrap(),
+    )
+    .unwrap();
+    let member = identity::member_id_for_conversation(b);
+
+    set_member_write_access(&pool, &member, WriteAccess::ReadOnly)
+        .await
+        .unwrap();
+
+    assert!(is_member_read_only(&pool, b).await.unwrap());
+    assert!(is_member_read_only(&pool, forked).await.unwrap());
+    assert!(!is_member_read_only(&pool, a).await.unwrap());
+
+    let plan = plan_member_write(&pool, forked).await.unwrap().unwrap();
+    assert_eq!(plan.access, WriteAccess::ReadOnly);
+    assert!(plan.is_read_only());
+    assert!(!plan.needs_isolated_workspace());
+
+    struct CountingProvisioner(std::sync::atomic::AtomicUsize);
+    #[async_trait::async_trait]
+    impl IsolatedWorkspaceProvisioner for CountingProvisioner {
+        async fn provision(
+            &self,
+            _plan: &MemberWritePlan,
+            _conversation_id: Uuid,
+            isolated_workspace_id: Uuid,
+        ) -> Result<Option<(Uuid, serde_json::Value)>, String> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(Some((isolated_workspace_id, serde_json::json!({}))))
+        }
+    }
+
+    // Even if a stale isolated worktree record existed prior to switching to read_only,
+    // execution_workspace_id must stay on the parent workspace and never provision a worktree.
+    let stale_iso = Uuid::new_v4();
+    record_member_session_workspace(&pool, &plan, forked, stale_iso, &serde_json::json!({}))
+        .await
+        .unwrap();
+
+    let provisioner = CountingProvisioner(std::sync::atomic::AtomicUsize::new(0));
+    let resolved_ws = execution_workspace_id(&pool, forked, workspace, &provisioner)
+        .await
+        .unwrap();
+    assert_eq!(resolved_ws, workspace);
+    assert_eq!(
+        provisioner.0.load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "read_only member must never provision an isolated write worktree"
+    );
+
+    assert!(try_acquire_member_write(&pool, b).await.unwrap());
+    assert!(try_acquire_member_write(&pool, forked).await.unwrap());
+    let lease_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM member_write_leases WHERE member_id = ?")
+            .bind(&member)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        lease_count, 0,
+        "read_only member must never acquire a write lease"
+    );
+}
+
+#[tokio::test]
+async fn write_access_read_only_enforces_whitelist_and_fails_closed() {
+    let pool = setup_pool().await;
+    let workspace = Uuid::new_v4();
+    let a = Uuid::new_v4();
+    let b = Uuid::new_v4();
+    create_session(&pool, a, workspace, Some("小A")).await;
+    create_session(&pool, b, workspace, Some("架构师")).await;
+    let space = space_of(&pool, a).await;
+    add_space_member(&pool, a, &space, b, "架构师", Uuid::new_v4())
+        .await
+        .unwrap();
+    let member = identity::member_id_for_conversation(b);
+    set_member_write_access(&pool, &member, WriteAccess::ReadOnly)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        member_write_access_for_conversation(&pool, b).await.unwrap(),
+        WriteAccess::ReadOnly
+    );
+    assert_eq!(
+        member_write_access_for_conversation(&pool, a).await.unwrap(),
+        WriteAccess::WriteIsolated
+    );
+
+    // N4: A delegated child session spawned by a read_only Bot must inherit ReadOnly.
+    let delegated_child = Uuid::new_v4();
+    create_session(&pool, delegated_child, workspace, Some("委派子任务")).await;
+    sqlx::query(
+        "INSERT INTO conversation_relations (id, parent_conversation_id, child_conversation_id, kind, visibility)
+         VALUES (?, ?, ?, 'delegation', 'hidden')",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(b.to_string())
+    .bind(delegated_child.to_string())
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        member_write_access_for_conversation(&pool, delegated_child)
+            .await
+            .unwrap(),
+        WriteAccess::ReadOnly,
+        "delegated child of a read_only Bot must inherit WriteAccess::ReadOnly"
+    );
+
+    // Every known and unknown write mode must be rejected by whitelist validation.
+    for blocked in [
+        "yolo",
+        "acceptEdits",
+        "bypassPermissions",
+        "agent-full-access",
+        "danger-full-access",
+        "build",
+        "default",
+    ] {
+        assert!(
+            agents::validate_mode_change_for_write_access(WriteAccess::ReadOnly, blocked).is_err(),
+            "expected mode '{blocked}' to be blocked for read_only"
+        );
+        assert!(
+            agents::validate_config_change_for_write_access(
+                WriteAccess::ReadOnly,
+                "mode",
+                blocked
+            )
+            .is_err(),
+            "expected config mode='{blocked}' to be blocked for read_only"
+        );
+    }
+    assert!(
+        agents::validate_config_change_for_write_access(
+            WriteAccess::ReadOnly,
+            "sandbox",
+            "danger-full-access"
+        )
+        .is_err()
+    );
+    assert!(
+        agents::validate_mode_change_for_write_access(WriteAccess::ReadOnly, "plan").is_ok()
+    );
+    assert!(
+        agents::validate_mode_change_for_write_access(WriteAccess::ReadOnly, "ask").is_ok()
+    );
+    assert!(
+        agents::validate_config_change_for_write_access(
+            WriteAccess::ReadOnly,
+            "model",
+            "claude-opus-5-5-high"
+        )
+        .is_ok()
+    );
+}
+
+#[tokio::test]
+async fn write_access_read_only_multi_hop_and_multi_parent_recursion() {
+    let pool = setup_pool().await;
+    let workspace = Uuid::new_v4();
+    let writable_root = Uuid::new_v4();
+    let ro_root = Uuid::new_v4();
+    create_session(&pool, writable_root, workspace, Some("开发员")).await;
+    create_session(&pool, ro_root, workspace, Some("架构师")).await;
+    let space = space_of(&pool, writable_root).await;
+    add_space_member(&pool, writable_root, &space, ro_root, "架构师", Uuid::new_v4())
+        .await
+        .unwrap();
+    let ro_member = identity::member_id_for_conversation(ro_root);
+    set_member_write_access(&pool, &ro_member, WriteAccess::ReadOnly)
+        .await
+        .unwrap();
+
+    // Depth-3 chain: ro_root -> c1 -> c2 -> c3
+    let c1 = Uuid::new_v4();
+    let c2 = Uuid::new_v4();
+    let c3 = Uuid::new_v4();
+    for (id, title) in [(c1, "c1"), (c2, "c2"), (c3, "c3")] {
+        create_session(&pool, id, workspace, Some(title)).await;
+    }
+    for (parent, child) in [(ro_root, c1), (c1, c2), (c2, c3)] {
+        sqlx::query(
+            "INSERT INTO conversation_relations (id, parent_conversation_id, child_conversation_id, kind, visibility)
+             VALUES (?, ?, ?, 'delegation', 'hidden')",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(parent.to_string())
+        .bind(child.to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    // Multi-parent child: writable_root is inserted FIRST, ro_root SECOND.
+    let multi_parent_child = Uuid::new_v4();
+    create_session(&pool, multi_parent_child, workspace, Some("multi-parent")).await;
+    for parent in [writable_root, ro_root] {
+        sqlx::query(
+            "INSERT INTO conversation_relations (id, parent_conversation_id, child_conversation_id, kind, visibility)
+             VALUES (?, ?, ?, 'delegation', 'hidden')",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(parent.to_string())
+        .bind(multi_parent_child.to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    // Add a cycle (c3 -> c1) to prove both BFS ancestor lookup and recursive CTE disconnect terminate safely.
+    sqlx::query(
+        "INSERT INTO conversation_relations (id, parent_conversation_id, child_conversation_id, kind, visibility)
+         VALUES (?, ?, ?, 'delegation', 'hidden')",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(c3.to_string())
+    .bind(c1.to_string())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    for descendant in [c1, c2, c3, multi_parent_child] {
+        assert_eq!(
+            member_write_access_for_conversation(&pool, descendant)
+                .await
+                .unwrap(),
+            WriteAccess::ReadOnly,
+            "conversation {descendant} must inherit WriteAccess::ReadOnly across multi-hop/multi-parent graphs"
+        );
+    }
+
+    let disconnect_set =
+        super::members::member_disconnect_conversation_ids(&pool, &ro_member).await;
+    for expected in [ro_root, c1, c2, c3, multi_parent_child] {
+        assert!(
+            disconnect_set.contains(&expected),
+            "recursive disconnect set missing expected conversation {expected}"
+        );
+    }
+    assert!(
+        !disconnect_set.contains(&writable_root),
+        "unrelated writable root must not be disconnected"
+    );
+}
+
+#[tokio::test]
 async fn direct_chat_identity_context_and_defensive_list_messages() {
     let pool = setup_pool().await;
     let workspace = Uuid::new_v4();

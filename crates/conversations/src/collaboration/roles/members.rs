@@ -20,6 +20,8 @@ mod session_config;
 use activity::{attach_member_activities, attach_space_member_activities};
 pub use host_ops::*;
 pub use lifecycle::*;
+#[cfg(test)]
+pub(crate) use lifecycle::member_disconnect_conversation_ids;
 pub use roster::*;
 pub use session_config::*;
 
@@ -819,32 +821,9 @@ async fn nickname_for_conversation(
     Ok(name.filter(|value| !value.trim().is_empty()))
 }
 
-/// How several sessions of one member share a repository checkout.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MemberWriteAccess {
-    /// Default: every extra session gets its own worktree workspace.
-    WriteIsolated,
-    /// Sessions share the checkout and take turns (one writer at a time).
-    WriteSerialized,
-}
-
-impl MemberWriteAccess {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::WriteIsolated => "write_isolated",
-            Self::WriteSerialized => "write_serialized",
-        }
-    }
-
-    pub fn parse(raw: &str) -> Option<Self> {
-        match raw.trim() {
-            "write_isolated" | "isolated" => Some(Self::WriteIsolated),
-            "write_serialized" | "serialized" => Some(Self::WriteSerialized),
-            _ => None,
-        }
-    }
-}
+/// How several sessions of one member share a repository checkout, or whether
+/// the member is hard-locked to read-only access.
+pub use api_types::WriteAccess as MemberWriteAccess;
 
 pub async fn set_member_write_access(
     pool: &SqlitePool,

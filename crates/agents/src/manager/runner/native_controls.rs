@@ -336,7 +336,9 @@ impl AgentConnectionRunner {
             .resolve_default_mode(&merged_env)
             .and_then(|mode| driver.normalize_mode(&mode));
         let mut modes = build_mode_state(&engine_caps.modes, yolo, configured_mode.as_deref());
-        if modes.current_mode_id.0.as_ref() == engine_caps.modes.yolo_mode_id {
+        if !self.snapshot.write_access.is_read_only()
+            && modes.current_mode_id.0.as_ref() == engine_caps.modes.yolo_mode_id
+        {
             *self.auto_approve_mode.lock().await = AgentAutoApproveMode::Yolo;
         }
         driver.apply_env_to_models(&mut models, &merged_env);
@@ -363,15 +365,22 @@ impl AgentConnectionRunner {
         {
             if let Some(raw_pref_mode) = preferences.mode.as_deref() {
                 if let Some(pref_mode) = driver.normalize_mode(raw_pref_mode) {
-                    let mut auto_guard = self.auto_approve_mode.lock().await;
-                    if pref_mode == engine_caps.modes.yolo_mode_id {
-                        *auto_guard = AgentAutoApproveMode::Yolo;
-                    } else if *auto_guard == AgentAutoApproveMode::Yolo {
-                        *auto_guard = AgentAutoApproveMode::Off;
+                    if !self.snapshot.write_access.is_read_only()
+                        || crate::read_only::is_read_only_mode(&pref_mode)
+                    {
+                        let mut auto_guard = self.auto_approve_mode.lock().await;
+                        if !self.snapshot.write_access.is_read_only()
+                            && pref_mode == engine_caps.modes.yolo_mode_id
+                        {
+                            *auto_guard = AgentAutoApproveMode::Yolo;
+                        } else if *auto_guard == AgentAutoApproveMode::Yolo {
+                            *auto_guard = AgentAutoApproveMode::Off;
+                        }
+                        drop(auto_guard);
+                        modes.current_mode_id =
+                            acp::schema::v1::SessionModeId::new(pref_mode.clone());
+                        asserted.insert("mode".to_string(), pref_mode);
                     }
-                    drop(auto_guard);
-                    modes.current_mode_id = acp::schema::v1::SessionModeId::new(pref_mode.clone());
-                    asserted.insert("mode".to_string(), pref_mode);
                 } else {
                     tracing::warn!(
                         %session_id,
@@ -469,10 +478,20 @@ impl AgentConnectionRunner {
             );
             return self.session_controls_snapshot(session_id).await;
         };
+        if self.snapshot.write_access.is_read_only()
+            && !crate::read_only::is_read_only_mode(&normalized)
+        {
+            tracing::warn!(
+                %session_id,
+                mode = %normalized,
+                "blocked non-read-only native session mode on read_only connection"
+            );
+            return self.session_controls_snapshot(session_id).await;
+        }
         let yolo_mode_id = driver.capabilities().modes.yolo_mode_id;
         {
             let mut auto_guard = self.auto_approve_mode.lock().await;
-            if normalized == yolo_mode_id {
+            if !self.snapshot.write_access.is_read_only() && normalized == yolo_mode_id {
                 *auto_guard = AgentAutoApproveMode::Yolo;
             } else if *auto_guard == AgentAutoApproveMode::Yolo {
                 *auto_guard = AgentAutoApproveMode::Off;

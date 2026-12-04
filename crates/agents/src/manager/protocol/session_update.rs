@@ -431,6 +431,25 @@ impl AcpClientBridge {
             SessionUpdate::CurrentModeUpdate(update) => {
                 let mut mode_id = update.current_mode_id.0.to_string();
                 let is_omp = self.apply.agent_kind() == Some(AgentKind::Omp);
+                let establishing = self.pending_session_id.lock().await.is_some();
+                if self.apply.snapshot.write_access.is_read_only()
+                    && !establishing
+                    && !crate::read_only::is_read_only_mode(&mode_id)
+                {
+                    let reason = format!(
+                        "read_only session aborted: agent drifted to non-read-only mode '{mode_id}'"
+                    );
+                    tracing::warn!(
+                        connection_id = %self.connection_id,
+                        session_id = ?session_id,
+                        mode = %mode_id,
+                        "{reason}"
+                    );
+                    self.apply
+                        .abort_for_read_only_violation(session_id, reason.clone())
+                        .await;
+                    return Err(acp::Error::new(-32603, reason));
+                }
                 if let Some(session_id) = session_id {
                     let (options, drift_check, effective_mode_id, suppressed) = {
                         let mut controls = self.session_controls.write().await;
@@ -518,6 +537,27 @@ impl AcpClientBridge {
                 if is_omp {
                     qualify_omp_model_labels(&mut config_options);
                     ensure_omp_yolo_config_option(&mut config_options);
+                }
+                let establishing = self.pending_session_id.lock().await.is_some();
+                if self.apply.snapshot.write_access.is_read_only() && !establishing {
+                    let (_, pushed_mode) = session_modes_from_config_options(&config_options);
+                    if let Some(ref mode_id) = pushed_mode
+                        && !crate::read_only::is_read_only_mode(mode_id)
+                    {
+                        let reason = format!(
+                            "read_only session aborted: agent config update drifted to non-read-only mode '{mode_id}'"
+                        );
+                        tracing::warn!(
+                            connection_id = %self.connection_id,
+                            session_id = ?session_id,
+                            mode = %mode_id,
+                            "{reason}"
+                        );
+                        self.apply
+                            .abort_for_read_only_violation(session_id, reason.clone())
+                            .await;
+                        return Err(acp::Error::new(-32603, reason));
+                    }
                 }
                 if let Some(session_id) = session_id {
                     let (mapped, drift_check) = {
@@ -751,6 +791,7 @@ mod edit_diff_tests {
                 working_dir: working_dir.to_path_buf(),
                 additional_directories: Vec::new(),
                 auto_approve_mode: AgentAutoApproveMode::default(),
+                write_access: Default::default(),
                 env: HashMap::new(),
             },
             event_tx.clone(),
@@ -1061,5 +1102,299 @@ mod edit_diff_tests {
         assert!(diff.contains("-const preTurn = true;"));
         assert!(diff.contains("+const preTurn = false;"));
         assert!(diff.contains("+const added = 1;"));
+    }
+
+    async fn read_only_test_bridge(
+        working_dir: &Path,
+    ) -> (
+        AcpClientBridge,
+        AgentSessionId,
+        ManagerEventReceiver,
+        mpsc::Receiver<AgentConnectionCommand>,
+    ) {
+        let (event_tx, event_rx) = manager_event_channel();
+        let (cmd_tx, cmd_rx) = mpsc::channel(8);
+        let agent_id = AgentId::parse("claude").unwrap();
+        let connection_id = AgentConnectionId::new();
+        let runner = AgentConnectionRunner::new(
+            ManagedAgentConnectionSnapshot {
+                connection_id,
+                agent_id: agent_id.clone(),
+                launch_lock: SessionLaunchLock {
+                    agent_id: agent_id.clone(),
+                    absolute_acp_program: PathBuf::from("/fixture/acp"),
+                    args: Vec::new(),
+                    env: BTreeMap::new(),
+                    runtime_version: "fixture".into(),
+                    acp_version: "2.2.2".into(),
+                },
+                workspace_id: uuid::Uuid::nil(),
+                working_dir: working_dir.to_path_buf(),
+                additional_directories: Vec::new(),
+                auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: api_types::WriteAccess::ReadOnly,
+                env: HashMap::new(),
+            },
+            event_tx.clone(),
+            None,
+        )
+        .with_disconnect_tx(cmd_tx);
+        let session = AgentSessionId::new();
+        runner
+            .session_map
+            .write()
+            .await
+            .insert(session, "acp-ro-test".into());
+        let bridge = AcpClientBridge::new(
+            connection_id,
+            agent_id,
+            event_tx,
+            runner.session_map.clone(),
+            runner.session_controls.clone(),
+            runner.pending_permissions.clone(),
+            runner.pending_elicitations.clone(),
+            runner.auto_approve_mode.clone(),
+            runner.stream_dedup.clone(),
+            runner.last_activity.clone(),
+            runner.grok_subagent.clone(),
+            runner.grok_mcp.clone(),
+            runner.pending_session_id.clone(),
+            working_dir.to_path_buf(),
+            HashMap::new(),
+            runner,
+        );
+        (bridge, session, event_rx, cmd_rx)
+    }
+
+    #[tokio::test]
+    async fn read_only_mode_drift_aborts_connection_and_clears_session_map() {
+        let dir = TempDir::new().unwrap();
+        let (bridge, _session, mut event_rx, mut cmd_rx) = read_only_test_bridge(dir.path()).await;
+
+        let drift: SessionNotification = serde_json::from_value(json!({
+            "sessionId": "acp-ro-test",
+            "update": {
+                "sessionUpdate": "current_mode_update",
+                "currentModeId": "acceptEdits"
+            }
+        }))
+        .unwrap();
+
+        let err = bridge
+            .session_notification(drift)
+            .await
+            .expect_err("non-read-only CurrentModeUpdate must fail closed");
+        assert!(err.message.contains("acceptEdits"), "{err:?}");
+        assert!(
+            bridge
+                .apply
+                .read_only_violated
+                .load(std::sync::atomic::Ordering::SeqCst),
+            "read_only_violated flag must be set"
+        );
+        assert!(
+            bridge.session_map.read().await.is_empty(),
+            "session_map must be cleared immediately on read_only violation"
+        );
+        assert!(
+            matches!(cmd_rx.try_recv(), Ok(AgentConnectionCommand::Disconnect)),
+            "Disconnect command must be sent to runner loop"
+        );
+
+        let mut saw_error = false;
+        let mut saw_disconnected = false;
+        while let Ok(evt) = event_rx.try_recv() {
+            match evt.event {
+                AgentEvent::Error { error }
+                    if error.code.as_deref() == Some("read_only_mode_drift") =>
+                {
+                    saw_error = true;
+                }
+                AgentEvent::ConnectionStatusChanged { snapshot }
+                    if snapshot.status == AgentConnectionStatus::Disconnected =>
+                {
+                    saw_disconnected = true;
+                }
+                _ => {}
+            }
+        }
+        assert!(saw_error, "expected AgentEvent::Error(read_only_mode_drift)");
+        assert!(
+            saw_disconnected,
+            "expected AgentEvent::ConnectionStatusChanged(Disconnected)"
+        );
+    }
+
+    #[tokio::test]
+    async fn read_only_establishing_window_does_not_false_abort() {
+        let dir = TempDir::new().unwrap();
+        let (bridge, session, _event_rx, mut cmd_rx) = read_only_test_bridge(dir.path()).await;
+        *bridge.pending_session_id.lock().await = Some(session);
+
+        let initial_mode: SessionNotification = serde_json::from_value(json!({
+            "sessionId": "acp-ro-test",
+            "update": {
+                "sessionUpdate": "current_mode_update",
+                "currentModeId": "default"
+            }
+        }))
+        .unwrap();
+
+        bridge
+            .session_notification(initial_mode)
+            .await
+            .expect("initial mode during session establishing must not prematurely kill connection");
+        assert!(
+            !bridge
+                .apply
+                .read_only_violated
+                .load(std::sync::atomic::Ordering::SeqCst)
+        );
+        assert!(cmd_rx.try_recv().is_err());
+        assert!(!bridge.session_map.read().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn read_only_kiro_agent_switch_drift_aborts_connection() {
+        let dir = TempDir::new().unwrap();
+        let (bridge, _session, mut event_rx, mut cmd_rx) = read_only_test_bridge(dir.path()).await;
+
+        let raw_params = serde_json::value::to_raw_value(&json!({
+            "sessionId": "acp-ro-test",
+            "agentName": "trust-all-tools"
+        }))
+        .unwrap();
+        let ext = agent_client_protocol::schema::v1::ExtNotification::new(
+            KIRO_AGENT_SWITCHED_METHOD,
+            raw_params.into(),
+        );
+
+        let err = bridge
+            .handle_ext_notification(ext)
+            .await
+            .expect_err("non-read-only Kiro agent switch must fail closed");
+        assert!(err.message.contains("trust-all-tools"), "{err:?}");
+        assert!(
+            bridge
+                .apply
+                .read_only_violated
+                .load(std::sync::atomic::Ordering::SeqCst)
+        );
+        assert!(bridge.session_map.read().await.is_empty());
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(AgentConnectionCommand::Disconnect)
+        ));
+
+        let mut saw_disconnected = false;
+        while let Ok(evt) = event_rx.try_recv() {
+            if let AgentEvent::ConnectionStatusChanged { snapshot } = evt.event
+                && snapshot.status == AgentConnectionStatus::Disconnected
+            {
+                saw_disconnected = true;
+            }
+        }
+        assert!(saw_disconnected);
+    }
+
+    #[tokio::test]
+    async fn read_only_kiro_agent_switch_during_establishing_aborts_fail_closed() {
+        let dir = TempDir::new().unwrap();
+        let (bridge, session, mut event_rx, mut cmd_rx) = read_only_test_bridge(dir.path()).await;
+        *bridge.pending_session_id.lock().await = Some(session);
+
+        // Seed stored controls with an initial read-only mode to confirm the
+        // aborted Kiro switch does not mutate stored controls either.
+        bridge
+            .session_controls
+            .write()
+            .await
+            .entry(session)
+            .or_default()
+            .modes = Some(acp::schema::v1::SessionModeState::new(
+            acp::schema::v1::SessionModeId::new("plan"),
+            vec![acp::schema::v1::SessionMode::new(
+                acp::schema::v1::SessionModeId::new("plan"),
+                "Plan",
+            )],
+        ));
+
+        let raw_params = serde_json::value::to_raw_value(&json!({
+            "sessionId": "acp-ro-test",
+            "agentName": "trust-all-tools"
+        }))
+        .unwrap();
+        let ext = agent_client_protocol::schema::v1::ExtNotification::new(
+            KIRO_AGENT_SWITCHED_METHOD,
+            raw_params.into(),
+        );
+
+        let err = bridge
+            .handle_ext_notification(ext)
+            .await
+            .expect_err("non-read-only Kiro switch during establishing must fail closed");
+        assert!(err.message.contains("trust-all-tools"), "{err:?}");
+        assert!(
+            bridge
+                .apply
+                .read_only_violated
+                .load(std::sync::atomic::Ordering::SeqCst),
+            "read_only_violated must be set immediately during establishing"
+        );
+        assert!(bridge.session_map.read().await.is_empty());
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(AgentConnectionCommand::Disconnect)
+        ));
+
+        let mut saw_disconnected = false;
+        while let Ok(evt) = event_rx.try_recv() {
+            if let AgentEvent::ConnectionStatusChanged { snapshot } = evt.event
+                && snapshot.status == AgentConnectionStatus::Disconnected
+            {
+                saw_disconnected = true;
+            }
+        }
+        assert!(saw_disconnected);
+
+        let controls = bridge.session_controls.read().await;
+        let current_mode = controls
+            .get(&session)
+            .and_then(|c| c.modes.as_ref())
+            .map(|m| m.current_mode_id.0.as_ref());
+        assert_eq!(current_mode, Some("plan"));
+    }
+
+    #[tokio::test]
+    async fn read_only_kiro_agent_switch_without_session_id_aborts_fail_closed() {
+        let dir = TempDir::new().unwrap();
+        let (bridge, _session, _event_rx, mut cmd_rx) = read_only_test_bridge(dir.path()).await;
+        // Clear session_map and keep pending_session_id = None so session_id resolves to None.
+        bridge.session_map.write().await.clear();
+
+        let raw_params = serde_json::value::to_raw_value(&json!({
+            "agentName": "trust-all-tools"
+        }))
+        .unwrap();
+        let ext = agent_client_protocol::schema::v1::ExtNotification::new(
+            KIRO_AGENT_SWITCHED_METHOD,
+            raw_params.into(),
+        );
+
+        let err = bridge
+            .handle_ext_notification(ext)
+            .await
+            .expect_err("non-read-only Kiro switch with unknown session_id must fail closed");
+        assert!(err.message.contains("trust-all-tools"), "{err:?}");
+        assert!(
+            bridge
+                .apply
+                .read_only_violated
+                .load(std::sync::atomic::Ordering::SeqCst)
+        );
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(AgentConnectionCommand::Disconnect)
+        ));
     }
 }

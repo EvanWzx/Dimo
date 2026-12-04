@@ -522,6 +522,7 @@ async fn sweep_idle_skips_connecting_connections() {
             working_dir: std::env::temp_dir(),
             additional_directories: Vec::new(),
             auto_approve_mode: AgentAutoApproveMode::Off,
+            write_access: Default::default(),
             env: HashMap::new(),
         })
         .await;
@@ -548,6 +549,7 @@ async fn ready_connection(manager: &AgentConnectionManager) -> AgentConnectionId
             working_dir: std::env::temp_dir(),
             additional_directories: Vec::new(),
             auto_approve_mode: AgentAutoApproveMode::Off,
+            write_access: Default::default(),
             env: HashMap::new(),
         })
         .await;

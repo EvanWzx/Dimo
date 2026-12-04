@@ -17,6 +17,7 @@ pub(super) fn dummy_runner(event_tx: ManagerEventSender) -> AgentConnectionRunne
             working_dir: PathBuf::from("C:/workspace"),
             additional_directories: Vec::new(),
             auto_approve_mode: AgentAutoApproveMode::default(),
+            write_access: Default::default(),
             env: HashMap::new(),
         },
         event_tx,
@@ -518,6 +519,7 @@ async fn live_manager_refuses_non_absolute_installation_locks() {
                 working_dir: std::env::temp_dir(),
                 additional_directories: Vec::new(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: HashMap::new(),
             })
             .await;
@@ -549,6 +551,7 @@ async fn live_manager_refuses_a_missing_working_directory() {
             working_dir: PathBuf::from("Dimo"),
             additional_directories: Vec::new(),
             auto_approve_mode: AgentAutoApproveMode::Off,
+            write_access: Default::default(),
             env: HashMap::new(),
         })
         .await;
@@ -581,6 +584,7 @@ async fn manager_registers_and_removes_connection() {
             working_dir: PathBuf::from("C:/work"),
             additional_directories: Vec::new(),
             auto_approve_mode: AgentAutoApproveMode::Off,
+            write_access: Default::default(),
             env: HashMap::new(),
         })
         .await;
@@ -624,6 +628,7 @@ async fn no_response_regressions_command_channel_close_returns_runtime_error() {
             working_dir: PathBuf::from("C:/work"),
             additional_directories: Vec::new(),
             auto_approve_mode: AgentAutoApproveMode::Off,
+            write_access: Default::default(),
             env: HashMap::new(),
         })
         .await;
@@ -678,6 +683,7 @@ async fn manager_in_memory_resumes_session_with_external_id() {
             working_dir: PathBuf::from("C:/work"),
             additional_directories: Vec::new(),
             auto_approve_mode: AgentAutoApproveMode::Off,
+            write_access: Default::default(),
             env: HashMap::new(),
         })
         .await;

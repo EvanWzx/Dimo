@@ -1358,6 +1358,7 @@ pub(super) async fn verify_handshake(
             working_dir: working_dir.to_path_buf(),
             additional_directories: Vec::new(),
             auto_approve_mode: AgentAutoApproveMode::Off,
+            write_access: api_types::WriteAccess::default(),
             env: HashMap::new(),
         })
         .await;

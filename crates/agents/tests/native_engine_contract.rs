@@ -1038,6 +1038,7 @@ async fn bidirectional_server_request_approval_and_expected_revision_stale_rejec
             session_id: AgentSessionId::new(),
             acp_session_id: String::new(),
             auto_approve_mode: AgentAutoApproveMode::Off,
+            write_access: Default::default(),
             env: HashMap::new(),
             preferences: Default::default(),
         })
@@ -1434,6 +1435,7 @@ readline.createInterface({ input: process.stdin, crlfDelay: Infinity }).on('line
             session_id: AgentSessionId::new(),
             acp_session_id: String::new(),
             auto_approve_mode: AgentAutoApproveMode::Off,
+            write_access: Default::default(),
             env,
             preferences: Default::default(),
         }

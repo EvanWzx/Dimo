@@ -99,6 +99,9 @@ impl AgentConnectionRunner {
         }
 
         while let Some(command) = cmd_rx.recv().await {
+            if self.read_only_violated.load(Ordering::SeqCst) {
+                break;
+            }
             let session_bound = self
                 .session_map
                 .read()

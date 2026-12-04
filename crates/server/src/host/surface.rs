@@ -887,6 +887,7 @@ impl ServerApplicationDomains {
                     working_dir,
                     additional_directories,
                     auto_approve_mode: launch.auto_approve_mode,
+                    write_access: api_types::WriteAccess::default(),
                     env: launch.env,
                 })
                 .await
@@ -936,6 +937,11 @@ impl ServerApplicationDomains {
                 }
             }
         }
+        let write_access = self
+            .conversations
+            .write_access_for_conversation(session_id.0)
+            .await
+            .map_err(internal_error)?;
         serialize(
             self.conversations
                 .agent_runtime
@@ -948,6 +954,7 @@ impl ServerApplicationDomains {
                     session_id,
                     acp_session_id: format!("pending-{session_id}"),
                     auto_approve_mode: launch.auto_approve_mode,
+                    write_access,
                     env: launch.env,
                     preferences: agents::SessionControlPreferences {
                         mode,
@@ -990,6 +997,11 @@ impl ServerApplicationDomains {
             .launch_settings(&self.pool, &args.agent_id)
             .await
             .map_err(|error| ApplicationError::bad_request(error.to_string()))?;
+        let write_access = self
+            .conversations
+            .write_access_for_conversation(session_id.0)
+            .await
+            .map_err(internal_error)?;
         serialize(
             self.conversations
                 .agent_runtime
@@ -1002,6 +1014,7 @@ impl ServerApplicationDomains {
                     session_id,
                     external_session_id: args.external_session_id,
                     auto_approve_mode: launch.auto_approve_mode,
+                    write_access,
                     env: launch.env,
                     preferences: agents::SessionControlPreferences {
                         wants_prompt_suggestions: true,
@@ -1171,6 +1184,7 @@ impl ServerApplicationDomains {
                 working_dir: working_dir.clone(),
                 additional_directories,
                 auto_approve_mode: launch.auto_approve_mode,
+                write_access: api_types::WriteAccess::default(),
                 env: launch.env,
             })
             .await

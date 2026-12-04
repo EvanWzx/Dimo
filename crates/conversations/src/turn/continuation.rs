@@ -334,6 +334,17 @@ impl ConversationSessionService {
                 preferences.config.retain(|old| old.key != value.key);
                 preferences.config.push(value.clone());
             }
+            let write_access = crate::collaboration::member_write_access_for_conversation(
+                pool,
+                input.conversation_id,
+            )
+            .await
+            .map_err(|error| ConversationServiceError::Internal(error.message))?;
+            let effective_auto_approve_mode = if write_access.is_read_only() {
+                agents::AgentAutoApproveMode::Off
+            } else {
+                settings.auto_approve_mode
+            };
             let candidate = self
                 .ctx
                 .agent_runtime
@@ -345,7 +356,8 @@ impl ConversationSessionService {
                     additional_directories: prepared.additional_directories.clone(),
                     session_id: AgentSessionId(input.conversation_id),
                     acp_session_id: String::new(),
-                    auto_approve_mode: settings.auto_approve_mode,
+                    auto_approve_mode: effective_auto_approve_mode,
+                    write_access,
                     env: settings.env,
                     preferences,
                 })
@@ -430,6 +442,17 @@ impl ConversationSessionService {
                 preferences.config.retain(|old| old.key != value.key);
                 preferences.config.push(value.clone());
             }
+            let write_access = crate::collaboration::member_write_access_for_conversation(
+                pool,
+                input.conversation_id,
+            )
+            .await
+            .map_err(|error| ConversationServiceError::Internal(error.message))?;
+            let effective_auto_approve_mode = if write_access.is_read_only() {
+                agents::AgentAutoApproveMode::Off
+            } else {
+                settings.auto_approve_mode
+            };
             let acp_session_id = resume.acp_session_id.clone().unwrap_or_default();
             let (resumed_session, recovery) = self
                 .ctx
@@ -442,7 +465,8 @@ impl ConversationSessionService {
                     additional_directories: prepared.additional_directories.clone(),
                     session_id: AgentSessionId(input.conversation_id),
                     external_session_id: acp_session_id.clone(),
-                    auto_approve_mode: settings.auto_approve_mode,
+                    auto_approve_mode: effective_auto_approve_mode,
+                    write_access,
                     env: settings.env,
                     preferences,
                 })

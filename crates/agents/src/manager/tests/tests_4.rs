@@ -15,6 +15,7 @@ async fn in_memory_goal_control_orchestration_respects_claude_and_codex_rules() 
             working_dir: PathBuf::from("C:/workspace"),
             additional_directories: Vec::new(),
             auto_approve_mode: AgentAutoApproveMode::Off,
+            write_access: Default::default(),
             env: HashMap::new(),
         })
         .await;
@@ -44,6 +45,7 @@ async fn in_memory_goal_control_orchestration_respects_claude_and_codex_rules() 
             working_dir: PathBuf::from("C:/workspace"),
             additional_directories: Vec::new(),
             auto_approve_mode: AgentAutoApproveMode::Off,
+            write_access: Default::default(),
             env: HashMap::new(),
         })
         .await;
@@ -888,6 +890,7 @@ fn build_native_engine_launch_env_omits_windows_batch_shims_for_claude_native() 
                 working_dir: dir.path().to_path_buf(),
                 additional_directories: Vec::new(),
                 auto_approve_mode: AgentAutoApproveMode::default(),
+                write_access: Default::default(),
                 env: HashMap::new(),
             },
             event_tx,
@@ -979,6 +982,7 @@ async fn native_turn_controls_preserve_explicit_mode_over_yolo_and_reseed_keeps_
             working_dir: dir.path().to_path_buf(),
             additional_directories: Vec::new(),
             auto_approve_mode: AgentAutoApproveMode::Yolo,
+            write_access: Default::default(),
             env,
         },
         event_tx,
@@ -1052,6 +1056,7 @@ async fn native_turn_controls_preserve_explicit_mode_over_yolo_and_reseed_keeps_
             working_dir: dir.path().to_path_buf(),
             additional_directories: Vec::new(),
             auto_approve_mode: AgentAutoApproveMode::Yolo,
+            write_access: Default::default(),
             env: HashMap::new(),
         },
         event_tx_yolo,

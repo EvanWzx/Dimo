@@ -68,6 +68,17 @@ impl AcpClientBridge {
             );
             return Err(acp::Error::invalid_params());
         };
+        if self.apply.snapshot.write_access.is_read_only() {
+            tracing::warn!(
+                session_id = %session_id.0,
+                command = %args.command,
+                "blocked create_terminal on read_only session"
+            );
+            return Err(acp::Error::new(
+                -32603,
+                "read_only session is not permitted to spawn terminals",
+            ));
+        }
         if args.command.trim().is_empty() {
             return Err(acp::Error::invalid_params());
         }

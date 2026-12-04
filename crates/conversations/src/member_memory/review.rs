@@ -312,6 +312,7 @@ impl ReviewSessionDriver for AgentRuntimeMemoryReviewModel {
                 session_id: agents::AgentSessionId::new(),
                 acp_session_id: String::new(),
                 auto_approve_mode: agents::AgentAutoApproveMode::AllowAlways,
+                write_access: agents::WriteAccess::default(),
                 env: launch.env,
                 preferences: Default::default(),
             })

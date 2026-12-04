@@ -88,6 +88,8 @@ pub(in crate::manager) struct AgentConnectionRunner {
         Arc<RwLock<Option<(Option<String>, Vec<String>)>>>,
     pub(in crate::manager) handshake_completed: Arc<AtomicBool>,
     pub(in crate::manager) connection_wants_prompt_suggestions: Arc<AtomicBool>,
+    pub(in crate::manager) read_only_violated: Arc<AtomicBool>,
+    pub(in crate::manager) disconnect_tx: Option<mpsc::Sender<AgentConnectionCommand>>,
     pub(in crate::manager) session_wants_prompt_suggestions:
         Arc<RwLock<HashMap<AgentSessionId, bool>>>,
 }
@@ -324,8 +326,88 @@ impl AgentConnectionRunner {
             goal_advertised_control: Arc::new(RwLock::new(None)),
             handshake_completed: Arc::new(AtomicBool::new(false)),
             connection_wants_prompt_suggestions: Arc::new(AtomicBool::new(false)),
+            read_only_violated: Arc::new(AtomicBool::new(false)),
+            disconnect_tx: None,
             session_wants_prompt_suggestions: Arc::new(RwLock::new(HashMap::new())),
         }
+    }
+
+    pub(in crate::manager) fn with_disconnect_tx(
+        mut self,
+        disconnect_tx: mpsc::Sender<AgentConnectionCommand>,
+    ) -> Self {
+        self.disconnect_tx = Some(disconnect_tx);
+        self
+    }
+
+    /// Immediately tears down a `read_only` connection when an agent drifts
+    /// into a non-read-only mode or profile (P0-A / P0-B):
+    /// 1. Sets `read_only_violated` so the command loop cannot accept another turn.
+    /// 2. Clears `session_map` (making `has_bound_acp_session` false immediately)
+    ///    and drops `live_conn`.
+    /// 3. Terminates the child process tree if present and signals `Disconnect`
+    ///    to exit `run_acp_session`.
+    /// 4. Emits `AgentEvent::Error(read_only_mode_drift)` and
+    ///    `AgentEvent::ConnectionStatusChanged(Disconnected)` so `AgentRuntime`
+    ///    marks the connection dead and fails active/queued prompts.
+    pub(in crate::manager) async fn abort_for_read_only_violation(
+        &self,
+        session_id: Option<AgentSessionId>,
+        reason: String,
+    ) {
+        self.read_only_violated.store(true, Ordering::SeqCst);
+        self.session_map.write().await.clear();
+        let _ = self.live_conn.lock().await.take();
+        *self.status.lock().unwrap_or_else(|e| e.into_inner()) =
+            AgentConnectionStatus::Disconnected;
+        let _ = self.child_pid.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(job) = self
+            .process_job
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+        {
+            let _ = job.terminate();
+        }
+        if let Some(tx) = &self.disconnect_tx {
+            let _ = tx.try_send(AgentConnectionCommand::Disconnect);
+        }
+        let now = Utc::now();
+        send_manager_event(
+            &self.event_tx,
+            AgentConnectionManagerEvent {
+                connection_id: self.snapshot.connection_id,
+                session_id,
+                prompt_id: None,
+                event: AgentEvent::Error {
+                    error: AgentErrorEvent {
+                        code: Some("read_only_mode_drift".to_string()),
+                        message: reason.clone(),
+                        raw: None,
+                    },
+                },
+            },
+        );
+        send_manager_event(
+            &self.event_tx,
+            AgentConnectionManagerEvent {
+                connection_id: self.snapshot.connection_id,
+                session_id: None,
+                prompt_id: None,
+                event: AgentEvent::ConnectionStatusChanged {
+                    snapshot: AgentConnectionSnapshot {
+                        id: self.snapshot.connection_id,
+                        agent_id: self.snapshot.agent_id.clone(),
+                        workspace_id: self.snapshot.workspace_id,
+                        status: AgentConnectionStatus::Disconnected,
+                        working_dir: self.snapshot.working_dir.display().to_string(),
+                        status_message: Some(reason),
+                        created_at: now,
+                        updated_at: now,
+                    },
+                },
+            },
+        );
     }
 
     pub(in crate::manager) fn allocate_permission_revision(&self) -> u64 {

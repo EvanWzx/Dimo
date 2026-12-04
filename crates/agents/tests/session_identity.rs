@@ -30,6 +30,7 @@ async fn session_eligibility_uses_open_agent_id() {
             working_dir: PathBuf::from("/tmp/dimo-open-agent-session"),
             additional_directories: Vec::new(),
             auto_approve_mode: AgentAutoApproveMode::Off,
+            write_access: Default::default(),
             env: HashMap::new(),
         })
         .await

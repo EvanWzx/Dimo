@@ -109,6 +109,13 @@ impl ConversationSessionService {
         conversation_id: Uuid,
         mode_id: String,
     ) -> Result<(), ConversationServiceError> {
+        let pool = &self.ctx.deployment.db().pool;
+        let write_access =
+            crate::collaboration::member_write_access_for_conversation(pool, conversation_id)
+                .await
+                .map_err(|error| ConversationServiceError::Internal(error.message))?;
+        agents::validate_mode_change_for_write_access(write_access, &mode_id)
+            .map_err(|error| ConversationServiceError::Conflict(error.to_string()))?;
         let preparation = crate::continuation::preparation_lock(conversation_id);
         let _preparation_guard = preparation.lock().await;
         match self
@@ -172,6 +179,13 @@ impl ConversationSessionService {
             .as_str()
             .map(str::to_string)
             .unwrap_or_else(|| value.to_string());
+        let pool = &self.ctx.deployment.db().pool;
+        let write_access =
+            crate::collaboration::member_write_access_for_conversation(pool, conversation_id)
+                .await
+                .map_err(|error| ConversationServiceError::Internal(error.message))?;
+        agents::validate_config_change_for_write_access(write_access, &key, &string_value)
+            .map_err(|error| ConversationServiceError::Conflict(error.to_string()))?;
         let overrides = [AgentSessionConfigOverride {
             key,
             value: string_value,
@@ -499,10 +513,35 @@ impl ConversationSessionService {
         runtime_session_id: AgentSessionId,
         binding: Option<&ConversationAgentBindingRecord>,
     ) {
-        let remembered_mode = binding_mode_selection(binding);
+        let pool = &self.ctx.deployment.db().pool;
+        let write_access = match crate::collaboration::member_write_access_for_conversation(
+            pool,
+            conversation_id,
+        )
+        .await
+        {
+            Ok(access) => access,
+            Err(error) => {
+                tracing::warn!(
+                    %conversation_id,
+                    error = %error.message,
+                    "skipping remembered session controls replay after write_access lookup error (fail-closed)"
+                );
+                return;
+            }
+        };
+        let mut remembered_mode = binding_mode_selection(binding);
         let mut remembered_config = binding_config_selection(binding);
+        if write_access.is_read_only() {
+            if let Some(mode) = remembered_mode.as_deref()
+                && !agents::is_read_only_mode(mode)
+            {
+                remembered_mode = None;
+            }
+            remembered_config
+                .retain(|item| agents::is_read_only_config_value(&item.key, &item.value));
+        }
         if remembered_config.iter().any(|item| item.key == "model") {
-            let pool = &self.ctx.deployment.db().pool;
             if let Ok(Some(member_cfg)) =
                 crate::collaboration::load_conversation_member_session_config(pool, conversation_id)
                     .await
@@ -791,11 +830,22 @@ impl ConversationSessionService {
                     effective_instance.as_deref(),
                 )
             });
-            let config_stale = self
+            let expected_write_access =
+                crate::collaboration::member_write_access_for_conversation(pool, conversation_id)
+                    .await
+                    .map_err(|error| ConversationServiceError::Internal(error.message))?;
+            let live_write_access = self
                 .ctx
                 .agent_runtime
-                .session_connection_config_stale(runtime_session_id)
+                .session_connection_write_access(runtime_session_id)
                 .await;
+            let write_access_mismatch = live_write_access != Some(expected_write_access);
+            let config_stale = write_access_mismatch
+                || self
+                    .ctx
+                    .agent_runtime
+                    .session_connection_config_stale(runtime_session_id)
+                    .await;
             let live_turn_active = if config_stale
                 || live_agent_id.as_ref() != Some(&agent_id)
                 || !live_matches_instance
@@ -805,9 +855,12 @@ impl ConversationSessionService {
             } else {
                 false
             };
-            if config_stale && !live_turn_active {
+            if write_access_mismatch {
                 self.drop_live_agent_connection(conversation_id).await;
-            } else if live_agent_id.as_ref() == Some(&agent_id)
+            } else if config_stale && !live_turn_active {
+                self.drop_live_agent_connection(conversation_id).await;
+            } else if !config_stale
+                && live_agent_id.as_ref() == Some(&agent_id)
                 && live_matches_instance
                 && let Ok(controls) = self
                     .ctx
@@ -1063,6 +1116,15 @@ impl ConversationSessionService {
             .await;
         preferences.wants_prompt_suggestions =
             session_wants_prompt_suggestions(pool, &persisted_session).await;
+        let write_access =
+            crate::collaboration::member_write_access_for_conversation(pool, conversation_id)
+                .await
+                .map_err(|error| ConversationServiceError::Internal(error.message))?;
+        let effective_auto_approve_mode = if write_access.is_read_only() {
+            agents::AgentAutoApproveMode::Off
+        } else {
+            launch_settings.auto_approve_mode
+        };
         let external_session_id = resume_external_session_id(
             restorable_binding
                 .and_then(|binding| binding.acp_session_id.clone())
@@ -1101,7 +1163,8 @@ impl ConversationSessionService {
                     additional_directories: additional_directories.clone(),
                     session_id: runtime_session_id,
                     external_session_id: external_session_id.clone(),
-                    auto_approve_mode: launch_settings.auto_approve_mode,
+                    auto_approve_mode: effective_auto_approve_mode,
+                    write_access,
                     env: launch_settings.env.clone(),
                     preferences: preferences.clone(),
                 })
@@ -1132,7 +1195,8 @@ impl ConversationSessionService {
                             additional_directories,
                             session_id: runtime_session_id,
                             acp_session_id: String::new(),
-                            auto_approve_mode: launch_settings.auto_approve_mode,
+                            auto_approve_mode: effective_auto_approve_mode,
+                            write_access,
                             env: launch_settings.env.clone(),
                             preferences,
                         })
@@ -1188,7 +1252,8 @@ impl ConversationSessionService {
                     additional_directories,
                     session_id: runtime_session_id,
                     acp_session_id: String::new(),
-                    auto_approve_mode: launch_settings.auto_approve_mode,
+                    auto_approve_mode: effective_auto_approve_mode,
+                    write_access,
                     env: launch_settings.env.clone(),
                     preferences,
                 })

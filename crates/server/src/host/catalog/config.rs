@@ -430,6 +430,7 @@ pub(super) async fn enhance_prompt(
             session_id: AgentSessionId::new(),
             acp_session_id: String::new(),
             auto_approve_mode: AgentAutoApproveMode::Off,
+            write_access: api_types::WriteAccess::default(),
             env: launch.env,
             preferences: Default::default(),
         })

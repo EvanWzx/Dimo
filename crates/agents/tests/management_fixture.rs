@@ -145,6 +145,7 @@ async fn session_authentication_required_is_a_semantic_runtime_error() {
             working_dir: temp.path().to_path_buf(),
             additional_directories: Vec::new(),
             auto_approve_mode: AgentAutoApproveMode::Off,
+            write_access: Default::default(),
             env: Default::default(),
         })
         .await;
@@ -190,6 +191,7 @@ async fn fixture_session_manager(
             working_dir: temp.path().to_path_buf(),
             additional_directories: Vec::new(),
             auto_approve_mode: AgentAutoApproveMode::Off,
+            write_access: Default::default(),
             env: Default::default(),
         })
         .await;
@@ -225,6 +227,7 @@ async fn fixture_additional_directories_manager(
             working_dir: temp.path().to_path_buf(),
             additional_directories: vec![PathBuf::from("/fixture/linked-repo")],
             auto_approve_mode: AgentAutoApproveMode::Off,
+            write_access: Default::default(),
             env: Default::default(),
         })
         .await;
@@ -280,6 +283,7 @@ async fn http_mcp_follows_advertised_capability() {
                 working_dir: temp.path().to_path_buf(),
                 additional_directories: Vec::new(),
                 auto_approve_mode: AgentAutoApproveMode::Off,
+                write_access: Default::default(),
                 env: Default::default(),
             })
             .await;
@@ -427,6 +431,7 @@ async fn silent_process_death_never_replays_a_prompt_with_unobserved_side_effect
             working_dir: temp.path().into(),
             additional_directories: Vec::new(),
             auto_approve_mode: AgentAutoApproveMode::Off,
+            write_access: Default::default(),
             env: HashMap::new(),
         })
         .await

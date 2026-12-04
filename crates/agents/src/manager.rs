@@ -114,6 +114,7 @@ pub struct AgentConnectionLaunch {
     /// runner forwards them only after ACP advertises additionalDirectories.
     pub additional_directories: Vec<PathBuf>,
     pub auto_approve_mode: AgentAutoApproveMode,
+    pub write_access: api_types::WriteAccess,
     pub env: HashMap<String, String>,
 }
 
@@ -242,6 +243,7 @@ pub struct ManagedAgentConnectionSnapshot {
     pub working_dir: PathBuf,
     pub additional_directories: Vec<PathBuf>,
     pub auto_approve_mode: AgentAutoApproveMode,
+    pub write_access: api_types::WriteAccess,
     pub env: HashMap<String, String>,
 }
 
@@ -438,7 +440,12 @@ impl AgentConnectionManager {
             workspace_id: launch.workspace_id,
             working_dir: launch.working_dir,
             additional_directories: launch.additional_directories,
-            auto_approve_mode: launch.auto_approve_mode,
+            auto_approve_mode: if launch.write_access.is_read_only() {
+                AgentAutoApproveMode::Off
+            } else {
+                launch.auto_approve_mode
+            },
+            write_access: launch.write_access,
             env: launch.env,
         };
         let runner = AgentConnectionRunner::new(
@@ -446,7 +453,8 @@ impl AgentConnectionManager {
             self.event_tx.clone(),
             self.delegation_injector.get().cloned(),
         )
-        .with_idle_compaction(Arc::clone(&self.idle_compaction));
+        .with_idle_compaction(Arc::clone(&self.idle_compaction))
+        .with_disconnect_tx(cmd_tx.clone());
         let capabilities = Arc::clone(&runner.capabilities);
         let session_map = Arc::clone(&runner.session_map);
         let session_controls = Arc::clone(&runner.session_controls);
@@ -704,14 +712,18 @@ impl AgentConnectionManager {
             let guard = self.connections.lock().await;
             guard.get(&connection_id).map(|connection| {
                 (
+                    connection.snapshot.write_access,
                     Arc::clone(&connection.pending_permissions),
                     Arc::clone(&connection.session_controls),
                 )
             })
         };
-        let Some((pending_permissions, session_controls)) = handles else {
-            return true;
+        let Some((write_access, pending_permissions, session_controls)) = handles else {
+            return false;
         };
+        if write_access.is_read_only() {
+            return false;
+        }
         let perm_key = permission_id.to_string();
         let entry = {
             let guard = pending_permissions.lock().await;

@@ -167,42 +167,74 @@ impl AcpClientBridge {
                 return Ok(());
             }
             KIRO_AGENT_SWITCHED_METHOD => {
-                if let Some(session_id) = session_id
-                    && let Some(agent_name) = params
-                        .get("agentName")
-                        .and_then(serde_json::Value::as_str)
-                        .map(str::trim)
-                        .filter(|name| !name.is_empty())
+                if let Some(agent_name) = params
+                    .get("agentName")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::trim)
+                    .filter(|name| !name.is_empty())
                 {
-                    let updated_options = {
-                        let mut controls = self.session_controls.write().await;
-                        let entry = controls.entry(session_id).or_default();
-                        apply_current_mode_to_config_options(&mut entry.config_options, agent_name);
-                        entry.config_options.clone()
-                    };
-                    if !establishing {
-                        send_manager_event(
-                            &self.event_tx,
-                            AgentConnectionManagerEvent {
-                                connection_id: self.connection_id,
-                                session_id: Some(session_id),
-                                prompt_id: None,
-                                event: AgentEvent::ModeChanged {
-                                    mode_id: agent_name.to_string(),
-                                },
-                            },
+                    if self.apply.snapshot.write_access.is_read_only()
+                        && !crate::read_only::is_read_only_mode(agent_name)
+                    {
+                        // Fail closed unconditionally (both during establishing and post-bind):
+                        // `_kiro.dev/agent/switched` is an explicit profile switch, and any
+                        // in-flight write to `session_controls` during bind would be clobbered
+                        // by `emit_session_controls` when the bind response arrives.
+                        let reason = format!(
+                            "read_only session aborted: kiro agent switched to non-read-only profile '{agent_name}'"
                         );
-                        send_manager_event(
-                            &self.event_tx,
-                            AgentConnectionManagerEvent {
-                                connection_id: self.connection_id,
-                                session_id: Some(session_id),
-                                prompt_id: None,
-                                event: AgentEvent::SessionConfigOptions {
-                                    options: agent_session_config_options_from_acp(updated_options),
-                                },
-                            },
+                        tracing::warn!(
+                            connection_id = %self.connection_id,
+                            session_id = ?session_id,
+                            establishing,
+                            profile = %agent_name,
+                            "{reason}"
                         );
+                        self.apply
+                            .abort_for_read_only_violation(session_id, reason.clone())
+                            .await;
+                        return Err(acp::Error::new(-32603, reason));
+                    }
+                    if let Some(session_id) = session_id {
+                        let updated_options = {
+                            let mut controls = self.session_controls.write().await;
+                            let entry = controls.entry(session_id).or_default();
+                            apply_current_mode_to_config_options(
+                                &mut entry.config_options,
+                                agent_name,
+                            );
+                            if let Some(ref mut mode_state) = entry.modes {
+                                mode_state.current_mode_id =
+                                    acp::schema::v1::SessionModeId::new(agent_name.to_string());
+                            }
+                            entry.config_options.clone()
+                        };
+                        if !establishing {
+                            send_manager_event(
+                                &self.event_tx,
+                                AgentConnectionManagerEvent {
+                                    connection_id: self.connection_id,
+                                    session_id: Some(session_id),
+                                    prompt_id: None,
+                                    event: AgentEvent::ModeChanged {
+                                        mode_id: agent_name.to_string(),
+                                    },
+                                },
+                            );
+                            send_manager_event(
+                                &self.event_tx,
+                                AgentConnectionManagerEvent {
+                                    connection_id: self.connection_id,
+                                    session_id: Some(session_id),
+                                    prompt_id: None,
+                                    event: AgentEvent::SessionConfigOptions {
+                                        options: agent_session_config_options_from_acp(
+                                            updated_options,
+                                        ),
+                                    },
+                                },
+                            );
+                        }
                     }
                 }
                 return Ok(());

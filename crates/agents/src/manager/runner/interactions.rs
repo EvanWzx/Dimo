@@ -141,6 +141,10 @@ impl AgentConnectionRunner {
         &self,
         mode: AgentAutoApproveMode,
     ) {
+        if self.snapshot.write_access.is_read_only() {
+            *self.auto_approve_mode.lock().await = AgentAutoApproveMode::Off;
+            return;
+        }
         if mode == AgentAutoApproveMode::AllowAlways {
             self.set_connection_auto_approve_mode_if_lower(mode).await;
             return;
@@ -155,6 +159,10 @@ impl AgentConnectionRunner {
         &self,
         target: AgentAutoApproveMode,
     ) {
+        if self.snapshot.write_access.is_read_only() {
+            *self.auto_approve_mode.lock().await = AgentAutoApproveMode::Off;
+            return;
+        }
         let rank = |mode: AgentAutoApproveMode| match mode {
             AgentAutoApproveMode::Off => 0_u8,
             AgentAutoApproveMode::AllowAlways => 1_u8,

@@ -9,6 +9,7 @@ edition = "2024"
 [dependencies]
 db = { path = "../db" }
 agents = { path = "../agents" }
+api-types = { path = "../api-types" }
 delegation-proto = { path = "../delegation-proto" }
 base64 = "0.22"
 deployment = { path = "../deployment" }

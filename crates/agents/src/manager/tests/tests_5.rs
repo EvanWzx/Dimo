@@ -80,6 +80,7 @@ async fn insert_dead_test_connection(
         working_dir: std::env::temp_dir(),
         additional_directories: Vec::new(),
         auto_approve_mode: AgentAutoApproveMode::default(),
+        write_access: Default::default(),
         env: HashMap::new(),
     };
     let session_map = Arc::new(RwLock::new(HashMap::from([(
