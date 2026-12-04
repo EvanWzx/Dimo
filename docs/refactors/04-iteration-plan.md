@@ -2,7 +2,7 @@
 
 > **目标与防返工原则**：本文档将 [`03-architecture.md`](03-architecture.md) 拆解为 **10 个严格单调递增的最小迭代（`I1`–`I10`）+ 1 个基线封板检查点（`I0`）**。每一轮严格遵循**「单一主题、只增不改旧表、前向预留接口、独立可测、每轮一 Commit」**，确保第 `N+1` 轮只在第 `N` 轮之上做加法，最大限度消除回头改上一轮代码或数据的返工。
 >
-> **状态说明**：`I0` 与 `I1` 已完成并独立提交；`I2`–`I10` 属**目标态实施计划**（已按「每轮均含 App 可直接体验与验收的前后端竖切闭环」完成边缘微调）。每轮开发前必须先读 [`02-domain-design.md`](02-domain-design.md) 锁定命名与枚举。
+> **状态说明**：`I0`、`I1`、`I2` 均已完成真机验收并本地封板；当前进行 `I3`，`I4`–`I10` 属**目标态实施计划**（已按「每轮均含 App 可直接体验与验收的前后端竖切闭环」完成边缘微调）。每轮开发前必须先读 [`02-domain-design.md`](02-domain-design.md) 锁定命名与枚举。
 
 ---
 
@@ -55,7 +55,7 @@ I0 (基线封板)
 - **涉及模块**：`crates/api-types`、`crates/db/migrations/`、`crates/agents`、`crates/conversations`、`crates/server`、`shared/types.ts`。
 - **说明**：纯后端地基已完成并通过 `claude-haiku-5-5-xhigh` 终轮 `PASS`；对应的 Bot 界面切换开关与只读锁徽章在 `I2` 随 Bot 装备控制面一并露出，方便在 App 内直接一键体验。
 
-#### `I2` — `ProjectContext` 隔离盒 + `Bot` 归属/权限/装备/记忆开关 + 5 层上下文装配器（含 App 设置体验）
+#### `I2` — `ProjectContext` 隔离盒 + `Bot` 归属/权限/装备/记忆开关 + 5 层上下文装配器（✅ 已完成，已通过真机验收并本地封板）
 - **前置依赖**：`I1`
 - **本轮唯一主题**：
   1. **后端地基**：落地 `project_contexts` 表与 `collaboration_members` 的项目归属/职能/装备/记忆开关列（`project_id`、`department`、`engine_profile_id`、`mounted_skills_json`、`mounted_mcps_json`、`memory_enabled`）；在 `crates/conversations/src/collaboration/project_context/mod.rs` 与 `crates/conversations/src/collaboration/prompt.rs` 实现 5 层确定性上下文装配器（预留 `desk_context: Option<&DeskStageContext>`）并在会话启动/提示装配阶段透传 `ProjectContext`、按 `memory_enabled` 控制 Layer 5 记忆注入与跨项目记忆隔离，以及按 `Bot` 过滤非只读 MCP 白名单；经 `HostCommandRegistry` 暴露 `collaboration.projectContext.get/upsert`、`collaboration.member.profile.get/update` 与 `collaboration.member.previewContext`。
@@ -82,18 +82,29 @@ I0 (基线封板)
   3. 切到「任务 → 项目上下文」写入一条本项目私有红线（如“回复末尾必须标注 `[QUANT-RULE]`”），在「人设 → 身份与人设」页保持人设纯净不含项目路径；
   4. 回到「资产」页点「预览 5 层上下文」确认 Layer 1（Role）与 Layer 4（ProjectContext）物理分层清晰，随后给 Bot 提问验证红线生效且不污染其他项目。
 
-#### `I3` — L2 `AssetPackage` 本地注册表 + `ExportSanitizer` + `quant-analysis` 样板包（含 App 资产浏览/试导出体验）
+#### `I3` — L2 `AssetPackage` 本地注册表 + `ExportSanitizer` + `DomainPack` L0/L1 渐进披露 + `quant-analysis` 样板包（含 App 资产浏览/试导出体验）
 - **前置依赖**：`I2`
-- **本轮唯一主题**：落地 `asset_packages` 表与独立 `asset_registry` 模块（加载/校验本地 5 类 `AssetKind` 目录）；实现导出脱敏门禁 `ExportSanitizer`；暴露 `asset.package.*` 命令；沉淀 `quant-analysis` 对应的 `FlowBlueprint + DomainPack + Role` 首个本地资产包；**在首页配置区新增轻量「资产包（AssetPackage）」只读浏览与「脱敏试导出校验」面板**（直接复用给 `I7`/`I10`）。
-- **涉及模块**：`crates/db/migrations/`、新增 `asset_registry` 服务模块、`crates/application`（`HostCommandRegistry`）、本地样例资产包目录、首页配置区轻量资产包列表组件。
-- **不动什么**：不建远程在线市场服务端、不改 `KanbanSessionHub`。
-- **防返工契约**：`asset.json` Schema 一步到位包含 `engine_tier` 逻辑槽位字段（`I9` 落地前走默认引擎映射，`I9` 接入后无需修改任何已沉淀资产包）。
+- **本轮唯一主题**：
+  1. 落地 `asset_packages` 表与 `collaboration_members.mounted_domain_packs_json` 增量迁移，建立独立 `asset_registry` 模块（加载/校验本地 5 类 `AssetKind` 目录并同步入库）；
+  2. 实现导出脱敏门禁 `ExportSanitizer`（物理仅读 Layer 1–3，阻断本机绝对路径、凭据/密钥、私有仓库路径与 Layer 4/5 私有字段）；
+  3. 经 `HostCommandRegistry` (`DomainCommand`) 暴露 `asset.package.list / get / sync / export / set_enabled`；
+  4. 沉淀 `quant-analysis` 对应的 5 类本地样板资产包（`FlowBlueprint` + `DomainPack` + `Role` + `Skill` + `McpPack`，含 `engine_tier` 逻辑槽位）；
+  5. **Host 侧全 Agent 适配上下文优化首版**：Layer 3 `DomainPack` 采用 **L0/L1 渐进式披露**（仅注入精简摘要 + 触发条件与资产引用，不灌入整篇原文），并在 `AssembledContextPreview` 暴露逐层字符数与估算 Token 数（`char_count` / `estimated_tokens`）；
+  6. **App 可体验切面**：
+     - 首页左侧配置区新增 **「资产包（AssetPackage）」** Dockview 面板（按 5 类筛选浏览、L0/L1 摘要与清单查看、**「脱敏试导出校验」** 实时验证路径/密钥拦截与干净模板导出）；
+     - Bot 详情「资产 (`Assets`)」页激活 `I2` 预留的 **`领域包 (DomainPack)` 多选下拉勾选器**，并在 5 层上下文预览卡片中展示逐层估算 Token 占比条。
+- **涉及模块**：`crates/db/migrations/`、`crates/api-types`、`crates/conversations/src/asset_registry/`、`crates/conversations/src/collaboration/project_context/`、`crates/application`（`DomainCommand`）、`crates/server/src/domains/`、`assets/firm-packages/`、首页配置区「资产包」Dockview 面板、`AssistantDetailsLoadoutTab.tsx`。
+- **不动什么**：不建远程在线市场服务端、不改 `KanbanSessionHub`、不做 `Canvas` / `GroupSpace` 改动、不做 `I9` 时段路由实现。
+- **防返工契约**：`asset.json` Schema 一步到位包含 `engine_tier` 逻辑槽位字段（`I9` 落地前走默认引擎映射，`I9` 接入后无需修改任何已沉淀资产包）；Layer 3 `DomainPack` 渐进披露与逐层 Token 估算直接复用至 `I6`/`I7`/`I8`。
 - **自动化测试**：
   - 单元测试：合法/非法 `asset.json` 与四段式 ID（`<ns>/<kind>/<slug>@<semver>`）解析测试；
-  - 脱敏负例测试：`ExportSanitizer` 必须拦截含 `/mnt/d/`、`/home/`、`C:\`、仓库名、`sk-...` API Key 的导出请求；
-  - 正例测试：只读取 Layer 1–3 成功导出干净 `FlowBlueprint` 并重新导入解析一致；
-  - 前端 `vitest`：资产包列表渲染与脱敏阻断提示展示。
-- **App 人工验收路径**：打开 App 首页「资产包」Tab，直观浏览本地已注册的 5 类资产（含 `quant-analysis` 样板包），点击「脱敏试导出」亲测含本机路径/密钥时被明确标红拦截、干净模板一键导出成功。
+  - 脱敏负例测试：`ExportSanitizer` 必须拦截含 `/mnt/d/`、`/home/`、`C:\`、仓库名、`sk-...` API Key、Layer 4 私有字段的导出请求；
+  - 正例测试：只读取 Layer 1–3 成功导出干净 `FlowBlueprint` 并重新导入解析一致；`DomainPack` L0/L1 渐进披露与逐层 Token 估算测试；
+  - 前端 `vitest`：资产包列表渲染、脱敏阻断提示展示、Bot 资产页 `DomainPack` 下拉勾选与 Token 占比条渲染。
+- **App 人工验收路径**：
+  1. 点击左侧配置区 **「资产包」** 图标，按 5 类 `AssetKind` 筛选浏览本地样板包（含 `quant-analysis` 的 `FlowBlueprint`、`DomainPack`、`Role`、`Skill`、`McpPack`）；
+  2. 点击 **「脱敏试导出」**：对干净样板包验证一键通过并生成干净 JSON；再点「注入敏感样例测试」或填入本机路径 `/mnt/d/...` / `sk-...` 验证被明确标红拦截并列出命中规则；
+  3. 右键任意 Bot → **「Bot 设置」**（进入「资产」页），在 **「领域包 (DomainPack)」** 下拉框中勾选 `quant-risk-guard` 保存，点 **「预览 5 层上下文」**，确认 Layer 3 显示 L0/L1 精简摘要而非全文灌入，并可查看各层字符与估算 Token 分布条。
 
 ---
 
