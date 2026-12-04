@@ -119,7 +119,9 @@ export function buildOnboardingAgentOptions(
       const sessionInstalled =
         Boolean(registry?.installed) ||
         COMPLETE_INSTALLATION_STATES.has(lifecycle);
-      const cliDetected = Boolean(managed?.local_runtime?.path);
+      const cliDetected = Boolean(
+        managed?.local_runtime?.path ?? registry?.local_runtime?.path
+      );
       const desktopDetected = Boolean(managed?.desktop_client?.path);
       const localDetected = cliDetected || desktopDetected;
       // NativeEngine profiles run the official vendor CLI directly; AdapterBacked

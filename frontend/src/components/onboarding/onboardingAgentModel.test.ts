@@ -338,4 +338,30 @@ describe('onboarding Agent model', () => {
       needsInstallation: false,
     });
   });
+
+  it('surfaces locally discovered registry CLI runtimes in onboarding order', () => {
+    const options = buildOnboardingAgentOptions(
+      [],
+      [
+        registry({
+          agent_id: 'other_agent',
+          display_name: 'Other Agent',
+        }),
+        registry({
+          agent_id: 'devin',
+          display_name: 'Devin',
+          local_runtime: {
+            path: '/home/user/.local/bin/devin',
+            version: '3000.15.14',
+          },
+        }),
+      ]
+    );
+
+    expect(options[0]).toMatchObject({
+      agentId: 'devin',
+      runtimeInstalled: true,
+      localDetected: true,
+    });
+  });
 });

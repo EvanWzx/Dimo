@@ -20,6 +20,62 @@ pub enum UserAgentDistributionKind {
     Binary,
     Npx,
     Uvx,
+    LocalCli,
+    ApiAdvisor,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, rename_all = "snake_case")]
+pub enum ApiAdvisorProtocol {
+    OpenAiChat,
+    AnthropicMessages,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LocalAcpCliProbeRequest {
+    pub command: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub environment: Vec<UserAgentEnvironmentVariableView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LocalAcpCliProbeView {
+    pub resolved_path: String,
+    pub version: Option<String>,
+    pub agent_id_suggestion: String,
+    pub display_name: Option<String>,
+    pub protocol_version: Option<String>,
+    pub acp_supported: bool,
+    pub acp_args: Vec<String>,
+    #[serde(default)]
+    pub modes: Vec<String>,
+    #[serde(default)]
+    pub models: Vec<String>,
+    pub diagnostic: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ApiAdvisorModelProbeRequest {
+    pub protocol: ApiAdvisorProtocol,
+    pub base_url: String,
+    pub api_key: String,
+    #[serde(default)]
+    pub default_model: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ApiAdvisorModelProbeView {
+    pub reachable: bool,
+    #[serde(default)]
+    pub models: Vec<String>,
+    pub diagnostic: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -70,6 +126,24 @@ pub struct UserAgentDistributionView {
     pub environment: Vec<UserAgentEnvironmentVariableView>,
     pub sha256: Option<String>,
     pub integrity: UserAgentIntegrityKind,
+    #[serde(default)]
+    #[ts(optional)]
+    pub api_protocol: Option<ApiAdvisorProtocol>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub api_base_url: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub api_default_model: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub api_models: Option<Vec<String>>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub api_system_prompt: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub api_max_context_tokens: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -220,6 +294,9 @@ pub struct AgentRegistryViewRow {
     pub added: bool,
     pub installed: bool,
     pub platform_supported: bool,
+    #[serde(default)]
+    #[ts(optional)]
+    pub local_runtime: Option<AgentLocalRuntimeView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

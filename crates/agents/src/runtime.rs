@@ -1497,7 +1497,10 @@ impl AgentRuntime {
                 "Installation lock does not match agent id".to_string(),
             ));
         }
-        if !input.launch_lock.absolute_acp_program.is_absolute() {
+        if !crate::user_agent_extensions::is_virtual_api_advisor_program(
+            &input.launch_lock.absolute_acp_program,
+        ) && !input.launch_lock.absolute_acp_program.is_absolute()
+        {
             return Err(AgentError::Runtime(
                 "Installation lock does not contain an absolute ACP program".to_string(),
             ));
@@ -1509,8 +1512,10 @@ impl AgentRuntime {
             .cloned()
             .or_else(|| std::env::var("DIMO_ENGINE_MODE").ok());
 
-        let Some(driver) = crate::engine::EngineRegistry::bundled().resolve_driver_for_agent(
+        let Some(driver) = crate::engine::EngineRegistry::bundled().resolve_driver_for_launch(
             input.agent_id.as_str(),
+            Some(&input.launch_lock.absolute_acp_program),
+            &input.env,
             crate::engine::EngineRuntimePreference::NativeFirst,
             mode_env.as_deref(),
         ) else {

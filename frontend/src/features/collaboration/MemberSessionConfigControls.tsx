@@ -1,5 +1,4 @@
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
 
 import { AgentSessionControlsErrorCard } from '@/components/sessions/SessionCreationStatusCard';
 import {
@@ -19,6 +18,7 @@ import {
   sessionControlsQueryKey,
   sessionControlsSchemaQueryKey,
 } from '@/features/agents/sessionControlsQuery';
+import { useCapabilityCatalogDiscovery } from '@/features/agents/useCapabilityCatalogDiscovery';
 
 export function MemberSessionConfigControls({
   agentId,
@@ -57,66 +57,20 @@ export function MemberSessionConfigControls({
     staleTime: 0,
     retry: false,
   });
-  const [refreshError, setRefreshError] = useState<unknown>(null);
-  const backgroundRefreshAgent = useRef<string | null>(null);
-  const activeAgentRef = useRef(normalizedAgentId);
-  activeAgentRef.current = normalizedAgentId;
-
-  useEffect(() => {
-    backgroundRefreshAgent.current = null;
-    setRefreshError(null);
-  }, [normalizedAgentId]);
-
-  const needsUncachedDiscovery = Boolean(
-    normalizedAgentId &&
-      catalogQuery.isFetched &&
-      !catalogQuery.error &&
-      catalogQuery.data === null
-  );
-  const needsStaleRefresh = Boolean(
-    normalizedAgentId && catalogFreshnessQuery.data === false
-  );
-
-  useEffect(() => {
-    if (
-      !normalizedAgentId ||
-      (!needsUncachedDiscovery && !needsStaleRefresh) ||
-      backgroundRefreshAgent.current === normalizedAgentId
-    ) {
-      return;
-    }
-    backgroundRefreshAgent.current = normalizedAgentId;
-    const targetAgent = normalizedAgentId;
-    const isUncachedDiscovery = needsUncachedDiscovery;
-    void agentsApi
-      .refreshCapabilityCatalog(targetAgent)
-      .then(async (refreshed) => {
-        if (activeAgentRef.current !== targetAgent) return;
-        if (!refreshed) {
-          if (isUncachedDiscovery) {
-            setRefreshError(
-              new Error('Agent session controls discovery failed')
-            );
-          }
-          return;
-        }
-        setRefreshError(null);
-        await catalogQuery.refetch();
-        await catalogFreshnessQuery.refetch();
-      })
-      .catch((error: unknown) => {
-        if (activeAgentRef.current !== targetAgent) return;
-        if (isUncachedDiscovery) {
-          setRefreshError(error);
-        }
-      });
-  }, [
-    catalogFreshnessQuery,
-    catalogQuery,
-    needsStaleRefresh,
-    needsUncachedDiscovery,
-    normalizedAgentId,
-  ]);
+  const { discoveryError: refreshError } = useCapabilityCatalogDiscovery({
+    agentId: normalizedAgentId,
+    enabled: Boolean(normalizedAgentId),
+    catalogFetched: catalogQuery.isFetched,
+    catalogError: catalogQuery.error,
+    catalogData: catalogQuery.data,
+    needsStaleRefresh: Boolean(
+      normalizedAgentId && catalogFreshnessQuery.data === false
+    ),
+    onRefreshed: async () => {
+      await catalogQuery.refetch();
+      await catalogFreshnessQuery.refetch();
+    },
+  });
 
   const catalog = mergeCreateSessionControls([
     catalogQuery.data,

@@ -5,6 +5,7 @@
 //! `ExecutionProcess` systems.
 
 mod account_session;
+pub mod acp_cli_probe;
 pub mod acp_tool_projection;
 pub mod acp_transcript;
 mod air_contract;
@@ -94,6 +95,7 @@ pub mod skills;
 pub mod state;
 pub mod stderr_tail;
 pub mod terminal;
+pub mod user_agent_extensions;
 pub mod user_definition;
 pub mod user_environment;
 

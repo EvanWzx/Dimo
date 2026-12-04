@@ -18,8 +18,6 @@ import {
 import { useTranslation } from 'react-i18next';
 import {
   ArrowLeft,
-  Bot,
-  BookOpenText,
   ChevronDown,
   FileText,
   GitBranch,
@@ -27,7 +25,6 @@ import {
   Globe,
   Keyboard,
   MessageSquareText,
-  PlugZap,
   Puzzle,
   SendHorizontal,
   Settings,
@@ -124,24 +121,6 @@ export const SETTINGS_NAV_GROUPS: Omit<SettingsNavGroup, 'id'>[] = [
   {
     title: 'For SI',
     items: [
-      {
-        path: '/settings/agents',
-        labelKey: 'agents',
-        icon: Bot,
-        capability: 'application.call',
-      },
-      {
-        path: '/settings/skills',
-        labelKey: 'skills',
-        icon: BookOpenText,
-        capability: 'application.call',
-      },
-      {
-        path: '/settings/mcp',
-        labelKey: 'mcp',
-        icon: PlugZap,
-        capability: 'application.call',
-      },
       {
         path: '/settings/chat-channels',
         labelKey: 'chatChannels',

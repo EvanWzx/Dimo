@@ -1313,6 +1313,16 @@ pub(super) async fn verify_handshake(
     lock: &SessionLaunchLock,
     working_dir: &Path,
 ) -> anyhow::Result<()> {
+    if agents::user_agent_extensions::is_virtual_api_advisor_program(&lock.absolute_acp_program) {
+        let env: HashMap<String, String> = lock
+            .env
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        agents::engine::api_advisor::protocol::ApiAdvisorConfig::from_env(&env)
+            .map_err(anyhow::Error::msg)?;
+        return Ok(());
+    }
     if is_native_engine_profile(agent_id) {
         if agents::launch_program_is_legacy_acp_shim(agent_id, &lock.absolute_acp_program) {
             anyhow::bail!(
@@ -1411,8 +1421,14 @@ pub(super) async fn persist_lock(
     .bind(
         plan.components
             .first()
-            .map(|component| format!("{:?}", component.distribution_kind).to_lowercase())
-            .unwrap_or_else(|| "unknown".to_string()),
+            .map(|component| match component.distribution_kind {
+                PlannedDistributionKind::Npx => "npx",
+                PlannedDistributionKind::Uvx => "uvx",
+                PlannedDistributionKind::Binary => "binary",
+                PlannedDistributionKind::LocalCli => "local_cli",
+                PlannedDistributionKind::ApiAdvisor => "api_advisor",
+            })
+            .unwrap_or("unknown"),
     )
     .bind(resolved_json)
     .bind(Utc::now().to_rfc3339())
@@ -1461,6 +1477,18 @@ pub(super) async fn persist_lock(
            WHERE agent_id = ?
              AND severity = 'error'
              AND read_at IS NULL"#,
+    )
+    .bind(plan.agent_id.as_str())
+    .execute(&mut *transaction)
+    .await?;
+    sqlx::query(
+        r#"UPDATE agent_probe
+           SET lifecycle = 'ready',
+               runtime_available = 1,
+               acp_handshake = 1,
+               probed_at = CURRENT_TIMESTAMP
+           WHERE agent_id = ?
+             AND lifecycle IN ('uninstalled', 'needs_repair')"#,
     )
     .bind(plan.agent_id.as_str())
     .execute(&mut *transaction)

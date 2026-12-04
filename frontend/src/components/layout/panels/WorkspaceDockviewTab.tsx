@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { resolveBuiltinPanelTitle } from '@/lib/builtinPanelTitles';
 import { type IDockviewPanelHeaderProps } from 'dockview-react';
 import {
+  BookOpenText,
   Bot,
   ClipboardList,
   Columns3,
@@ -19,6 +20,7 @@ import {
   MessageSquare,
   MessagesSquare,
   NotebookPen,
+  PlugZap,
   Puzzle,
   ScrollText,
   Search,
@@ -90,6 +92,9 @@ const PANEL_TAB_ICONS: Partial<Record<string, [LucideIcon, string]>> = {
   [PANEL_IDS.SESSION_LIST]: [MessagesSquare, 'session-list'],
   [PANEL_IDS.TERMINAL]: [SquareTerminal, 'terminal'],
   [PANEL_IDS.WELCOME]: [House, 'welcome'],
+  [PANEL_IDS.AGENT_CONFIG]: [Bot, 'agent-config'],
+  [PANEL_IDS.SKILLS_CONFIG]: [BookOpenText, 'skills-config'],
+  [PANEL_IDS.MCP_CONFIG]: [PlugZap, 'mcp-config'],
   'space-collection': [LayoutGrid, 'space-collection'],
   'member-session': [Bot, 'member-session'],
 };

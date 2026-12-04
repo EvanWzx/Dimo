@@ -56,17 +56,63 @@ impl UserAgentDefinition {
         if distribution_json.len() > MAX_DISTRIBUTION_JSON_BYTES {
             return Err("Agent distribution JSON exceeds the size limit".to_string());
         }
+        if crate::user_agent_extensions::is_custom_extension_kind(distribution_kind) {
+            let (_parsed, normalized_json) =
+                crate::user_agent_extensions::parse_and_normalize_custom_distribution(
+                    distribution_kind,
+                    distribution_json,
+                )?;
+            #[derive(Serialize)]
+            struct CustomDigestDocument<'a> {
+                agent_id: &'a str,
+                display_name: &'a str,
+                description: &'a str,
+                version: &'a str,
+                distribution_kind: UserAgentDistributionKind,
+                distributions_json: &'a str,
+            }
+            let digest_document = serde_json::to_vec(&CustomDigestDocument {
+                agent_id: agent_id.as_str(),
+                display_name: &display_name,
+                description: &description,
+                version: &version,
+                distribution_kind,
+                distributions_json: &normalized_json,
+            })
+            .map_err(|error| format!("Agent definition serialization failed: {error}"))?;
+            let definition_sha256 = format!("{:x}", Sha256::digest(digest_document));
+            return Ok(Self {
+                agent_id,
+                display_name,
+                description,
+                version,
+                distribution_kind,
+                distributions: RegistryDistributions {
+                    binary: None,
+                    npx: None,
+                    uvx: None,
+                },
+                distributions_json: normalized_json,
+                definition_sha256,
+            });
+        }
         let distributions = parse_registry_distributions_json(distribution_json)?;
         let selected_present = match distribution_kind {
             UserAgentDistributionKind::Binary => distributions.binary.is_some(),
             UserAgentDistributionKind::Npx => distributions.npx.is_some(),
             UserAgentDistributionKind::Uvx => distributions.uvx.is_some(),
+            UserAgentDistributionKind::LocalCli | UserAgentDistributionKind::ApiAdvisor => {
+                unreachable!("custom extension kinds handled above")
+            }
         };
         if !selected_present {
             let selected = match distribution_kind {
                 UserAgentDistributionKind::Binary => "binary",
                 UserAgentDistributionKind::Npx => "npx",
                 UserAgentDistributionKind::Uvx => "uvx",
+                UserAgentDistributionKind::LocalCli | UserAgentDistributionKind::ApiAdvisor => {
+                    unreachable!("custom extension kinds handled above")
+                }
             };
             return Err(format!(
                 "Agent definition does not contain the selected {selected} distribution"
@@ -91,7 +137,9 @@ impl UserAgentDefinition {
                     ));
                 }
             }
-            UserAgentDistributionKind::Binary => {}
+            UserAgentDistributionKind::Binary
+            | UserAgentDistributionKind::LocalCli
+            | UserAgentDistributionKind::ApiAdvisor => {}
         }
         let distributions_json = serde_json::to_string(&distributions)
             .map_err(|error| format!("Agent distribution serialization failed: {error}"))?;

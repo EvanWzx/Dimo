@@ -403,6 +403,7 @@ impl AgentManagementApplicationService {
                         platform_supported: registry_supports_current_platform(
                             &entry.distributions,
                         ),
+                        local_runtime: None,
                     })
                     .collect::<Vec<_>>()
             })
@@ -598,6 +599,32 @@ impl AgentManagementApplicationService {
             .ok_or_else(|| anyhow::anyhow!("added user Agent projection is missing"))
     }
 
+    pub async fn user_custom_install_plan(
+        &self,
+        agent_id: &AgentId,
+    ) -> Result<Option<agents::ResolvedInstallPlan>> {
+        let Some(record) = UserAgentDefinitionRepository::new(self.pool.clone())
+            .find(agent_id)
+            .await?
+        else {
+            return Ok(None);
+        };
+        if !agents::user_agent_extensions::is_custom_extension_kind(record.distribution_kind) {
+            return Ok(None);
+        }
+        let definition = parse_persisted_user_definition(&record)?;
+        let plan = agents::user_agent_extensions::plan_custom_user_install(
+            definition.agent_id,
+            definition.version,
+            definition.definition_sha256,
+            definition.distribution_kind,
+            &definition.distributions_json,
+            current_platform(),
+        )
+        .map_err(anyhow::Error::msg)?;
+        Ok(Some(plan))
+    }
+
     pub async fn user_install_target(
         &self,
         agent_id: &AgentId,
@@ -647,16 +674,18 @@ impl AgentManagementApplicationService {
         let reinstall_required = installed_definition_sha256
             .as_ref()
             .is_some_and(|installed| installed != &definition.definition_sha256);
+        let distribution = user_distribution_view(
+            definition.distribution_kind,
+            &definition.distributions,
+            &definition.distributions_json,
+        )?;
         Ok(Some(UserAgentDefinitionView {
             agent_id: definition.agent_id,
             display_name: definition.display_name,
             description: definition.description,
             version: definition.version,
             distribution_json: definition.distributions_json,
-            distribution: user_distribution_view(
-                definition.distribution_kind,
-                &definition.distributions,
-            )?,
+            distribution,
             definition_sha256: definition.definition_sha256,
             installed_definition_sha256,
             reinstall_required,
@@ -963,8 +992,13 @@ fn parse_persisted_user_definition(
 fn user_distribution_view(
     kind: UserAgentDistributionKind,
     distributions: &RegistryDistributions,
+    raw_json: &str,
 ) -> Result<UserAgentDistributionView> {
     let platform = current_platform();
+    if agents::user_agent_extensions::is_custom_extension_kind(kind) {
+        return agents::user_agent_extensions::custom_distribution_view(kind, &platform, raw_json)
+            .map_err(anyhow::Error::msg);
+    }
     let package_view = |command: &str,
                         distribution: &agents::RegistryPackageDistribution|
      -> UserAgentDistributionView {
@@ -986,6 +1020,12 @@ fn user_distribution_view(
                 .collect(),
             sha256: None,
             integrity: UserAgentIntegrityKind::EcosystemLock,
+            api_protocol: None,
+            api_base_url: None,
+            api_default_model: None,
+            api_models: None,
+            api_system_prompt: None,
+            api_max_context_tokens: None,
         }
     };
     match kind {
@@ -1031,7 +1071,16 @@ fn user_distribution_view(
                 } else {
                     UserAgentIntegrityKind::TrustOnFirstUse
                 },
+                api_protocol: None,
+                api_base_url: None,
+                api_default_model: None,
+                api_models: None,
+                api_system_prompt: None,
+                api_max_context_tokens: None,
             })
+        }
+        UserAgentDistributionKind::LocalCli | UserAgentDistributionKind::ApiAdvisor => {
+            unreachable!("custom extension kinds handled above")
         }
     }
 }
@@ -1046,6 +1095,9 @@ fn registry_supports_current_platform(distributions: &RegistryDistributions) -> 
 }
 
 fn user_definition_supports_current_platform(definition: &UserAgentDefinitionRecord) -> bool {
+    if agents::user_agent_extensions::is_custom_extension_kind(definition.distribution_kind) {
+        return true;
+    }
     let Ok(distributions) =
         agents::parse_registry_distributions_json(&definition.distributions_json)
     else {
@@ -1057,6 +1109,8 @@ fn user_definition_supports_current_platform(definition: &UserAgentDefinitionRec
             .is_some_and(|targets| targets.contains_key(&current_platform())),
         api_types::UserAgentDistributionKind::Npx => distributions.npx.is_some(),
         api_types::UserAgentDistributionKind::Uvx => distributions.uvx.is_some(),
+        api_types::UserAgentDistributionKind::LocalCli
+        | api_types::UserAgentDistributionKind::ApiAdvisor => true,
     }
 }
 

@@ -1,5 +1,5 @@
 import { Loader2, RefreshCw, Search } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type {
   AgentRegistryView,
@@ -14,10 +14,17 @@ import { cn } from '@/lib/utils';
 import { AgentManagementIcon } from '@/components/agents/AgentManagementIcon';
 import { UserAgentDefinitionEditor } from './UserAgentDefinitionEditor';
 
+export type AgentRegistrySource =
+  | 'official'
+  | 'local_cli'
+  | 'api_advisor'
+  | 'manual';
+
 type AgentRegistryViewProps = {
   view: AgentRegistryView | null;
   loading: boolean;
   addingAgentId: string | null;
+  initialSource?: AgentRegistrySource;
   onRefresh: () => void;
   onAdd: (row: AgentRegistryViewRow) => void;
   onAddUserDefinition: (request: UserAgentDefinitionRequest) => void;
@@ -27,18 +34,24 @@ export function AgentRegistryViewPanel({
   view,
   loading,
   addingAgentId,
+  initialSource = 'official',
   onRefresh,
   onAdd,
   onAddUserDefinition,
 }: AgentRegistryViewProps) {
   const { t, i18n } = useTranslation('settings');
-  const [source, setSource] = useState<'official' | 'manual'>('official');
+  const [source, setSource] = useState<AgentRegistrySource>(initialSource);
   const [tab, setTab] = useState<'installed' | 'uninstalled'>('installed');
   const [query, setQuery] = useState('');
+
+  useEffect(() => {
+    setSource(initialSource);
+  }, [initialSource]);
+
   const rows = useMemo(() => {
-    const source = tab === 'installed' ? view?.installed : view?.uninstalled;
+    const list = tab === 'installed' ? view?.installed : view?.uninstalled;
     const normalized = query.trim().toLocaleLowerCase();
-    return [...(source ?? [])]
+    return [...(list ?? [])]
       .filter(
         (row) =>
           !normalized ||
@@ -53,6 +66,11 @@ export function AgentRegistryViewPanel({
       .sort((left, right) => {
         if (left.built_in !== right.built_in) {
           return left.built_in ? -1 : 1;
+        }
+        const leftDetected = Boolean(left.local_runtime?.path);
+        const rightDetected = Boolean(right.local_runtime?.path);
+        if (leftDetected !== rightDetected) {
+          return leftDetected ? -1 : 1;
         }
         return (
           left.display_name.localeCompare(right.display_name) ||
@@ -98,7 +116,7 @@ export function AgentRegistryViewPanel({
 
       <div
         aria-label={t('agents.agentSourceAria')}
-        className="agent-registry-tabs w-fit"
+        className="agent-registry-tabs flex flex-wrap w-fit"
         role="tablist"
       >
         <button
@@ -115,6 +133,30 @@ export function AgentRegistryViewPanel({
         </button>
         <button
           type="button"
+          aria-selected={source === 'local_cli'}
+          className={cn(
+            'agent-registry-tab',
+            source === 'local_cli' && 'is-selected'
+          )}
+          role="tab"
+          onClick={() => setSource('local_cli')}
+        >
+          本地 CLI / ACP
+        </button>
+        <button
+          type="button"
+          aria-selected={source === 'api_advisor'}
+          className={cn(
+            'agent-registry-tab',
+            source === 'api_advisor' && 'is-selected'
+          )}
+          role="tab"
+          onClick={() => setSource('api_advisor')}
+        >
+          API 顾问 (Ask)
+        </button>
+        <button
+          type="button"
           aria-selected={source === 'manual'}
           className={cn(
             'agent-registry-tab',
@@ -127,7 +169,25 @@ export function AgentRegistryViewPanel({
         </button>
       </div>
 
-      {source === 'manual' ? (
+      {source === 'local_cli' ? (
+        <UserAgentDefinitionEditor
+          key="preset-local-cli"
+          currentPlatform={view?.current_platform ?? 'unknown'}
+          presetKind="local_cli"
+          loading={addingAgentId !== null}
+          submitLabel="添加本地 CLI"
+          onSubmit={onAddUserDefinition}
+        />
+      ) : source === 'api_advisor' ? (
+        <UserAgentDefinitionEditor
+          key="preset-api-advisor"
+          currentPlatform={view?.current_platform ?? 'unknown'}
+          presetKind="api_advisor"
+          loading={addingAgentId !== null}
+          submitLabel="添加 API 顾问"
+          onSubmit={onAddUserDefinition}
+        />
+      ) : source === 'manual' ? (
         <div className="space-y-4">
           <CommunityAcpPresetList
             addingAgentId={addingAgentId}
@@ -135,6 +195,7 @@ export function AgentRegistryViewPanel({
             onAdd={onAddUserDefinition}
           />
           <UserAgentDefinitionEditor
+            key="preset-manual"
             currentPlatform={view?.current_platform ?? 'unknown'}
             loading={addingAgentId !== null}
             submitLabel={t('agents.addAndInstall')}
@@ -234,13 +295,23 @@ export function AgentRegistryViewPanel({
                   <AgentManagementIcon agent={row} className="h-6 w-6" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="flex min-w-0 items-center gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <span className="truncate text-sm font-medium text-foreground">
                       {row.display_name}
                     </span>
                     <span className="shrink-0 text-xs text-muted-foreground">
                       {row.version}
                     </span>
+                    {row.local_runtime?.path ? (
+                      <span
+                        className="agent-registry-status settings-status-pill-success shrink-0"
+                        title={row.local_runtime.path}
+                      >
+                        {row.local_runtime.version
+                          ? `本机已检测 · ${row.local_runtime.version}`
+                          : '本机已检测 CLI'}
+                      </span>
+                    ) : null}
                   </div>
                   <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
                     {row.description}

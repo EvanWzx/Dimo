@@ -20,6 +20,7 @@ pub mod mcp;
 pub mod native_engine_adopt;
 pub mod notification;
 pub mod pr_description;
+pub mod registry_cli_discovery;
 pub mod pr_monitor;
 pub mod project;
 pub mod prompt_enhancement;

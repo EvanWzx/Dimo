@@ -38,6 +38,7 @@ import {
   sessionControlsQueryKey,
   sessionControlsSchemaQueryKey,
 } from '@/features/agents/sessionControlsQuery';
+import { useCapabilityCatalogDiscovery } from '@/features/agents/useCapabilityCatalogDiscovery';
 
 export function resolveEffectiveSessionConfig(
   sessionControls: AgentSessionControlsSnapshot | null,
@@ -165,8 +166,21 @@ export function AgentSessionConfigPicker({
     catalogQuery.data,
     schemaQuery.data,
   ]);
-  const sessionControlsLoading = catalogQuery.isFetching;
   const [refreshError, setRefreshError] = useState<unknown>(null);
+  const { isDiscovering: isDiscoveringCatalog, discoveryError } =
+    useCapabilityCatalogDiscovery({
+      agentId: selectedAgentId,
+      enabled: Boolean(selectedAgentId),
+      catalogFetched: catalogQuery.isFetched,
+      catalogError: catalogQuery.error,
+      catalogData: catalogQuery.data,
+      hasFallbackSnapshot: Boolean(schemaQuery.data),
+      onRefreshed: async () => {
+        await catalogQuery.refetch();
+      },
+    });
+  const sessionControlsLoading =
+    catalogQuery.isFetching || isDiscoveringCatalog;
 
   useEffect(() => {
     setRefreshError(null);
@@ -205,7 +219,7 @@ export function AgentSessionConfigPicker({
       (sessionControls.modes.length > 0 ||
         sessionControls.config_options.length > 0)
   );
-  const activeError = refreshError ?? catalogQuery.error;
+  const activeError = refreshError ?? discoveryError ?? catalogQuery.error;
 
   const handleSaveSessionConfig = () => {
     const effective = resolveEffectiveSessionConfig(

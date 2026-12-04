@@ -28,6 +28,7 @@ import {
   sessionControlsQueryKey,
   sessionControlsSchemaQueryKey,
 } from '@/features/agents/sessionControlsQuery';
+import { useCapabilityCatalogDiscovery } from '@/features/agents/useCapabilityCatalogDiscovery';
 import {
   useSelectableAgents,
   type SelectableAgent,
@@ -415,42 +416,21 @@ export const BotSpaceSessionSettings = memo(function BotSpaceSessionSettings({
     retry: false,
   });
 
-  const refreshScopeKey = `${effectiveAgentId}:${selectedProviderInstanceId ?? 'local'}`;
-  const backgroundRefreshAgent = useRef<string | null>(null);
-  useEffect(() => {
-    if (
-      !effectiveAgentId ||
-      catalogFreshnessQuery.data !== false ||
-      backgroundRefreshAgent.current === refreshScopeKey
-    ) {
-      return;
-    }
-    backgroundRefreshAgent.current = refreshScopeKey;
-    void (
-      selectedProviderInstanceId
-        ? agentsApi.refreshCapabilityCatalog(
-            effectiveAgentId,
-            selectedProviderInstanceId
-          )
-        : agentsApi.refreshCapabilityCatalog(effectiveAgentId)
-    )
-      .then(async (refreshed) => {
-        if (!refreshed) return;
-        await catalogQuery.refetch();
-        await catalogFreshnessQuery.refetch();
-      })
-      .catch(() => undefined);
-  }, [
-    catalogFreshnessQuery,
-    catalogQuery,
-    effectiveAgentId,
-    refreshScopeKey,
-    selectedProviderInstanceId,
-  ]);
-
-  useEffect(() => {
-    backgroundRefreshAgent.current = null;
-  }, [refreshScopeKey]);
+  const { isDiscovering: isDiscoveringCatalog } = useCapabilityCatalogDiscovery({
+    agentId: effectiveAgentId,
+    providerInstanceId: selectedProviderInstanceId,
+    enabled: Boolean(effectiveAgentId),
+    catalogFetched: catalogQuery.isFetched,
+    catalogError: catalogQuery.error,
+    catalogData: catalogQuery.data,
+    needsStaleRefresh: Boolean(
+      effectiveAgentId && catalogFreshnessQuery.data === false
+    ),
+    onRefreshed: async () => {
+      await catalogQuery.refetch();
+      await catalogFreshnessQuery.refetch();
+    },
+  });
 
   const displayControls = useMemo(
     () =>
@@ -843,6 +823,7 @@ export const BotSpaceSessionSettings = memo(function BotSpaceSessionSettings({
       providerInstanceConfig={providerInstanceConfig}
       controlsLoading={
         catalogQuery.isLoading ||
+        isDiscoveringCatalog ||
         ((isChangingAgent || isChangingInstance || handoffPending) &&
           displaySessionModes.modes.length === 0 &&
           displaySessionConfigOptions.length === 0)

@@ -67,8 +67,10 @@ impl AgentConnectionRunner {
         &self,
         mode_env: Option<&str>,
     ) -> Option<Arc<dyn NativeEngineDriver>> {
-        EngineRegistry::bundled().resolve_driver_for_agent(
+        EngineRegistry::bundled().resolve_driver_for_launch(
             self.snapshot.agent_id.as_str(),
+            Some(&self.snapshot.launch_lock.absolute_acp_program),
+            &self.snapshot.env,
             EngineRuntimePreference::NativeFirst,
             mode_env,
         )
@@ -86,7 +88,10 @@ impl AgentConnectionRunner {
                 "Installation lock belongs to another Agent".to_string(),
             ));
         }
-        if !launch_lock.absolute_acp_program.is_absolute() {
+        if !crate::user_agent_extensions::is_virtual_api_advisor_program(
+            &launch_lock.absolute_acp_program,
+        ) && !launch_lock.absolute_acp_program.is_absolute()
+        {
             return Err(AgentError::Runtime(
                 "Installation lock does not contain an absolute ACP program".to_string(),
             ));

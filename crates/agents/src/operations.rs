@@ -251,7 +251,9 @@ fn resource_for(kind: PlannedDistributionKind) -> Option<&'static str> {
     match kind {
         PlannedDistributionKind::Npx => Some("node"),
         PlannedDistributionKind::Uvx => Some("python"),
-        PlannedDistributionKind::Binary => None,
+        PlannedDistributionKind::Binary
+        | PlannedDistributionKind::LocalCli
+        | PlannedDistributionKind::ApiAdvisor => None,
     }
 }
 

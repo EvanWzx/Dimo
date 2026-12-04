@@ -509,6 +509,8 @@ fn user_distribution_kind_key(kind: UserAgentDistributionKind) -> &'static str {
         UserAgentDistributionKind::Binary => "binary",
         UserAgentDistributionKind::Npx => "npx",
         UserAgentDistributionKind::Uvx => "uvx",
+        UserAgentDistributionKind::LocalCli => "local_cli",
+        UserAgentDistributionKind::ApiAdvisor => "api_advisor",
     }
 }
 
@@ -519,6 +521,8 @@ fn parse_user_distribution_kind(
         "binary" => Ok(UserAgentDistributionKind::Binary),
         "npx" => Ok(UserAgentDistributionKind::Npx),
         "uvx" => Ok(UserAgentDistributionKind::Uvx),
+        "local_cli" => Ok(UserAgentDistributionKind::LocalCli),
+        "api_advisor" => Ok(UserAgentDistributionKind::ApiAdvisor),
         other => Err(AgentManagementRepositoryError::InvalidUserDistributionKind(
             other.to_string(),
         )),

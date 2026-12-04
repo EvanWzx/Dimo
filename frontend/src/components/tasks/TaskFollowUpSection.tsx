@@ -730,6 +730,7 @@ export function TaskFollowUpSection({
   const executor = targetExecutor ?? null;
   const {
     catalogQuery,
+    isDiscoveringCatalog,
     displaySessionModes,
     liveModeId,
     displaySessionConfigOptions,
@@ -1464,6 +1465,7 @@ export function TaskFollowUpSection({
             onSelectConfigOption={handleSelectConfigOption}
             sessionControlsLoading={
               catalogQuery.isLoading ||
+              isDiscoveringCatalog ||
               ((isChangingAgent || isChangingInstance || handoffPending) &&
                 displaySessionModes.modes.length === 0 &&
                 displaySessionConfigOptions.length === 0)

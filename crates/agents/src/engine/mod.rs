@@ -4,6 +4,7 @@
 //! synthesis, native steering, session forking, and atomic session+file rewind while
 //! keeping long-tail agents on ACP.
 
+pub mod api_advisor;
 pub mod baseline;
 pub mod claude;
 pub mod claude_events;
@@ -26,6 +27,7 @@ use std::{
 };
 
 use async_trait::async_trait;
+pub use api_advisor::ApiAdvisorDriver;
 pub use baseline::{build_native_controls_snapshot, bundled_controls_snapshot};
 use chrono::{DateTime, Utc};
 pub use claude::{ClaudeNativeDriver, ClaudeSidecarClient};

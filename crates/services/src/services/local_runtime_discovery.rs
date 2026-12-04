@@ -46,11 +46,11 @@ pub async fn discover_built_in_local_runtimes(
         }
     }
     let candidates = BuiltInProfileCatalog::bundled().profiles().to_vec();
+    let registry_targets = super::registry_cli_discovery::collect_registry_cli_targets(&pool).await;
+    let total_targets = u32::try_from(candidates.len() + registry_targets.len()).unwrap_or(u32::MAX);
     let desktop_roots = Arc::new(current_desktop_client_roots());
-    runtime
-        .begin_local_runtime_discovery(u32::try_from(candidates.len()).unwrap_or(u32::MAX))
-        .await;
-    emit_progress(&runtime, &on_progress).await;
+    runtime.begin_local_runtime_discovery(total_targets).await;
+    emit_discovery_progress(&runtime, &on_progress).await;
     let jobs = candidates.into_iter().map(|profile| {
         let pool = pool.clone();
         let runtime = Arc::clone(&runtime);
@@ -127,15 +127,20 @@ pub async fn discover_built_in_local_runtimes(
                     acp_adapter.is_some() || local_runtime.is_some() || desktop_client.is_some(),
                 )
                 .await;
-            emit_progress(&runtime, &on_progress).await;
+            emit_discovery_progress(&runtime, &on_progress).await;
         }
     });
-    let timed_out = tokio::time::timeout(
-        LOCAL_RUNTIME_DISCOVERY_TIMEOUT,
-        futures::stream::iter(jobs)
-            .buffer_unordered(MAX_CONCURRENT_LOCAL_RUNTIME_PROBES)
-            .collect::<Vec<_>>(),
-    )
+    let registry_discovery = super::registry_cli_discovery::discover_registry_cli_targets(
+        registry_targets,
+        Arc::clone(&runtime),
+        Arc::clone(&on_progress),
+    );
+    let built_in_discovery = futures::stream::iter(jobs)
+        .buffer_unordered(MAX_CONCURRENT_LOCAL_RUNTIME_PROBES)
+        .collect::<Vec<_>>();
+    let timed_out = tokio::time::timeout(LOCAL_RUNTIME_DISCOVERY_TIMEOUT, async move {
+        futures::future::join(built_in_discovery, registry_discovery).await;
+    })
     .await
     .is_err();
     if timed_out {
@@ -145,10 +150,10 @@ pub async fn discover_built_in_local_runtimes(
         );
     }
     runtime.finish_local_runtime_discovery(timed_out).await;
-    emit_progress(&runtime, &on_progress).await;
+    emit_discovery_progress(&runtime, &on_progress).await;
 }
 
-async fn emit_progress(
+pub(super) async fn emit_discovery_progress(
     runtime: &AgentManagementRuntimeState,
     on_progress: &Arc<dyn Fn(AgentDiscoveryProgressView) + Send + Sync>,
 ) {
@@ -220,7 +225,7 @@ async fn discover_profile_local_runtime(
         .unwrap_or_else(|| anyhow::anyhow!("no user-installed Runtime was found on PATH")))
 }
 
-async fn probe_candidate(
+pub(super) async fn probe_candidate(
     executable: &str,
     version_args: &[&str],
 ) -> anyhow::Result<LocalRuntimeEvidence> {

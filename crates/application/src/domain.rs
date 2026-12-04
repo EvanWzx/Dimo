@@ -429,6 +429,8 @@ domain_commands! {
     AgentModelProviders => "agent_model_providers" / "application.call",
     AgentNewSession => "agent_new_session" / "application.call",
     AgentPrepareSession => "agent_prepare_session" / "application.call",
+    AgentProbeApiAdvisorModels => "agent_probe_api_advisor_models" / "application.call",
+    AgentProbeLocalAcpCli => "agent_probe_local_acp_cli" / "application.call",
     AgentRegistryAddAndInstall => "agent_registry_add_and_install" / "application.call",
     AgentRegistryRefresh => "agent_registry_refresh" / "application.call",
     AgentRegistryView => "agent_registry_view" / "application.call",

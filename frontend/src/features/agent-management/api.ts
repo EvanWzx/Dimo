@@ -24,10 +24,14 @@ import type {
   AgentPreflightView,
   AgentRegistryView,
   AgentUpdateCheckView,
+  ApiAdvisorModelProbeRequest,
+  ApiAdvisorModelProbeView,
   CodexDeviceCodePollView,
   CodexDeviceCodeView,
   CodexModelCatalogConfigRequest,
   CodexModelCatalogConfigView,
+  LocalAcpCliProbeRequest,
+  LocalAcpCliProbeView,
   UserAgentDefinitionRequest,
   UserAgentDefinitionView,
   OpenCodeProviderConnectRequest,
@@ -139,6 +143,16 @@ export const agentManagementApi = {
     invalidateBarCache();
     return backendCall('agent_user_definition_update', { request });
   },
+
+  probeLocalAcpCli: (
+    request: LocalAcpCliProbeRequest
+  ): Promise<LocalAcpCliProbeView> =>
+    backendCall('agent_probe_local_acp_cli', { request }),
+
+  probeApiAdvisorModels: (
+    request: ApiAdvisorModelProbeRequest
+  ): Promise<ApiAdvisorModelProbeView> =>
+    backendCall('agent_probe_api_advisor_models', { request }),
 
   setEnabled: (
     agentId: AgentId,

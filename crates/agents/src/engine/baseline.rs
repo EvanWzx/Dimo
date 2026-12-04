@@ -225,12 +225,15 @@ pub fn bundled_controls_snapshot(
     env: &HashMap<String, String>,
     yolo: bool,
 ) -> Option<AgentSessionControlsSnapshot> {
-    let driver = EngineRegistry::bundled().resolve_driver_for_agent(
+    let driver = EngineRegistry::bundled().resolve_driver_for_launch(
         agent_id,
+        None,
+        env,
         EngineRuntimePreference::NativeFirst,
         None,
     )?;
-    let models = driver.bundled_models();
+    let mut models = driver.bundled_models();
+    driver.apply_env_to_models(&mut models, env);
     if models.is_empty() {
         return None;
     }
@@ -289,5 +292,39 @@ mod tests {
             catalog_refresh_policy_for_agent("codex"),
             CatalogRefreshPolicy::BackgroundNativeProbe
         );
+    }
+
+    #[test]
+    fn bundled_controls_snapshot_returns_models_and_ask_mode_for_custom_api_advisor() {
+        let mut env = HashMap::new();
+        env.insert(
+            crate::user_agent_extensions::ENV_API_ADVISOR_ACTIVE.to_string(),
+            "1".to_string(),
+        );
+        env.insert(
+            crate::user_agent_extensions::ENV_API_ADVISOR_BASE_URL.to_string(),
+            "https://api.example.com/v1".to_string(),
+        );
+        env.insert(
+            crate::user_agent_extensions::ENV_API_ADVISOR_MODEL.to_string(),
+            "gpt-5".to_string(),
+        );
+        env.insert(
+            crate::user_agent_extensions::ENV_API_ADVISOR_MODELS.to_string(),
+            "gpt-5,gpt-5-mini".to_string(),
+        );
+        let snapshot = bundled_controls_snapshot("gpt-astra", &env, false)
+            .expect("expected bundled controls snapshot for api advisor");
+        assert_eq!(snapshot.current_mode.as_deref(), Some("ask"));
+        let model_opt = snapshot
+            .config_options
+            .iter()
+            .find(|option| option.key == "model")
+            .expect("model option");
+        assert_eq!(
+            model_opt.value.as_ref().and_then(Value::as_str),
+            Some("gpt-5")
+        );
+        assert_eq!(model_opt.choices.len(), 2);
     }
 }

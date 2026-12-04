@@ -520,6 +520,10 @@ impl ServerApplicationDomains {
             DomainCommand::AgentRegistryAddAndInstall => {
                 self.agent_registry_add_and_install(args).await
             }
+            DomainCommand::AgentProbeApiAdvisorModels => {
+                self.agent_probe_api_advisor_models(args).await
+            }
+            DomainCommand::AgentProbeLocalAcpCli => self.agent_probe_local_acp_cli(args).await,
             DomainCommand::AgentUserDefinitionAddAndInstall => {
                 self.agent_user_definition_add(args).await
             }
@@ -1687,12 +1691,17 @@ impl ServerApplicationDomains {
     }
 
     async fn agent_registry_view(&self) -> Result<Value, ApplicationError> {
-        serialize(
-            self.management()
-                .registry_view(RegistryCacheFreshness::Fresh, None)
-                .await
-                .map_err(internal_error)?,
+        let mut view = self
+            .management()
+            .registry_view(RegistryCacheFreshness::Fresh, None)
+            .await
+            .map_err(internal_error)?;
+        services::services::agent_management_runtime::overlay_registry_local_runtime_evidence(
+            &self.agent_management_runtime,
+            &mut view,
         )
+        .await;
+        serialize(view)
     }
 
     async fn agent_management_check_update(&self, args: Value) -> Result<Value, ApplicationError> {
@@ -1705,12 +1714,17 @@ impl ServerApplicationDomains {
 
     async fn agent_registry_refresh(&self) -> Result<Value, ApplicationError> {
         let (freshness, refresh_error) = self.refresh_registry_snapshot(true).await?;
-        serialize(
-            self.management()
-                .registry_view(freshness, refresh_error)
-                .await
-                .map_err(internal_error)?,
+        let mut view = self
+            .management()
+            .registry_view(freshness, refresh_error)
+            .await
+            .map_err(internal_error)?;
+        services::services::agent_management_runtime::overlay_registry_local_runtime_evidence(
+            &self.agent_management_runtime,
+            &mut view,
         )
+        .await;
+        serialize(view)
     }
 
     async fn refresh_registry_snapshot(
@@ -1787,14 +1801,79 @@ impl ServerApplicationDomains {
         .await
     }
 
+    async fn agent_probe_api_advisor_models(
+        &self,
+        args: Value,
+    ) -> Result<Value, ApplicationError> {
+        let request: api_types::ApiAdvisorModelProbeRequest = parse_payload(args)?;
+        let view = agents::engine::api_advisor::protocol::probe_models(request)
+            .await
+            .map_err(ApplicationError::bad_request)?;
+        serialize(view)
+    }
+
+    async fn agent_probe_local_acp_cli(&self, args: Value) -> Result<Value, ApplicationError> {
+        let request: api_types::LocalAcpCliProbeRequest = parse_payload(args)?;
+        let view = agents::acp_cli_probe::probe_local_acp_cli(request)
+            .await
+            .map_err(ApplicationError::bad_request)?;
+        serialize(view)
+    }
+
+    async fn install_api_advisor_immediately(
+        &self,
+        agent_id: &AgentId,
+        kind: AgentOperationKind,
+    ) -> Result<Value, ApplicationError> {
+        let plan = plan_host_agent_install(&self.pool, agent_id.as_str())
+            .await
+            .map_err(|error| ApplicationError::bad_request(error.to_string()))?;
+        let data_dir = utils::assets::host_data_dir();
+        crate::agent_install::install_resolved_plan_with_progress(
+            &self.pool,
+            &data_dir,
+            &plan,
+            |_, _| {},
+        )
+        .await
+        .map_err(|error| ApplicationError::bad_request(error.to_string()))?;
+        let _ = super::management::persist_observed_authentication(&self.pool, agent_id).await;
+        let _ = conversations::invalidate_open_capability_catalog(&self.pool, agent_id).await;
+        self.events
+            .emit("agent-management-snapshot-invalidated", json!({}));
+        let receipt = AgentOperationReceipt {
+            operation_id: Uuid::new_v4().to_string(),
+            agent_id: agent_id.clone(),
+            kind,
+            status: AgentOperationStatus::Succeeded,
+        };
+        serialize(receipt)
+    }
+
     async fn agent_user_definition_add(&self, args: Value) -> Result<Value, ApplicationError> {
         let request: UserAgentDefinitionRequest = parse_payload(args)?;
+        let distribution_kind = request.distribution_kind;
         let view = self
             .management()
             .add_user_definition(request)
             .await
             .map_err(internal_error)?;
-        serialize(view)
+        let agent_id = view.agent_id;
+        if distribution_kind == api_types::UserAgentDistributionKind::ApiAdvisor {
+            self.install_api_advisor_immediately(&agent_id, AgentOperationKind::Install)
+                .await
+        } else {
+            self.queue_host_agent_install(
+                AgentInstallVersionArgs {
+                    agent_id,
+                    version: None,
+                    runtime_version: None,
+                    acp_version: None,
+                },
+                AgentOperationKind::Install,
+            )
+            .await
+        }
     }
 
     async fn agent_user_definition_detail(&self, args: Value) -> Result<Value, ApplicationError> {
@@ -1810,12 +1889,21 @@ impl ServerApplicationDomains {
 
     async fn agent_user_definition_update(&self, args: Value) -> Result<Value, ApplicationError> {
         let request: UserAgentDefinitionRequest = parse_payload(args)?;
-        serialize(
-            self.management()
-                .update_user_definition(request)
-                .await
-                .map_err(internal_error)?,
-        )
+        let distribution_kind = request.distribution_kind;
+        let mut view = self
+            .management()
+            .update_user_definition(request)
+            .await
+            .map_err(internal_error)?;
+        if distribution_kind == api_types::UserAgentDistributionKind::ApiAdvisor
+            && view.reinstall_required
+        {
+            let _ = self
+                .install_api_advisor_immediately(&view.agent_id, AgentOperationKind::Update)
+                .await?;
+            view.reinstall_required = false;
+        }
+        serialize(view)
     }
 
     async fn agent_management_reorder(&self, args: Value) -> Result<Value, ApplicationError> {

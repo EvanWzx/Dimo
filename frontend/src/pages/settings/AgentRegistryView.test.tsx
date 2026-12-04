@@ -297,4 +297,63 @@ describe('AgentRegistryViewPanel', () => {
       skills_directory: null,
     });
   });
+
+  it('surfaces first-class local CLI and API advisor tabs and highlights locally detected CLIs', async () => {
+    const viewWithDetected: AgentRegistryView = {
+      ...view,
+      uninstalled: [
+        ...view.uninstalled,
+        {
+          agent_id: 'devin',
+          registry_id: 'devin',
+          display_name: 'Devin',
+          description: 'Devin CLI',
+          authors: ['Cognition'],
+          version: '3000.15.14',
+          icon_light: null,
+          icon_dark: null,
+          icon_svg: null,
+          built_in: false,
+          added: false,
+          installed: false,
+          platform_supported: true,
+          local_runtime: {
+            path: '/home/user/.local/bin/devin',
+            version: '3000.15.14',
+          },
+        },
+      ],
+    };
+
+    render(
+      <AgentRegistryViewPanel
+        view={viewWithDetected}
+        loading={false}
+        addingAgentId={null}
+        onRefresh={vi.fn()}
+        onAdd={vi.fn()}
+        onAddUserDefinition={vi.fn()}
+      />
+    );
+
+    await userEvent.click(screen.getByRole('tab', { name: /未安装/ }));
+    expect(screen.getByText('本机已检测 · 3000.15.14')).toBeInTheDocument();
+    expect(
+      screen.getAllByRole('listitem')[0]?.textContent
+    ).toContain('Devin');
+
+    await userEvent.click(
+      screen.getByRole('tab', { name: '本地 CLI / ACP' })
+    );
+    expect(
+      screen.getByRole('button', { name: '自动探测 ACP' })
+    ).toBeInTheDocument();
+
+    await userEvent.click(
+      screen.getByRole('tab', { name: 'API 顾问 (Ask)' })
+    );
+    expect(
+      screen.getByRole('button', { name: '拉取模型清单' })
+    ).toBeInTheDocument();
+  });
 });

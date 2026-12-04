@@ -708,7 +708,11 @@ async fn resolve_plan(
             InstallCandidateSource::Registry(Box::new(entry.lock_add_target(snapshot.id)))
         }
         AgentSource::UserDefinition => {
-            let target = AgentManagementApplicationService::new(pool.clone())
+            let service = AgentManagementApplicationService::new(pool.clone());
+            if let Some(plan) = service.user_custom_install_plan(agent_id).await? {
+                return Ok((plan, Vec::new()));
+            }
+            let target = service
                 .user_install_target(agent_id)
                 .await?
                 .ok_or_else(|| anyhow::anyhow!("user-declared Agent `{agent_id}` was not found"))?;
@@ -938,10 +942,22 @@ where
             PlannedDistributionKind::Binary => {
                 install_binary(&plan.agent_id, component, user_env, on_progress).await?
             }
+            PlannedDistributionKind::LocalCli => {
+                agents::acp_cli_probe::resolve_local_cli_executable(&component.command)
+                    .await
+                    .map_err(anyhow::Error::msg)?
+            }
+            PlannedDistributionKind::ApiAdvisor => PathBuf::from(
+                agents::user_agent_extensions::API_ADVISOR_VIRTUAL_PROGRAM,
+            ),
         };
-        let version = probe_version_with_path(&path, version_args, managed_node_bin_dir)
-            .await
-            .unwrap_or_else(|| component.version.clone());
+        let version = if component.distribution_kind == PlannedDistributionKind::ApiAdvisor {
+            component.version.clone()
+        } else {
+            probe_version_with_path(&path, version_args, managed_node_bin_dir)
+                .await
+                .unwrap_or_else(|| component.version.clone())
+        };
         on_progress(
             75,
             &format!(
@@ -959,7 +975,11 @@ where
         });
     }
     for component in &mut components {
-        component.sha256 = Some(file_sha256(&component.absolute_path).await?);
+        if !agents::user_agent_extensions::is_virtual_api_advisor_program(
+            &component.absolute_path,
+        ) {
+            component.sha256 = Some(file_sha256(&component.absolute_path).await?);
+        }
     }
     build_installed_plan(
         &plan.agent_id,
@@ -1029,6 +1049,17 @@ fn build_installed_plan(
         );
     }
     let mut env = BTreeMap::new();
+    if let Some(planned_acp) = plan
+        .components
+        .iter()
+        .find(|component| component.component_id == acp.kind)
+    {
+        for (k, v) in &planned_acp.env {
+            if k != "PATH" {
+                env.insert(k.clone(), v.clone());
+            }
+        }
+    }
     let mut path_entries = Vec::new();
     if let Some(node_bin) = managed_node_bin_dir {
         path_entries.push(node_bin.to_path_buf());

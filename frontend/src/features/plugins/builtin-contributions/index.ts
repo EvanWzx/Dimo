@@ -19,6 +19,9 @@ import { collaborationSpacePanelManifest } from './collaborationSpace';
 import { terminalPanelManifest } from './terminal';
 import { welcomePanelManifest } from './welcome';
 import { workflowStudioPanelManifest } from './workflowStudio';
+import { agentConfigPanelManifest } from './agentConfig';
+import { skillsConfigPanelManifest } from './skillsConfig';
+import { mcpConfigPanelManifest } from './mcpConfig';
 
 /**
  * Every builtin Dockview panel, one manifest each, in the order
@@ -44,6 +47,9 @@ const panelManifests = [
   botsPanelManifest,
   collaborationSpacePanelManifest,
   workflowStudioPanelManifest,
+  agentConfigPanelManifest,
+  skillsConfigPanelManifest,
+  mcpConfigPanelManifest,
 ] as const;
 
 export type BuiltinPanelManifestId = (typeof panelManifests)[number]['id'];

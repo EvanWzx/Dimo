@@ -602,7 +602,10 @@ export const CORE_FOUNDATION_PLUGIN_DESCRIPTORS: readonly CoreFoundationPluginDe
       injects: ['dimo.session', 'dimo.llm-providers'],
       settingsPath: '/settings/agents',
       onActivate: (ctx) => {
-        registerBuiltinSettingsPages({ ctx, paths: ['/settings/agents'] });
+        registerBuiltinPanels({
+          ctx,
+          panelIds: [PANEL_IDS.AGENT_CONFIG],
+        });
         registerBuiltinCommands({ ctx });
         bindCoreDomainServices(
           ctx,
@@ -868,7 +871,10 @@ export const CORE_FOUNDATION_PLUGIN_DESCRIPTORS: readonly CoreFoundationPluginDe
       injects: ['dimo.filesystem'],
       settingsPath: '/settings/skills',
       onActivate: (ctx) => {
-        registerBuiltinSettingsPages({ ctx, paths: ['/settings/skills'] });
+        registerBuiltinPanels({
+          ctx,
+          panelIds: [PANEL_IDS.SKILLS_CONFIG],
+        });
         registerBuiltinCommands({ ctx });
         ctx.ui.registerSlashCommand({
           id: 'dimo.core.skills:skills',
@@ -960,7 +966,10 @@ export const CORE_FOUNDATION_PLUGIN_DESCRIPTORS: readonly CoreFoundationPluginDe
       injects: ['dimo.settings'],
       settingsPath: '/settings/mcp',
       onActivate: (ctx) => {
-        registerBuiltinSettingsPages({ ctx, paths: ['/settings/mcp'] });
+        registerBuiltinPanels({
+          ctx,
+          panelIds: [PANEL_IDS.MCP_CONFIG],
+        });
         registerBuiltinCommands({ ctx });
         bindCoreDomainServices(
           ctx,

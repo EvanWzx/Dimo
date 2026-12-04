@@ -56,6 +56,12 @@ export function UserAgentDefinitionPanel({
           key={definition.definition_sha256}
           currentPlatform={definition.distribution.platform}
           initial={definition}
+          presetKind={
+            definition.distribution.kind === 'local_cli' ||
+            definition.distribution.kind === 'api_advisor'
+              ? definition.distribution.kind
+              : undefined
+          }
           loading={loading}
           submitLabel={t('agents.userDefinitionSave')}
           onDirtyChange={onDirtyChange}
@@ -161,26 +167,49 @@ export function UserAgentDefinitionPanel({
               <DefinitionValue
                 className="sm:col-span-2"
                 label={
-                  distribution.package
-                    ? t('agents.package')
-                    : t('agents.archiveUrl')
+                  distribution.kind === 'api_advisor'
+                    ? 'API Base URL'
+                    : distribution.package
+                      ? t('agents.package')
+                      : t('agents.archiveUrl')
                 }
-                value={distribution.package ?? distribution.archive_url ?? '—'}
-                mono
-              />
-              <DefinitionValue
-                label={t('agents.launchCommand')}
-                value={distribution.command}
-                mono
-              />
-              <DefinitionValue
-                label={t('agents.platformSupport')}
                 value={
-                  distribution.platform_supported
-                    ? t('agents.platformAvailable')
-                    : t('agents.platformUnsupported')
+                  distribution.kind === 'api_advisor'
+                    ? (distribution.api_base_url ?? '—')
+                    : (distribution.package ?? distribution.archive_url ?? '—')
                 }
+                mono
               />
+              {distribution.kind === 'api_advisor' ? (
+                <>
+                  <DefinitionValue
+                    label="API 协议"
+                    value={distribution.api_protocol ?? 'open_ai_chat'}
+                    mono
+                  />
+                  <DefinitionValue
+                    label="默认模型"
+                    value={distribution.api_default_model ?? '—'}
+                    mono
+                  />
+                </>
+              ) : (
+                <>
+                  <DefinitionValue
+                    label={t('agents.launchCommand')}
+                    value={distribution.command}
+                    mono
+                  />
+                  <DefinitionValue
+                    label={t('agents.platformSupport')}
+                    value={
+                      distribution.platform_supported
+                        ? t('agents.platformAvailable')
+                        : t('agents.platformUnsupported')
+                    }
+                  />
+                </>
+              )}
               <DefinitionValue
                 className="sm:col-span-2"
                 label={t('agents.launchArguments')}

@@ -1,3 +1,4 @@
+import { MessageSquareText, Terminal } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type {
@@ -17,6 +18,7 @@ import type {
 
 import { useUserSystem } from '@/components/ConfigProvider';
 import { ConfirmDialog } from '@/components/dialogs/shared/ConfirmDialog';
+import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/toast';
 import {
   agentManagementApi,
@@ -50,7 +52,10 @@ import {
   isPrimaryRuntimePreflightItem,
 } from './agentProvisioning';
 import { AgentModelMarketIntroDialog } from './AgentModelMarketIntroDialog';
-import { AgentRegistryViewPanel } from './AgentRegistryView';
+import {
+  AgentRegistryViewPanel,
+  type AgentRegistrySource,
+} from './AgentRegistryView';
 import { AgentSettingsDetailSections } from './AgentSettingsDetailSections';
 import { AgentSettingsLoading } from './AgentSettingsLoading';
 import {
@@ -84,6 +89,8 @@ export function AgentSettings() {
   const management = useAgentManagement();
   const [focusDiagnostics, setFocusDiagnostics] = useState(false);
   const [registryOpen, setRegistryOpen] = useState(false);
+  const [registrySource, setRegistrySource] =
+    useState<AgentRegistrySource>('official');
   const [providerRefreshKey, setProviderRefreshKey] = useState(0);
   const [registry, setRegistry] = useState<AgentRegistryView | null>(null);
   const [registryLoading, setRegistryLoading] = useState(false);
@@ -415,7 +422,11 @@ export function AgentSettings() {
     async (request: UserAgentDefinitionRequest) => {
       setAddingAgentId(request.agent_id);
       try {
-        await agentManagementApi.addUserDefinitionAndInstall(request);
+        const receipt =
+          await agentManagementApi.addUserDefinitionAndInstall(request);
+        if (receipt && receipt.status !== 'succeeded') {
+          management.beginOperation(receipt);
+        }
         await management.refresh();
         management.select(request.agent_id);
         setRegistryOpen(false);
@@ -1382,17 +1393,64 @@ export function AgentSettings() {
         onReorder={(order) => void reorder(order)}
         onAdd={() =>
           void (async () => {
-            if (await confirmDiscardConfig()) setRegistryOpen(true);
+            if (await confirmDiscardConfig()) {
+              setRegistrySource('official');
+              setRegistryOpen(true);
+            }
           })()
         }
         onRefresh={() => void management.refreshFresh().catch(() => undefined)}
       />
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          size="sm"
+          variant={
+            registryOpen && registrySource === 'local_cli'
+              ? 'secondary'
+              : 'outline'
+          }
+          className="h-8 gap-1.5 text-xs"
+          onClick={() =>
+            void (async () => {
+              if (await confirmDiscardConfig()) {
+                setRegistrySource('local_cli');
+                setRegistryOpen(true);
+              }
+            })()
+          }
+        >
+          <Terminal aria-hidden="true" className="h-3.5 w-3.5" />
+          接入本地 CLI / ACP
+        </Button>
+        <Button
+          size="sm"
+          variant={
+            registryOpen && registrySource === 'api_advisor'
+              ? 'secondary'
+              : 'outline'
+          }
+          className="h-8 gap-1.5 text-xs"
+          onClick={() =>
+            void (async () => {
+              if (await confirmDiscardConfig()) {
+                setRegistrySource('api_advisor');
+                setRegistryOpen(true);
+              }
+            })()
+          }
+        >
+          <MessageSquareText aria-hidden="true" className="h-3.5 w-3.5" />
+          添加 API 顾问 (Ask)
+        </Button>
+      </div>
 
       {registryOpen ? (
         <AgentRegistryViewPanel
           view={registry}
           loading={registryLoading}
           addingAgentId={addingAgentId}
+          initialSource={registrySource}
           onRefresh={() => void loadRegistry(true)}
           onAdd={(row) => void addAgent(row)}
           onAddUserDefinition={(request) => void addUserAgent(request)}

@@ -50,6 +50,9 @@ describe('builtin panel manifests', () => {
         'panelRegistry.collaborationSpace',
       ],
       ['workflow-studio', 'editor', false, 'panelRegistry.workflowStudio'],
+      ['agent-config', 'editor', false, 'panelRegistry.agentConfig'],
+      ['skills-config', 'editor', false, 'panelRegistry.skillsConfig'],
+      ['mcp-config', 'editor', false, 'panelRegistry.mcpConfig'],
     ]);
   });
 

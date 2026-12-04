@@ -2,11 +2,12 @@
 //! by agent identifier, engine identifier, or grayscale policy (`DIMO_ENGINE_MODE`)
 //! without embedding vendor branches in the runner or runtime control plane.
 
-use std::sync::Arc;
+use std::{collections::HashMap, path::Path, sync::Arc};
 
 use super::{
-    EngineRuntimePreference, NativeEngineDriver, NativeEngineKind, claude::ClaudeNativeDriver,
-    codex::CodexNativeDriver, descriptor::effective_runtime_preference, muse::MuseNativeDriver,
+    EngineRuntimePreference, NativeEngineDriver, NativeEngineKind, api_advisor::ApiAdvisorDriver,
+    claude::ClaudeNativeDriver, codex::CodexNativeDriver, descriptor::effective_runtime_preference,
+    muse::MuseNativeDriver,
 };
 
 /// Ordered registry of available [`NativeEngineDriver`] implementations.
@@ -33,12 +34,13 @@ impl EngineRegistry {
     }
 
     /// Creates a registry pre-populated with Dimo's built-in first-party native drivers
-    /// (`ClaudeNativeDriver`, `CodexNativeDriver`, `MuseNativeDriver`).
+    /// (`ClaudeNativeDriver`, `CodexNativeDriver`, `MuseNativeDriver`, `ApiAdvisorDriver`).
     pub fn bundled() -> Self {
         Self::empty()
             .with_driver(Arc::new(ClaudeNativeDriver::new()))
             .with_driver(Arc::new(CodexNativeDriver::new()))
             .with_driver(Arc::new(MuseNativeDriver::new()))
+            .with_driver(Arc::new(ApiAdvisorDriver::new()))
     }
 
     /// Registers a native driver instance. Replacing any earlier driver with the same `engine_id`.
@@ -68,6 +70,26 @@ impl EngineRegistry {
             .iter()
             .find(|driver| driver.supports_agent(agent_kind_or_id))
             .cloned()
+    }
+
+    /// Resolves the active native driver using both agent identity and launch metadata
+    /// (allowing arbitrary user-declared `ApiAdvisor` agent IDs without hardcoding).
+    pub fn resolve_driver_for_launch(
+        &self,
+        agent_kind_or_id: &str,
+        absolute_program: Option<&Path>,
+        env: &HashMap<String, String>,
+        preference: EngineRuntimePreference,
+        mode_env: Option<&str>,
+    ) -> Option<Arc<dyn NativeEngineDriver>> {
+        if absolute_program.is_some_and(crate::user_agent_extensions::is_virtual_api_advisor_program)
+            || env
+                .get(crate::user_agent_extensions::ENV_API_ADVISOR_ACTIVE)
+                .is_some_and(|value| value.trim() == "1")
+        {
+            return self.for_engine_id(crate::user_agent_extensions::API_ADVISOR_ENGINE_ID);
+        }
+        self.resolve_driver_for_agent(agent_kind_or_id, preference, mode_env)
     }
 
     /// Looks up a registered driver by its canonical `engine_id` (e.g. `"claude-native"`).

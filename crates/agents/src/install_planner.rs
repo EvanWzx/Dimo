@@ -66,6 +66,8 @@ pub enum PlannedDistributionKind {
     Binary,
     Npx,
     Uvx,
+    LocalCli,
+    ApiAdvisor,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -178,6 +180,9 @@ pub fn apply_component_versions(
             }
             PlannedDistributionKind::Uvx => {
                 return Err("uvx Agent 不支持指定版本安装".to_string());
+            }
+            PlannedDistributionKind::LocalCli | PlannedDistributionKind::ApiAdvisor => {
+                return Err("自定义本地 CLI / API 顾问不支持切换安装包版本".to_string());
             }
         }
         changed = true;
@@ -496,6 +501,12 @@ impl InstallPlanner {
                 component.version.clone_from(&target.version);
                 component
             }
+            UserAgentDistributionKind::LocalCli | UserAgentDistributionKind::ApiAdvisor => {
+                return Err(InstallPlanningError::UnsupportedPlatform {
+                    agent_id: input.agent_id,
+                    platform: input.platform,
+                });
+            }
         };
         Ok(ResolvedInstallPlan {
             agent_id: input.agent_id,
@@ -576,7 +587,9 @@ fn package_component(
         command: match distribution_kind {
             PlannedDistributionKind::Npx => "npm".to_string(),
             PlannedDistributionKind::Uvx => "uv".to_string(),
-            PlannedDistributionKind::Binary => unreachable!(),
+            PlannedDistributionKind::Binary
+            | PlannedDistributionKind::LocalCli
+            | PlannedDistributionKind::ApiAdvisor => unreachable!(),
         },
         args: package.args.clone(),
         env: package.env.clone(),

@@ -5,19 +5,16 @@ import { MainLegacyScope } from '@/app/MainLegacyScope';
 import { revealDesktopWindowAfterPaint } from '@/lib/revealDesktopWindow';
 import {
   loadAccountSettings,
-  loadAgentSettings,
   loadAppearanceSettings,
   loadChatChannelSettings,
   loadEditorSettings,
   loadGeneralSettings,
   loadInstructionsSettings,
   loadLogsSettings,
-  loadMcpSettings,
   loadPluginDetailPage,
   loadPluginSettingsPage,
   loadPluginsPage,
   loadShortcutSettings,
-  loadSkillsSettings,
   loadSystemSettings,
   loadVersionControlSettings,
   loadWorktreeSettings,
@@ -43,7 +40,6 @@ const MarketplacePluginDetailPage = lazyNamed(
   'MarketplacePluginDetailPage'
 );
 const AccountSettings = lazyNamed(loadAccountSettings, 'AccountSettings');
-const AgentSettings = lazyNamed(loadAgentSettings, 'AgentSettings');
 const AppearanceSettings = lazyNamed(
   loadAppearanceSettings,
   'AppearanceSettings'
@@ -59,9 +55,7 @@ const InstructionsSettings = lazyNamed(
   'InstructionsSettings'
 );
 const LogsSettings = lazyNamed(loadLogsSettings, 'LogsSettings');
-const McpSettings = lazyNamed(loadMcpSettings, 'McpSettings');
 const ShortcutSettings = lazyNamed(loadShortcutSettings, 'ShortcutSettings');
-const SkillsSettings = lazyNamed(loadSkillsSettings, 'SkillsSettings');
 const SystemSettings = lazyNamed(loadSystemSettings, 'SystemSettings');
 const VersionControlSettings = lazyNamed(
   loadVersionControlSettings,
@@ -114,11 +108,11 @@ export function SettingsAppRoutes() {
             path="usage"
             element={<Navigate to="/settings/account" replace />}
           />
-          <Route path="agents" element={<AgentSettings />} />
+          <Route path="agents" element={<Navigate to="/settings/general" replace />} />
           <Route path="appearance" element={<AppearanceSettings />} />
           <Route path="general" element={<GeneralSettings />} />
-          <Route path="mcp" element={<McpSettings />} />
-          <Route path="skills" element={<SkillsSettings />} />
+          <Route path="mcp" element={<Navigate to="/settings/general" replace />} />
+          <Route path="skills" element={<Navigate to="/settings/general" replace />} />
           <Route path="instructions" element={<InstructionsSettings />} />
           <Route path="shortcuts" element={<ShortcutSettings />} />
           <Route path="editor" element={<EditorSettings />} />

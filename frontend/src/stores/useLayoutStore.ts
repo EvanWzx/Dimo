@@ -27,6 +27,9 @@ export const PANEL_IDS = {
   COLLABORATION_SPACE: 'collaboration-space',
   WORKFLOW_STUDIO: 'workflow-studio',
   EXTERNAL_DIRECTORY: 'external-directory',
+  AGENT_CONFIG: 'agent-config',
+  SKILLS_CONFIG: 'skills-config',
+  MCP_CONFIG: 'mcp-config',
 } as const;
 
 export type PanelId = (typeof PANEL_IDS)[keyof typeof PANEL_IDS];

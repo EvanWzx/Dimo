@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 
 import i18n from '@/i18n';
 import { desktopShellCall, isTauriClient } from '@/lib/desktopShell';
+import { tryOpenWorkspaceConfigPanelForSettingsPath } from '@/lib/workspaceConfigPanels';
 
 export const settingsWindowApi = {
   open: async (path?: string): Promise<void> => {
@@ -17,6 +18,9 @@ export function openSettingsSurface(
   navigate: (path: string) => void,
   path?: string
 ): void {
+  if (tryOpenWorkspaceConfigPanelForSettingsPath(path)) {
+    return;
+  }
   if (isTauriClient()) {
     void settingsWindowApi.open(path);
     return;

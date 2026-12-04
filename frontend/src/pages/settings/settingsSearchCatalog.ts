@@ -21,15 +21,8 @@ const page = (
 
 const PAGES = {
   account: page('account', '/settings/account'),
-  agents: page('agents', '/settings/agents', {
-    capability: 'application.call',
-  }),
   appearance: page('appearance', '/settings/appearance'),
   general: page('general', '/settings/general', {
-    capability: 'application.call',
-  }),
-  mcp: page('mcp', '/settings/mcp', { capability: 'application.call' }),
-  skills: page('skills', '/settings/skills', {
     capability: 'application.call',
   }),
   instructions: page('instructions', '/settings/instructions', {
@@ -141,12 +134,6 @@ export const SETTINGS_SEARCH_ENTRIES: SettingsSearchEntry[] = [
     'general.notifyWhen',
     'general.crashReportsToggle',
   ]),
-  ...entriesFor('agents', [
-    'agents.environmentTitle',
-    'agents.environmentDiagnosticsTitle',
-  ]),
-  ...entriesFor('mcp', ['mcp.localTab', 'mcp.marketTab', 'mcp.newMcp']),
-  ...entriesFor('skills', ['skills.localTab', 'skills.marketTab']),
   ...entriesFor('instructions', [
     'instructions.title',
     'instructions.newInstruction',

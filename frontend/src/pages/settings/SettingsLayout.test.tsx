@@ -185,12 +185,15 @@ describe('SettingsLayout capability gating', () => {
 
     await waitFor(() =>
       expect(
-        screen.getByRole('button', { name: /agents?|智能体/i })
+        screen.getByRole('button', { name: /general|常规/i })
       ).toBeInTheDocument()
     );
     expect(
-      screen.getByRole('button', { name: /general|常规/i })
+      screen.getByRole('button', { name: /chat channels|消息渠道/i })
     ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /^agents?$|^Agent$/i })
+    ).not.toBeInTheDocument();
   });
 
   it('opens Plugins as a top-level product module', async () => {
@@ -251,7 +254,7 @@ describe('SettingsLayout capability gating', () => {
       screen.getByRole('button', { name: /general|常规/i })
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: /^agents?$|^Agent$/i })
+      screen.getByRole('button', { name: /chat channels|消息渠道/i })
     ).toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: /plugins|插件/i })
@@ -682,7 +685,7 @@ describe('SettingsLayout window title', () => {
         Array.from(aiGroup.querySelectorAll('button')).map((b) =>
           b.textContent?.trim()
         )
-      ).toEqual(['Agent', 'Skill', 'MCP', '消息渠道']);
+      ).toEqual(['消息渠道']);
 
       expect(
         Array.from(humanGroup.querySelectorAll('button')).map((b) =>

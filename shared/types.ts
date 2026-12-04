@@ -1928,7 +1928,7 @@ export type AgentPreflightView = { agent_id: AgentId, checked_at: string, items:
 
 export type AgentRegistryView = { current_platform: string, snapshot_id: string | null, fetched_at: string | null, fresh: boolean, refresh_error: string | null, installed: Array<AgentRegistryViewRow>, uninstalled: Array<AgentRegistryViewRow>, presets: Array<CommunityAcpPresetView>, };
 
-export type AgentRegistryViewRow = { agent_id: AgentId, registry_id: string | null, display_name: string, description: string, authors: Array<string>, version: string, icon_light: string | null, icon_dark: string | null, icon_svg: string | null, built_in: boolean, added: boolean, installed: boolean, platform_supported: boolean, };
+export type AgentRegistryViewRow = { agent_id: AgentId, registry_id: string | null, display_name: string, description: string, authors: Array<string>, version: string, icon_light: string | null, icon_dark: string | null, icon_svg: string | null, built_in: boolean, added: boolean, installed: boolean, platform_supported: boolean, local_runtime?: AgentLocalRuntimeView, };
 
 export type AgentNativeConfigFieldKind = "text" | "secret" | "select" | "boolean" | "number" | "json";
 
@@ -1988,11 +1988,11 @@ skills_shared_store: boolean,
  */
 skills_directory: string | null, };
 
-export type UserAgentDistributionKind = "binary" | "npx" | "uvx";
+export type UserAgentDistributionKind = "binary" | "npx" | "uvx" | "local_cli" | "api_advisor";
 
 export type UserAgentDefinitionView = { agent_id: AgentId, display_name: string, description: string, version: string, distribution_json: string, distribution: UserAgentDistributionView, definition_sha256: string, installed_definition_sha256: string | null, reinstall_required: boolean, skills_shared_store: boolean, skills_directory: string | null, created_at: string | null, updated_at: string | null, };
 
-export type UserAgentDistributionView = { kind: UserAgentDistributionKind, platform: string, platform_supported: boolean, package: string | null, archive_url: string | null, command: string, args: Array<string>, environment: Array<UserAgentEnvironmentVariableView>, sha256: string | null, integrity: UserAgentIntegrityKind, };
+export type UserAgentDistributionView = { kind: UserAgentDistributionKind, platform: string, platform_supported: boolean, package: string | null, archive_url: string | null, command: string, args: Array<string>, environment: Array<UserAgentEnvironmentVariableView>, sha256: string | null, integrity: UserAgentIntegrityKind, api_protocol?: ApiAdvisorProtocol, api_base_url?: string, api_default_model?: string, api_models?: Array<string>, api_system_prompt?: string, api_max_context_tokens?: number, };
 
 export type UserAgentEnvironmentVariableView = { name: string, value: string, };
 
@@ -2544,3 +2544,13 @@ export type GitWorktreeInfo = { path: string, branch: string | null, head_sha: s
 export type MusePluginSummaryView = { home: string, plugins: Array<MusePluginView>, };
 
 export type MusePluginView = { id: string, name: string, version: string | null, status: string, enabled: boolean, approved: boolean, path: string | null, source: string | null, marketplace: string | null, };
+
+export type ApiAdvisorModelProbeRequest = { protocol: ApiAdvisorProtocol, base_url: string, api_key: string, default_model: string | null, };
+
+export type ApiAdvisorModelProbeView = { reachable: boolean, models: Array<string>, diagnostic: string | null, };
+
+export type ApiAdvisorProtocol = "open_ai_chat" | "anthropic_messages";
+
+export type LocalAcpCliProbeRequest = { command: string, args: Array<string>, environment: Array<UserAgentEnvironmentVariableView>, };
+
+export type LocalAcpCliProbeView = { resolved_path: string, version: string | null, agent_id_suggestion: string, display_name: string | null, protocol_version: string | null, acp_supported: boolean, acp_args: Array<string>, modes: Array<string>, models: Array<string>, diagnostic: string | null, };

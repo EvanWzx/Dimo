@@ -137,8 +137,10 @@ fn is_native_engine_launch(agent_id: &AgentId, setting_env: &HashMap<String, Str
         .cloned()
         .or_else(|| std::env::var("DIMO_ENGINE_MODE").ok());
     if EngineRegistry::bundled()
-        .resolve_driver_for_agent(
+        .resolve_driver_for_launch(
             agent_id.as_str(),
+            None,
+            setting_env,
             EngineRuntimePreference::NativeFirst,
             env_mode_owned.as_deref(),
         )
@@ -226,10 +228,16 @@ async fn session_launch_lock_from_payload(
         })?;
         (program, false)
     };
-    if !absolute_acp_program.is_absolute() {
-        return Err(ConversationServiceError::Internal(
-            "Installation lock ACP component path is not absolute".to_string(),
-        ));
+    if !allow_runtime_program
+        || !agents::user_agent_extensions::is_virtual_api_advisor_program(&absolute_acp_program)
+    {
+        if !agents::user_agent_extensions::is_virtual_api_advisor_program(&absolute_acp_program)
+            && !absolute_acp_program.is_absolute()
+        {
+            return Err(ConversationServiceError::Internal(
+                "Installation lock ACP component path is not absolute".to_string(),
+            ));
+        }
     }
     let acp_version = if used_runtime_fallback {
         payload
@@ -256,6 +264,25 @@ async fn session_launch_lock_from_payload(
         runtime_version,
         acp_version,
     })
+}
+
+async fn synthesize_api_advisor_lock_from_definition(
+    pool: &SqlitePool,
+    agent_id: &AgentId,
+) -> Option<SessionLaunchLock> {
+    let record = db::models::agent_management::UserAgentDefinitionRepository::new(pool.clone())
+        .find(agent_id)
+        .await
+        .ok()??;
+    if record.distribution_kind != agents::UserAgentDistributionKind::ApiAdvisor {
+        return None;
+    }
+    agents::user_agent_extensions::synthesize_api_advisor_launch_lock(
+        agent_id,
+        &record.version,
+        &record.distributions_json,
+    )
+    .ok()
 }
 
 pub async fn resolve_agent_runtime_launch_settings(
@@ -434,6 +461,9 @@ pub(crate) async fn resolve_agent_runtime_launch_settings_with_resolver(
     };
     if native_engine
         && let Some(ref lock) = current_lock
+        && !agents::user_agent_extensions::is_virtual_api_advisor_program(
+            &lock.absolute_acp_program,
+        )
         && (launch_program_is_legacy_acp_shim(agent_id, &lock.absolute_acp_program)
             || !agents::launch_program_available(&agents::prefer_path_launch_program(
                 &lock.absolute_acp_program,
@@ -443,6 +473,9 @@ pub(crate) async fn resolve_agent_runtime_launch_settings_with_resolver(
     }
     if current_lock.is_none() {
         current_lock = discover_path_acp_launch_lock(agent_id).await;
+    }
+    if current_lock.is_none() {
+        current_lock = synthesize_api_advisor_lock_from_definition(pool, agent_id).await;
     }
     if current_lock.is_some() {
         lifecycle = lifecycle_ready_for_path_acp(lifecycle);
@@ -494,10 +527,22 @@ pub(crate) async fn resolve_agent_runtime_launch_settings_with_resolver(
                 .unwrap_or_else(|| std::env::var("PATH").unwrap_or_default()),
         );
     }
+    for (key, value) in &lock_env {
+        if key != "PATH" {
+            env.entry(key.clone()).or_insert_with(|| value.clone());
+        }
+    }
     // Prefer PATH over a stale lock path (ADR-0060 / CodeG connect).
-    let absolute_acp_program =
-        agents::prefer_path_launch_program(&authorization.absolute_acp_program);
-    if !agents::launch_program_available(&absolute_acp_program) {
+    let absolute_acp_program = if agents::user_agent_extensions::is_virtual_api_advisor_program(
+        &authorization.absolute_acp_program,
+    ) {
+        authorization.absolute_acp_program.clone()
+    } else {
+        agents::prefer_path_launch_program(&authorization.absolute_acp_program)
+    };
+    if !agents::user_agent_extensions::is_virtual_api_advisor_program(&absolute_acp_program)
+        && !agents::launch_program_available(&absolute_acp_program)
+    {
         return Err(ConversationServiceError::BadRequest(
             agents::missing_launch_program_error(&absolute_acp_program),
         ));

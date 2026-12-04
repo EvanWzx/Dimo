@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => {
     toggleSearchPanel: vi.fn(),
     toggleSessionList: vi.fn(),
     toggleBotsPanel: vi.fn(),
+    openOrFocusPanel: vi.fn(),
     placeLeftDockPanel: vi.fn(),
     swapLeftDockPanels: vi.fn(),
     resolveShellNavDropTarget: vi.fn(),
@@ -71,6 +72,7 @@ vi.mock('@/contexts/PanelActionsContext', () => ({
     toggleSearchPanel: mocks.toggleSearchPanel,
     toggleSessionList: mocks.toggleSessionList,
     toggleBotsPanel: mocks.toggleBotsPanel,
+    openOrFocusPanel: mocks.openOrFocusPanel,
     placeLeftDockPanel: mocks.placeLeftDockPanel,
     swapLeftDockPanels: mocks.swapLeftDockPanels,
     resolveShellNavDropTarget: mocks.resolveShellNavDropTarget,
@@ -90,6 +92,7 @@ describe('WorkspaceActivityRail', () => {
     mocks.toggleSearchPanel.mockReset();
     mocks.toggleSessionList.mockReset();
     mocks.toggleBotsPanel.mockReset();
+    mocks.openOrFocusPanel.mockReset();
     mocks.placeLeftDockPanel.mockReset();
     mocks.swapLeftDockPanels.mockReset();
     mocks.resolveShellNavDropTarget.mockReset();
@@ -112,7 +115,15 @@ describe('WorkspaceActivityRail', () => {
         .getAllByRole('button')
         .filter((button) => button.getAttribute('aria-label'))
         .map((button) => button.getAttribute('aria-label'))
-    ).toEqual(['会话列表', 'Bot 助手', '文件', 'Git']);
+    ).toEqual([
+      '会话列表',
+      'Bot 助手',
+      '文件',
+      'Git',
+      'Agent 配置',
+      'Skills 技能',
+      'MCP 服务',
+    ]);
     expect(screen.getByRole('button', { name: '会话列表' })).toHaveAttribute(
       'data-basic-guide',
       'rail-session-list'
@@ -162,8 +173,45 @@ describe('WorkspaceActivityRail', () => {
         .getAllByRole('button')
         .filter((button) => button.getAttribute('aria-label'))
         .map((button) => button.getAttribute('aria-label'))
-    ).toEqual(['文件', '会话列表', 'Bot 助手', 'Git']);
+    ).toEqual([
+      '文件',
+      '会话列表',
+      'Bot 助手',
+      'Git',
+      'Agent 配置',
+      'Skills 技能',
+      'MCP 服务',
+    ]);
     expect(getDefaultActivityRailPanelId()).toBe(PANEL_IDS.FILE_TREE);
+  });
+
+  it('opens Agents, Skills, and MCP as workspace Dockview tabs below Git', () => {
+    const onToggleEditorArea = vi.fn();
+    render(
+      <WorkspaceActivityRail
+        isEditorAreaVisible={false}
+        onToggleEditorArea={onToggleEditorArea}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Agent 配置' }));
+    expect(onToggleEditorArea).toHaveBeenCalledTimes(1);
+    expect(mocks.openOrFocusPanel).toHaveBeenCalledWith(
+      PANEL_IDS.AGENT_CONFIG,
+      'Agent 配置'
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Skills 技能' }));
+    expect(mocks.openOrFocusPanel).toHaveBeenCalledWith(
+      PANEL_IDS.SKILLS_CONFIG,
+      'Skills 技能'
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'MCP 服务' }));
+    expect(mocks.openOrFocusPanel).toHaveBeenCalledWith(
+      PANEL_IDS.MCP_CONFIG,
+      'MCP 服务'
+    );
   });
 
   it('renders only usage and automation tasks views when mode is kanban (no workflow studio rail entry) and switches zh-CN <-> en cleanly', async () => {

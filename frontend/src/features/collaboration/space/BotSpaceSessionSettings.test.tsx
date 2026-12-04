@@ -10,6 +10,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { SelectableAgent } from '@/features/agents/useSelectableAgents';
+import { agentsApi } from '@/features/agents/api';
 import {
   getMruProviderInstanceId,
   recordMruProviderInstanceId,
@@ -685,6 +686,111 @@ describe('ComposerDock BotSpace session settings', () => {
         conversationId: 'conv-bot-1',
         targetEngine: 'codex',
         targetProviderInstanceId: 'codex-team',
+      });
+    });
+  });
+
+  it('discovers uncached capability catalog for devin so model options can be selected', async () => {
+    const user = userEvent.setup();
+    vi.mocked(agentsApi.refreshCapabilityCatalog)
+      .mockReset()
+      .mockResolvedValue(true);
+
+    collaborationCallMock.mockImplementation(
+      async (_cap: string, method: string) => {
+        if (method === 'member.config.get') {
+          return {
+            memberId: 'mem-a',
+            config: {
+              agent_id: 'devin',
+              mode_id: null,
+              config_values: {},
+              persona_prompt: '你是架构师',
+            },
+          };
+        }
+        return {};
+      }
+    );
+
+    let discovered = false;
+    loadCatalogMock.mockImplementation(async (agentId: string) => {
+      if (agentId !== 'devin' || !discovered) {
+        return null;
+      }
+      return {
+        agent_id: 'devin',
+        current_mode: 'accept-edits',
+        modes: [
+          { id: 'accept-edits', label: 'Code' },
+          { id: 'plan', label: 'Plan' },
+        ],
+        config_options: [
+          {
+            key: 'model',
+            label: 'Model',
+            category: 'model',
+            value: 'claude-haiku-5-5-medium',
+            choices: [
+              { value: 'claude-haiku-5-5-medium', label: 'Claude Haiku 5.5' },
+              { value: 'claude-opus-4-6', label: 'Claude Opus 4.6' },
+            ],
+          },
+        ],
+      };
+    });
+    vi.mocked(agentsApi.refreshCapabilityCatalog).mockImplementation(
+      async (agentId: string) => {
+        if (agentId === 'devin') {
+          discovered = true;
+          return true;
+        }
+        return false;
+      }
+    );
+
+    renderComposerDock({
+      conversationById: new Map([
+        [
+          'conv-bot-1',
+          {
+            conversation_id: 'conv-bot-1',
+            agent_id: 'devin',
+            title: '架构师',
+          },
+        ],
+      ]),
+      visibleRoster: [
+        {
+          member_id: 'mem-a',
+          nickname: '架构师',
+          kind: 'agent',
+          agent: 'devin',
+          conversation_id: 'conv-bot-1',
+          visible_to_agents: 1,
+        },
+      ],
+    });
+
+    await waitFor(() => {
+      expect(agentsApi.refreshCapabilityCatalog).toHaveBeenCalledWith('devin');
+    });
+    const trigger = await screen.findByTestId('session-settings-summary');
+    await waitFor(() => {
+      expect(trigger).toHaveTextContent('Claude Haiku 5.5');
+    });
+
+    await user.click(trigger);
+    await user.click(screen.getByText('Model'));
+    fireEvent.click(
+      await screen.findByRole('menuitem', { name: 'Claude Opus 4.6' })
+    );
+
+    await waitFor(() => {
+      expect(setSessionConfigOptionMock).toHaveBeenCalledWith({
+        conversationId: 'conv-bot-1',
+        key: 'model',
+        value: 'claude-opus-4-6',
       });
     });
   });

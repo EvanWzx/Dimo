@@ -25,10 +25,12 @@ import { sessionDefaultsWritePayload } from '@/features/agents/sessionDefaults';
 import {
   loadAgentSessionControlsCatalog,
   mergeCreateSessionControls,
+  normalizeAgentType,
   preferSessionControlValues,
   sessionControlsQueryKey,
   sessionControlsSchemaQueryKey,
 } from '@/features/agents/sessionControlsQuery';
+import { useCapabilityCatalogDiscovery } from '@/features/agents/useCapabilityCatalogDiscovery';
 import { useUserSystem } from '@/components/ConfigProvider';
 import RepoBranchSelector from '@/components/tasks/RepoBranchSelector';
 import {
@@ -217,6 +219,24 @@ export function SessionCreationForm({
     gcTime: Infinity,
     retry: false,
   });
+  const { isDiscovering: isDiscoveringCatalog } = useCapabilityCatalogDiscovery(
+    {
+      agentId: executor,
+      providerInstanceId: scopedInstanceId,
+      enabled: Boolean(
+        executor &&
+          instanceOptionsReady &&
+          normalizeAgentType(executor) !== 'antigravity'
+      ),
+      catalogFetched: catalogQuery.isFetched,
+      catalogError: catalogQuery.error,
+      catalogData: catalogQuery.data,
+      hasFallbackSnapshot: Boolean(liveQuery.data || schemaQuery.data),
+      onRefreshed: async () => {
+        await catalogQuery.refetch();
+      },
+    }
+  );
   // The catalog is the latest probe or live bind for this Agent's current
   // config, so it owns the choices; a workspace's live controls can predate a
   // config change and only contribute their still-offered current values.
@@ -483,7 +503,8 @@ export function SessionCreationForm({
           ).length > 1
       ));
   const controlsPending =
-    Boolean(executor) && (catalogQuery.isPending || !instanceOptionsReady);
+    Boolean(executor) &&
+    (catalogQuery.isPending || isDiscoveringCatalog || !instanceOptionsReady);
   const preparationError = catalogQuery.error
     ? formatSessionControlsError(t, executor, catalogQuery.error)
     : null;

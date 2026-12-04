@@ -347,6 +347,18 @@ export function AutomationsSettings({
     setControlsError(null);
     void transport
       .call('agent_capability_catalog', { agentId })
+      .then(async (initial) => {
+        if (!active) return null;
+        if (initial !== null && initial !== undefined) {
+          return initial;
+        }
+        const refreshed = await transport.call(
+          'agent_refresh_capability_catalog',
+          { agentId }
+        );
+        if (!active || refreshed === false) return null;
+        return transport.call('agent_capability_catalog', { agentId });
+      })
       .then((value) => {
         if (!active || typeof value !== 'object' || value === null) return;
         const catalog = value as AgentSessionControlsSnapshot;

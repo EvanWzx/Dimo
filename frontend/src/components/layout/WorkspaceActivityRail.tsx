@@ -22,6 +22,7 @@ import { CSS } from '@dnd-kit/utilities';
 import {
   Activity,
   BarChart3,
+  BookOpenText,
   Bot,
   Code2,
   Columns3,
@@ -30,6 +31,7 @@ import {
   GitBranch,
   LayoutGrid,
   MessagesSquare,
+  PlugZap,
   Puzzle,
   Search,
   type LucideIcon,
@@ -49,6 +51,10 @@ import {
   useActivityRailOrder,
 } from '@/lib/activityRailOrder';
 import { PANEL_IDS } from '@/stores/useLayoutStore';
+import {
+  OPEN_WORKSPACE_CONFIG_PANEL_EVENT,
+  type WorkspaceConfigPanelId,
+} from '@/lib/workspaceConfigPanels';
 import {
   boxContains,
   ghostBoxForZone,
@@ -165,6 +171,7 @@ function WorkspacePanelActivityRail({
     toggleSearchPanel,
     toggleSessionList,
     toggleBotsPanel,
+    openOrFocusPanel,
     isPanelOpen,
     placeLeftDockPanel,
     resolveShellNavDropTarget,
@@ -172,6 +179,65 @@ function WorkspacePanelActivityRail({
     isLeftDockSplit,
     unsplitLeftDock,
   } = usePanelActionsContext();
+
+  const configPanelItems = useMemo(
+    () =>
+      [
+        {
+          id: PANEL_IDS.AGENT_CONFIG,
+          label: t('panelRegistry.agentConfig', 'Agent 配置'),
+          Icon: Bot,
+          guideId: 'rail-agent-config',
+        },
+        {
+          id: PANEL_IDS.SKILLS_CONFIG,
+          label: t('panelRegistry.skillsConfig', 'Skills 技能'),
+          Icon: BookOpenText,
+          guideId: 'rail-skills-config',
+        },
+        {
+          id: PANEL_IDS.MCP_CONFIG,
+          label: t('panelRegistry.mcpConfig', 'MCP 服务'),
+          Icon: PlugZap,
+          guideId: 'rail-mcp-config',
+        },
+      ] as const,
+    [t]
+  );
+
+  const openWorkspaceConfigTab = useCallback(
+    (panelId: WorkspaceConfigPanelId) => {
+      const target = configPanelItems.find((item) => item.id === panelId);
+      if (!target) return;
+      if (!isEditorAreaVisible) {
+        onToggleEditorArea();
+      }
+      openOrFocusPanel(target.id, target.label);
+    },
+    [configPanelItems, isEditorAreaVisible, onToggleEditorArea, openOrFocusPanel]
+  );
+
+  useEffect(() => {
+    const handleOpenConfigPanel = (event: Event) => {
+      if (!(event instanceof CustomEvent)) return;
+      const panelId = event.detail?.panelId as
+        | WorkspaceConfigPanelId
+        | undefined;
+      if (!panelId) return;
+      if (!configPanelItems.some((item) => item.id === panelId)) return;
+      event.preventDefault();
+      openWorkspaceConfigTab(panelId);
+    };
+    window.addEventListener(
+      OPEN_WORKSPACE_CONFIG_PANEL_EVENT,
+      handleOpenConfigPanel
+    );
+    return () =>
+      window.removeEventListener(
+        OPEN_WORKSPACE_CONFIG_PANEL_EVENT,
+        handleOpenConfigPanel
+      );
+  }, [configPanelItems, openWorkspaceConfigTab]);
   const persistedOrder = useActivityRailOrder();
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } })
@@ -432,6 +498,31 @@ function WorkspacePanelActivityRail({
             document.body
           )
         : null}
+      <div
+        className="my-1 h-px w-4 shrink-0 bg-border/70"
+        role="separator"
+        aria-orientation="horizontal"
+      />
+      {configPanelItems.map(({ id, label, Icon, guideId }) => {
+        const active = isPanelOpen(id);
+        return (
+          <button
+            key={id}
+            type="button"
+            data-basic-guide={guideId}
+            aria-label={label}
+            aria-pressed={active}
+            title={label}
+            className={cn(
+              'workspace-side-rail-button flex h-7 w-7 items-center justify-center',
+              active && 'is-active'
+            )}
+            onClick={() => openWorkspaceConfigTab(id)}
+          >
+            <Icon className="h-3.5 w-3.5" />
+          </button>
+        );
+      })}
       {isLeftDockSplit() ? (
         <button
           type="button"

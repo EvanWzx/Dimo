@@ -739,7 +739,10 @@
     "merge": "合并",
     "logs": "日志",
     "workflowStudio": "Workflow 编辑器",
-    "pulseAutomation": "自动化任务"
+    "pulseAutomation": "自动化任务",
+    "agentConfig": "Agent 配置",
+    "skillsConfig": "Skills 技能",
+    "mcpConfig": "MCP 服务"
   },
   "externalDirectory": {
     "goBack": "返回上一级",

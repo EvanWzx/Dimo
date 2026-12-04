@@ -739,7 +739,10 @@
     "merge": "Merge",
     "logs": "Logs",
     "workflowStudio": "Workflow Studio",
-    "pulseAutomation": "Automation Tasks"
+    "pulseAutomation": "Automation Tasks",
+    "agentConfig": "Agents",
+    "skillsConfig": "Skills",
+    "mcpConfig": "MCP"
   },
   "externalDirectory": {
     "goBack": "Go back",

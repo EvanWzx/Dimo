@@ -71,12 +71,13 @@ use api_types::{
     AgentNativeConfigSurface, AgentNativeConfigView, AgentOperationEvent, AgentOperationKind,
     AgentOperationReceipt, AgentOperationStatus, AgentPreflightItemView, AgentPreflightSource,
     AgentPreflightView, AgentRegistryView, AgentRegistryViewRow, AgentSettingsFeature, AgentSource,
-    AgentUpdateCheckView, CodexCustomModelRequest, CodexDeviceCodePollView, CodexDeviceCodeView,
+    AgentUpdateCheckView, ApiAdvisorModelProbeRequest, ApiAdvisorModelProbeView,
+    ApiAdvisorProtocol, CodexCustomModelRequest, CodexDeviceCodePollView, CodexDeviceCodeView,
     CodexModelCatalogConfigRequest, CodexModelCatalogConfigView, CommunityAcpPresetView,
     DshCatalogProviderView, DshExtensionKind, DshPluginSummaryView, DshPluginView,
     DshProviderDiscoverRequest, DshProviderKind, DshProviderModelView, DshProviderSaveRequest,
     DshProviderView, DshProvidersView, GrokPluginSummaryView, GrokPluginView,
-    MusePluginSummaryView, MusePluginView, OpenCodeCatalogModelView, OpenCodeCatalogProviderView,
+    LocalAcpCliProbeRequest, LocalAcpCliProbeView, MusePluginSummaryView, MusePluginView, OpenCodeCatalogModelView, OpenCodeCatalogProviderView,
     OpenCodePluginStatus, OpenCodePluginSummaryView, OpenCodePluginView,
     OpenCodeProviderCatalogSource, OpenCodeProviderCatalogView, OpenCodeProviderConnectRequest,
     OpenCodeProviderConnectionView, OpenCodeProviderConnectionsView, OpenCodeProviderModelRequest,
@@ -620,6 +621,11 @@ fn replacement_declarations() -> BTreeMap<String, String> {
     insert_declaration::<PlanUsageResult>(&mut decls);
     insert_declaration::<AgentSource>(&mut decls);
     insert_declaration::<UserAgentDistributionKind>(&mut decls);
+    insert_declaration::<ApiAdvisorProtocol>(&mut decls);
+    insert_declaration::<LocalAcpCliProbeRequest>(&mut decls);
+    insert_declaration::<LocalAcpCliProbeView>(&mut decls);
+    insert_declaration::<ApiAdvisorModelProbeRequest>(&mut decls);
+    insert_declaration::<ApiAdvisorModelProbeView>(&mut decls);
     insert_declaration::<UserAgentDefinitionRequest>(&mut decls);
     insert_declaration::<UserAgentIntegrityKind>(&mut decls);
     insert_declaration::<UserAgentEnvironmentVariableView>(&mut decls);

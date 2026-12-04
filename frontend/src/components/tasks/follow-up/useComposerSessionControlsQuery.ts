@@ -8,6 +8,7 @@ import {
   sessionControlsQueryKey,
   sessionControlsSchemaQueryKey,
 } from '@/features/agents/sessionControlsQuery';
+import { useCapabilityCatalogDiscovery } from '@/features/agents/useCapabilityCatalogDiscovery';
 import { visibleSessionConfigOptions } from './SessionConfigOptionSelectors';
 import { resolveSessionModelDisplayLabel } from './SessionSettingsSummary';
 
@@ -75,20 +76,41 @@ export function useComposerSessionControlsQuery({
     retry: false,
   });
 
+  const liveSnapshot = useMemo(
+    () =>
+      ignoreLiveControls
+        ? null
+        : liveSessionControlsSnapshot(sessionModes, sessionConfigOptions),
+    [ignoreLiveControls, sessionConfigOptions, sessionModes]
+  );
+
+  const { isDiscovering: isDiscoveringCatalog } = useCapabilityCatalogDiscovery(
+    {
+      agentId: executor,
+      providerInstanceId: selectedProviderInstanceId,
+      enabled: Boolean(executor),
+      catalogFetched: catalogQuery.isFetched,
+      catalogError: catalogQuery.error,
+      catalogData: catalogQuery.data,
+      hasFallbackSnapshot: Boolean(
+        liveSnapshot || workspaceControlsQuery.data || schemaQuery.data
+      ),
+      onRefreshed: async () => {
+        await catalogQuery.refetch();
+      },
+    }
+  );
+
   const displayControls = useMemo(
     () =>
       composerSessionControlDisplay([
-        ignoreLiveControls
-          ? null
-          : liveSessionControlsSnapshot(sessionModes, sessionConfigOptions),
+        liveSnapshot,
         workspaceControlsQuery.data,
         catalogQuery.data,
         schemaQuery.data,
       ]),
     [
-      sessionModes,
-      ignoreLiveControls,
-      sessionConfigOptions,
+      liveSnapshot,
       workspaceControlsQuery.data,
       catalogQuery.data,
       schemaQuery.data,
@@ -116,6 +138,7 @@ export function useComposerSessionControlsQuery({
 
   return {
     catalogQuery,
+    isDiscoveringCatalog,
     displaySessionModes,
     liveModeId,
     displaySessionConfigOptions,

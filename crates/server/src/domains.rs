@@ -360,6 +360,8 @@ impl ServerApplicationDomains {
             | DomainCommand::AgentRegistryView
             | DomainCommand::AgentRegistryRefresh
             | DomainCommand::AgentRegistryAddAndInstall
+            | DomainCommand::AgentProbeApiAdvisorModels
+            | DomainCommand::AgentProbeLocalAcpCli
             | DomainCommand::AgentUserDefinitionAddAndInstall
             | DomainCommand::AgentUserDefinitionDetail
             | DomainCommand::AgentUserDefinitionUpdate

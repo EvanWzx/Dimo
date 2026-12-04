@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
-import type { AgentManagementView } from 'shared/types';
+import type { AgentManagementView, ExecutorProfileId } from 'shared/types';
 import { providerInstancesApi } from '@/lib/providerInstancesApi';
 import type { WorkspaceBranchOption } from '@/lib/workspaceBranchOptions';
 import {
@@ -151,7 +151,7 @@ const GROK_CONTROLS = {
 };
 
 function renderForm(
-  executor: 'claude_code' | 'codex' | 'antigravity' | 'grok',
+  executor: 'claude_code' | 'codex' | 'antigravity' | 'grok' | 'devin',
   onPreset: (preset: SessionControlsPreset | null) => void,
   mode: 'existing_workspace' | 'new_workspace' = 'existing_workspace',
   compact = false,
@@ -178,7 +178,10 @@ function renderForm(
       selectedWorkspaceValue={workspaceOption.value}
       onSelectedWorkspaceValueChange={() => {}}
       profiles={{}}
-      selectedExecutorProfile={{ executor: selectedExecutor, variant: null }}
+      selectedExecutorProfile={{
+        executor: selectedExecutor as ExecutorProfileId['executor'],
+        variant: null,
+      }}
       onSelectedExecutorProfileChange={() => {}}
       repoBranchConfigs={[]}
       onRepoBranchChange={() => {}}
@@ -524,6 +527,46 @@ describe('SessionCreationForm agent capability catalog controls', () => {
       expect(capabilityCatalog).toHaveBeenCalledWith('antigravity')
     );
     expect(refreshCapabilityCatalog).not.toHaveBeenCalled();
+  });
+
+  it('discovers uncached controls automatically for devin so models can be selected', async () => {
+    capabilityCatalog
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        modes: [{ id: 'accept-edits', label: 'Code', description: null }],
+        current_mode: 'accept-edits',
+        config_options: [
+          {
+            key: 'model',
+            label: 'Model',
+            description: null,
+            category: 'model',
+            value: 'claude-haiku-5-5-medium',
+            choices: [
+              {
+                value: 'claude-haiku-5-5-medium',
+                label: 'Claude Haiku 5.5',
+                description: null,
+              },
+              {
+                value: 'claude-opus-4-6',
+                label: 'Claude Opus 4.6',
+                description: null,
+              },
+            ],
+            dependency: null,
+          },
+        ],
+      });
+    renderForm('devin', vi.fn(), 'new_workspace');
+
+    await waitFor(() => {
+      expect(refreshCapabilityCatalog).toHaveBeenCalledWith('devin');
+    });
+    const trigger = await screen.findByTestId('session-settings-summary');
+    await waitFor(() => {
+      expect(trigger).toHaveTextContent('Claude Haiku 5.5');
+    });
   });
 
   it('serves cached controls immediately without triggering a frontend background refresh probe', async () => {

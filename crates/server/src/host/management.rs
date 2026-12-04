@@ -345,7 +345,7 @@ pub async fn preflight(
         });
     }
 
-    let view = AgentManagementApplicationService::new(pool.clone())
+    let mut view = AgentManagementApplicationService::new(pool.clone())
         .list()
         .await
         .map_err(internal_error)?
@@ -353,7 +353,33 @@ pub async fn preflight(
         .find(|view| view.agent_id == agent_id)
         .ok_or_else(|| ApplicationError::not_found("Agent 尚未添加"))?;
 
-    let components = installed_components(pool, &agent_id).await?;
+    let mut components = installed_components(pool, &agent_id).await?;
+    if components.is_empty()
+        && db::models::agent_management::UserAgentDefinitionRepository::new(pool.clone())
+            .find(&agent_id)
+            .await
+            .ok()
+            .flatten()
+            .is_some_and(|def| {
+                def.distribution_kind == api_types::UserAgentDistributionKind::ApiAdvisor
+            })
+        && let Ok(plan) = crate::plan_host_agent_install(pool, agent_id.as_str()).await
+    {
+        let data_dir = utils::assets::host_data_dir();
+        if crate::agent_install::install_resolved_plan(pool, &data_dir, &plan)
+            .await
+            .is_ok()
+        {
+            components = installed_components(pool, &agent_id).await?;
+            if let Ok(Some(refreshed)) = AgentManagementApplicationService::new(pool.clone())
+                .list()
+                .await
+                .map(|views| views.into_iter().find(|item| item.agent_id == agent_id))
+            {
+                view = refreshed;
+            }
+        }
+    }
     let acp = components
         .iter()
         .find(|component| matches!(component.kind.as_str(), "acp_adapter" | "combined_runtime"));
@@ -384,7 +410,10 @@ pub async fn preflight(
             agents::launch_program_is_legacy_acp_shim(&agent_id, &component.path)
         });
     let mut acp_ok = view.lifecycle != AgentLifecycleState::Uninstalled
-        && acp.is_some_and(|component| component.exists)
+        && acp.is_some_and(|component| {
+            component.exists
+                || agents::user_agent_extensions::is_virtual_api_advisor_program(&component.path)
+        })
         && !legacy_shim_locked;
     let mut acp_error = None;
     let mut discovered_acp_path = None;

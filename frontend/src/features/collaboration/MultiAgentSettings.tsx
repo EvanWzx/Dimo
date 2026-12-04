@@ -88,6 +88,7 @@ export function CustomRoleSessionControls({
   const [catalog, setCatalog] = useState<AgentSessionControlsSnapshot | null>(
     null
   );
+  const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<unknown>(null);
   const prevReloadTokenRef = useRef(reloadToken);
 
@@ -97,12 +98,14 @@ export function CustomRoleSessionControls({
     prevReloadTokenRef.current = reloadToken;
     if (!trimmed) {
       setCatalog(null);
+      setLoading(false);
       setLoadError(null);
       onCatalogChange?.(null);
       return;
     }
     let active = true;
     setCatalog(null);
+    setLoading(true);
     setLoadError(null);
     onCatalogChange?.(null);
     const loadPromise = isManualRefresh
@@ -114,7 +117,18 @@ export function CustomRoleSessionControls({
             }
             return loadAgentSessionControlsCatalog(trimmed);
           })
-      : loadAgentSessionControlsCatalog(trimmed);
+      : loadAgentSessionControlsCatalog(trimmed).then(async (initial) => {
+          if (initial !== null) {
+            return initial;
+          }
+          const refreshed = await agentsApi.refreshCapabilityCatalog(
+            trimmed.toLowerCase()
+          );
+          if (refreshed === false) {
+            return null;
+          }
+          return loadAgentSessionControlsCatalog(trimmed);
+        });
 
     void loadPromise
       .then((next) => {
@@ -129,6 +143,11 @@ export function CustomRoleSessionControls({
           setCatalog(null);
           setLoadError(error);
           onCatalogChange?.(null);
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
         }
       });
     return () => {
@@ -156,7 +175,9 @@ export function CustomRoleSessionControls({
   if (!catalog) {
     return (
       <div className="custom-role-session-fallback flex h-8 items-center rounded-[var(--radius)] border border-[var(--border-subtle)] bg-[var(--surface-control-solid)] px-2.5 text-xs text-muted-foreground">
-        {i18n.t('panels:ui.multiAgent.defaultSessionSettings')}
+        {loading
+          ? i18n.t('tasks:sessionCreation.controlsLoading')
+          : i18n.t('panels:ui.multiAgent.defaultSessionSettings')}
       </div>
     );
   }
