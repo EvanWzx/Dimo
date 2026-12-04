@@ -20,6 +20,7 @@ import {
   MessageSquare,
   MessagesSquare,
   NotebookPen,
+  Package,
   PlugZap,
   Puzzle,
   ScrollText,
@@ -95,6 +96,7 @@ const PANEL_TAB_ICONS: Partial<Record<string, [LucideIcon, string]>> = {
   [PANEL_IDS.AGENT_CONFIG]: [Bot, 'agent-config'],
   [PANEL_IDS.SKILLS_CONFIG]: [BookOpenText, 'skills-config'],
   [PANEL_IDS.MCP_CONFIG]: [PlugZap, 'mcp-config'],
+  [PANEL_IDS.ASSET_PACKAGES]: [Package, 'asset-packages'],
   'space-collection': [LayoutGrid, 'space-collection'],
   'member-session': [Bot, 'member-session'],
 };

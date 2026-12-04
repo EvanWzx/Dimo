@@ -3,13 +3,13 @@ import {
   ChevronDown,
   Layers,
   Lock,
-  Package,
   Search,
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AssembledContextPreview,
+  AssetPackageView,
   Department,
   MemberProfileView,
   WriteAccess,
@@ -18,6 +18,7 @@ import type {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { assetPackagesApi } from '@/lib/api/assetPackages';
 import { mcpMarketApi, type LocalMcpServer } from '@/lib/api/config';
 import { skillsMarketApi, type LocalSkill } from '@/lib/api/misc';
 import { cn } from '@/lib/utils';
@@ -114,7 +115,7 @@ function LoadoutMultiSelectDropdown({
         byId.set(id, {
           id,
           label: id,
-          description: '已挂载（未在当前本地目录扫描到）',
+          description: '已挂载（未启用或未在当前本地清单中匹配）',
           unlisted: true,
         });
       }
@@ -326,16 +327,21 @@ export function AssistantDetailsLoadoutTab({
 }) {
   const [writeAccess, setWriteAccess] = useState<WriteAccess>('write_isolated');
   const [department, setDepartment] = useState<Department>('custom');
+  const [mountedDomainPacks, setMountedDomainPacks] = useState<string[]>([]);
   const [mountedSkills, setMountedSkills] = useState<string[]>([]);
   const [mountedMcps, setMountedMcps] = useState<string[]>([]);
 
   const [profileLoading, setProfileLoading] = useState(true);
   const [profileLoaded, setProfileLoaded] = useState(false);
   const [profileLoadError, setProfileLoadError] = useState('');
+  const [profileReloadNonce, setProfileReloadNonce] = useState(0);
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileSaved, setProfileSaved] = useState(false);
   const [profileSaveError, setProfileSaveError] = useState('');
 
+  const [localDomainPacks, setLocalDomainPacks] = useState<AssetPackageView[]>(
+    []
+  );
   const [localSkills, setLocalSkills] = useState<LocalSkill[]>([]);
   const [localMcps, setLocalMcps] = useState<LocalMcpServer[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
@@ -345,14 +351,25 @@ export function AssistantDetailsLoadoutTab({
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState('');
 
+  const activeMemberRef = useRef(memberId);
+  const saveSeqRef = useRef(0);
+  const previewSeqRef = useRef(0);
+
   useEffect(() => {
     let active = true;
     setCatalogLoading(true);
     void Promise.allSettled([
+      assetPackagesApi.list({ kind: 'domain_pack', enabledOnly: true }),
       skillsMarketApi.scanLocal(),
       mcpMarketApi.scanLocal(),
-    ]).then(([skillsRes, mcpsRes]) => {
+    ]).then(([domainPacksRes, skillsRes, mcpsRes]) => {
       if (!active) return;
+      if (
+        domainPacksRes.status === 'fulfilled' &&
+        Array.isArray(domainPacksRes.value)
+      ) {
+        setLocalDomainPacks(domainPacksRes.value);
+      }
       if (skillsRes.status === 'fulfilled' && Array.isArray(skillsRes.value)) {
         setLocalSkills(skillsRes.value);
       }
@@ -368,17 +385,23 @@ export function AssistantDetailsLoadoutTab({
 
   useEffect(() => {
     let active = true;
+    activeMemberRef.current = memberId;
+    saveSeqRef.current += 1;
+    previewSeqRef.current += 1;
 
     setWriteAccess('write_isolated');
     setDepartment('custom');
+    setMountedDomainPacks([]);
     setMountedSkills([]);
     setMountedMcps([]);
     setProfileLoading(true);
     setProfileLoaded(false);
     setProfileLoadError('');
+    setProfileSaving(false);
     setProfileSaved(false);
     setProfileSaveError('');
     setContextPreview(null);
+    setPreviewLoading(false);
     setPreviewError('');
 
     void collaborationCall<{ profile?: MemberProfileView | null }>(
@@ -395,6 +418,7 @@ export function AssistantDetailsLoadoutTab({
         }
         setWriteAccess(profile.write_access ?? 'write_isolated');
         setDepartment(profile.department ?? 'custom');
+        setMountedDomainPacks(profile.mounted_domain_packs ?? []);
         setMountedSkills(profile.mounted_skills ?? []);
         setMountedMcps(profile.mounted_mcps ?? []);
         setProfileLoaded(true);
@@ -410,7 +434,20 @@ export function AssistantDetailsLoadoutTab({
     return () => {
       active = false;
     };
-  }, [conversationId, memberId, workspaceId]);
+  }, [conversationId, memberId, profileReloadNonce, workspaceId]);
+
+  const domainPackOptions = useMemo<LoadoutSelectOption[]>(
+    () =>
+      localDomainPacks.map((pack) => ({
+        id: pack.id,
+        label: pack.title || pack.slug,
+        description: pack.summary,
+        meta: pack.engine_tier
+          ? `v${pack.version} · ${pack.engine_tier}`
+          : `v${pack.version}`,
+      })),
+    [localDomainPacks]
+  );
 
   const skillOptions = useMemo<LoadoutSelectOption[]>(
     () =>
@@ -448,6 +485,8 @@ export function AssistantDetailsLoadoutTab({
 
   const saveProfile = async () => {
     if (profileControlsDisabled || profileSaving) return;
+    const reqMemberId = memberId;
+    const seq = ++saveSeqRef.current;
     setProfileSaving(true);
     setProfileSaveError('');
     setProfileSaved(false);
@@ -455,44 +494,73 @@ export function AssistantDetailsLoadoutTab({
       const res = await collaborationCall<{
         profile?: MemberProfileView | null;
       }>('collaboration', 'member.profile.update', {
-        memberId,
+        memberId: reqMemberId,
         writeAccess,
         department,
+        mountedDomainPacks,
         mountedSkills,
         mountedMcps,
       });
+      if (activeMemberRef.current !== reqMemberId || saveSeqRef.current !== seq) {
+        return;
+      }
       if (res?.profile) {
         setWriteAccess(res.profile.write_access);
         setDepartment(res.profile.department);
+        setMountedDomainPacks(res.profile.mounted_domain_packs ?? []);
         setMountedSkills(res.profile.mounted_skills ?? []);
         setMountedMcps(res.profile.mounted_mcps ?? []);
       }
       setContextPreview(null);
       setProfileSaved(true);
     } catch (cause) {
+      if (activeMemberRef.current !== reqMemberId || saveSeqRef.current !== seq) {
+        return;
+      }
       setProfileSaveError(surfaceErrorCopy(cause));
     } finally {
-      setProfileSaving(false);
+      if (activeMemberRef.current === reqMemberId && saveSeqRef.current === seq) {
+        setProfileSaving(false);
+      }
     }
   };
 
   const loadContextPreview = async () => {
     if (!memberId || previewLoading) return;
+    const reqMemberId = memberId;
+    const seq = ++previewSeqRef.current;
     setPreviewLoading(true);
     setPreviewError('');
     try {
       const res = await collaborationCall<{
         preview?: AssembledContextPreview | null;
       }>('collaboration', 'member.previewContext', {
-        memberId,
+        memberId: reqMemberId,
         ...(conversationId ? { conversationId } : {}),
         ...(workspaceId ? { workspaceId } : {}),
       });
+      if (
+        activeMemberRef.current !== reqMemberId ||
+        previewSeqRef.current !== seq
+      ) {
+        return;
+      }
       setContextPreview(res?.preview ?? null);
     } catch (cause) {
+      if (
+        activeMemberRef.current !== reqMemberId ||
+        previewSeqRef.current !== seq
+      ) {
+        return;
+      }
       setPreviewError(surfaceErrorCopy(cause));
     } finally {
-      setPreviewLoading(false);
+      if (
+        activeMemberRef.current === reqMemberId &&
+        previewSeqRef.current === seq
+      ) {
+        setPreviewLoading(false);
+      }
     }
   };
 
@@ -518,9 +586,20 @@ export function AssistantDetailsLoadoutTab({
         </div>
 
         {profileLoadError ? (
-          <p className="collaboration-error" data-testid="profile-load-error">
-            {profileLoadError}
-          </p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="collaboration-error" data-testid="profile-load-error">
+              {profileLoadError}
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="profile-load-retry-btn"
+              onClick={() => setProfileReloadNonce((n) => n + 1)}
+            >
+              重试
+            </Button>
+          </div>
         ) : null}
 
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -587,13 +666,21 @@ export function AssistantDetailsLoadoutTab({
           }}
         />
 
-        <div
-          className="flex items-center gap-2 rounded-[var(--radius-inner)] border border-dashed border-[var(--border-subtle)] bg-background/40 px-2.5 py-2 text-[11px] text-muted-foreground"
-          data-testid="bot-domain-packs-slot"
-        >
-          <Package className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>领域包 (DomainPack) 挂载能力即将开放</span>
-        </div>
+        <LoadoutMultiSelectDropdown
+          label="领域包 (DomainPack · L0/L1 渐进披露挂载)"
+          testId="bot-domain-packs-select"
+          placeholder="选择该 Bot 挂载的领域包…"
+          emptyCatalogHint="暂无已启用的本地领域包，可在左侧「资产包」面板查看或同步"
+          searchPlaceholder="搜索领域包名称或摘要…"
+          options={domainPackOptions}
+          selected={mountedDomainPacks}
+          disabled={profileControlsDisabled}
+          loadingCatalog={catalogLoading}
+          onChange={(next) => {
+            setMountedDomainPacks(next);
+            setProfileSaved(false);
+          }}
+        />
 
         {profileSaveError ? (
           <p className="collaboration-error">{profileSaveError}</p>
@@ -641,14 +728,60 @@ export function AssistantDetailsLoadoutTab({
           className="space-y-2.5 rounded-[var(--radius)] border border-[var(--border-subtle)] bg-background/70 p-3"
           data-testid="five-layer-context-preview"
         >
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-medium text-foreground">
               5 层上下文装配预览
             </span>
-            <span className="text-[11px] text-muted-foreground">
-              {contextPreview.write_access} · {contextPreview.department}
+            <span className="text-[11px] tabular-nums text-muted-foreground">
+              {contextPreview.write_access} · {contextPreview.department} ·{' '}
+              {contextPreview.total_char_count ?? contextPreview.assembled_prompt.length}{' '}
+              字符 / ~{contextPreview.total_estimated_tokens ?? 0} tok
             </span>
           </div>
+
+          {(contextPreview.total_estimated_tokens ?? 0) > 0 ? (
+            <div
+              className="space-y-1 rounded-[var(--radius-inner)] border border-[var(--border-subtle)]/80 bg-[var(--surface-control-solid)]/30 p-2"
+              data-testid="context-token-budget-bar"
+            >
+              <div className="flex items-center justify-between text-[10px] tabular-nums text-muted-foreground">
+                <span>各层估算 Token 分布（主机侧通用估算）</span>
+                <span>总计 ~{contextPreview.total_estimated_tokens} tok</span>
+              </div>
+              <div className="flex h-2 w-full overflow-hidden rounded-full bg-muted/60">
+                {contextPreview.layers.map((layer) => {
+                  const tokens = layer.estimated_tokens ?? 0;
+                  if (tokens <= 0) return null;
+                  const pct = Math.max(
+                    4,
+                    Math.round(
+                      (tokens /
+                        Math.max(1, contextPreview.total_estimated_tokens ?? 1)) *
+                        100
+                    )
+                  );
+                  const barColor =
+                    layer.layer === 1
+                      ? 'bg-sky-500'
+                      : layer.layer === 2
+                        ? 'bg-indigo-500'
+                        : layer.layer === 3
+                          ? 'bg-emerald-500'
+                          : layer.layer === 4
+                            ? 'bg-amber-500'
+                            : 'bg-rose-500';
+                  return (
+                    <div
+                      key={layer.key}
+                      className={cn('h-full transition-all', barColor)}
+                      style={{ width: `${pct}%` }}
+                      title={`L${layer.layer}: ~${tokens} tok (${pct}%)`}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
 
           <div className="space-y-2">
             {contextPreview.layers.map((layer) => (
@@ -661,16 +794,22 @@ export function AssistantDetailsLoadoutTab({
                   <span className="text-[11px] font-medium text-foreground">
                     {layer.title}
                   </span>
-                  <span
-                    className={cn(
-                      'rounded px-1.5 py-0.5 text-[10px]',
-                      layer.exportable
-                        ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                        : 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
-                    )}
-                  >
-                    {layer.exportable ? '可随模板导出' : '项目私有 · 严禁导出'}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] tabular-nums text-muted-foreground">
+                      {layer.char_count ?? layer.content.length} 字 · ~
+                      {layer.estimated_tokens ?? 0} tok
+                    </span>
+                    <span
+                      className={cn(
+                        'rounded px-1.5 py-0.5 text-[10px]',
+                        layer.exportable
+                          ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                          : 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                      )}
+                    >
+                      {layer.exportable ? '可随模板导出' : '项目私有 · 严禁导出'}
+                    </span>
+                  </div>
                 </div>
                 {layer.content ? (
                   <pre className="whitespace-pre-wrap break-words font-mono text-[11px] text-muted-foreground">

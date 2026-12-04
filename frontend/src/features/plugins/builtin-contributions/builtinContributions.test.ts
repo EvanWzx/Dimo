@@ -53,6 +53,7 @@ describe('builtin panel manifests', () => {
       ['agent-config', 'editor', false, 'panelRegistry.agentConfig'],
       ['skills-config', 'editor', false, 'panelRegistry.skillsConfig'],
       ['mcp-config', 'editor', false, 'panelRegistry.mcpConfig'],
+      ['asset-packages', 'editor', false, 'panelRegistry.assetPackages'],
     ]);
   });
 

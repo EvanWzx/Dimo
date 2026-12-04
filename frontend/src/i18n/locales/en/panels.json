@@ -742,7 +742,8 @@
     "pulseAutomation": "Automation Tasks",
     "agentConfig": "Agents",
     "skillsConfig": "Skills",
-    "mcpConfig": "MCP"
+    "mcpConfig": "MCP",
+    "assetPackages": "Asset Packages"
   },
   "externalDirectory": {
     "goBack": "Go back",

@@ -873,7 +873,7 @@ export const CORE_FOUNDATION_PLUGIN_DESCRIPTORS: readonly CoreFoundationPluginDe
       onActivate: (ctx) => {
         registerBuiltinPanels({
           ctx,
-          panelIds: [PANEL_IDS.SKILLS_CONFIG],
+          panelIds: [PANEL_IDS.SKILLS_CONFIG, PANEL_IDS.ASSET_PACKAGES],
         });
         registerBuiltinCommands({ ctx });
         ctx.ui.registerSlashCommand({

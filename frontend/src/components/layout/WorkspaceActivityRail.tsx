@@ -31,6 +31,7 @@ import {
   GitBranch,
   LayoutGrid,
   MessagesSquare,
+  Package,
   PlugZap,
   Puzzle,
   Search,
@@ -200,6 +201,12 @@ function WorkspacePanelActivityRail({
           label: t('panelRegistry.mcpConfig', 'MCP 服务'),
           Icon: PlugZap,
           guideId: 'rail-mcp-config',
+        },
+        {
+          id: PANEL_IDS.ASSET_PACKAGES,
+          label: t('panelRegistry.assetPackages', '资产包'),
+          Icon: Package,
+          guideId: 'rail-asset-packages',
         },
       ] as const,
     [t]

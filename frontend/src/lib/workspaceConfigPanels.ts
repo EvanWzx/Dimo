@@ -3,7 +3,8 @@ import { PANEL_IDS } from '@/stores/useLayoutStore';
 export type WorkspaceConfigPanelId =
   | typeof PANEL_IDS.AGENT_CONFIG
   | typeof PANEL_IDS.SKILLS_CONFIG
-  | typeof PANEL_IDS.MCP_CONFIG;
+  | typeof PANEL_IDS.MCP_CONFIG
+  | typeof PANEL_IDS.ASSET_PACKAGES;
 
 export const OPEN_WORKSPACE_CONFIG_PANEL_EVENT =
   'dimo:open-workspace-config-panel' as const;

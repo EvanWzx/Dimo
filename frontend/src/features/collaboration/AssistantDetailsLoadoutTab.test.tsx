@@ -9,9 +9,16 @@ import { AssistantDetailsLoadoutTab } from './AssistantDetailsLoadoutTab';
 const collaborationCall = vi.hoisted(() => vi.fn());
 const scanLocalSkills = vi.hoisted(() => vi.fn());
 const scanLocalMcps = vi.hoisted(() => vi.fn());
+const listAssetPackages = vi.hoisted(() => vi.fn());
 
 vi.mock('./collaborationApi', () => ({
   collaborationCall,
+}));
+
+vi.mock('@/lib/api/assetPackages', () => ({
+  assetPackagesApi: {
+    list: listAssetPackages,
+  },
 }));
 
 vi.mock('@/lib/api/misc', async (importOriginal) => {
@@ -41,6 +48,26 @@ describe('AssistantDetailsLoadoutTab', () => {
     collaborationCall.mockReset();
     scanLocalSkills.mockReset();
     scanLocalMcps.mockReset();
+    listAssetPackages.mockReset();
+
+    listAssetPackages.mockResolvedValue([
+      {
+        id: 'local/domain_pack/quant-risk-guard@1.0.0',
+        kind: 'domain_pack',
+        namespace: 'local',
+        slug: 'quant-risk-guard',
+        version: '1.0.0',
+        title: '量化研究与风控守护领域包',
+        summary: '防未来函数与只读风控核查',
+        trigger_hint: '回测与策略开发时触发',
+        engine_tier: 'reasoning_review',
+        source_uri: 'builtin://firm-packages/domain-packs/quant-risk-guard/asset.json',
+        enabled: true,
+        digest: 'abcdef1234',
+        manifest_json: '{}',
+        updated_at: null,
+      },
+    ]);
 
     scanLocalSkills.mockResolvedValue([
       {
@@ -93,6 +120,7 @@ describe('AssistantDetailsLoadoutTab', () => {
               department: 'architecture',
               write_access: 'read_only',
               engine_profile_id: null,
+              mounted_domain_packs: [],
               mounted_skills: ['arch-council', 'legacy-unlisted-skill'],
               mounted_mcps: ['quant-market-data'],
               memory_enabled: true,
@@ -107,6 +135,7 @@ describe('AssistantDetailsLoadoutTab', () => {
               department: payload?.department ?? 'architecture',
               write_access: payload?.writeAccess ?? 'read_only',
               engine_profile_id: null,
+              mounted_domain_packs: payload?.mountedDomainPacks ?? [],
               mounted_skills: payload?.mountedSkills ?? [],
               mounted_mcps: payload?.mountedMcps ?? [],
               memory_enabled: true,
@@ -134,7 +163,16 @@ describe('AssistantDetailsLoadoutTab', () => {
     expect(
       screen.getByTestId('bot-skills-select-selected-tags')
     ).toHaveTextContent('legacy-unlisted-skill');
-    expect(screen.getByTestId('bot-domain-packs-slot')).toBeInTheDocument();
+    expect(screen.getByTestId('bot-domain-packs-select-trigger')).toBeInTheDocument();
+
+    // Open DomainPack dropdown and check `local/domain_pack/quant-risk-guard@1.0.0`.
+    await user.click(screen.getByTestId('bot-domain-packs-select-trigger'));
+    await user.click(
+      await screen.findByTestId(
+        'bot-domain-packs-select-option-local/domain_pack/quant-risk-guard@1.0.0'
+      )
+    );
+    await user.click(screen.getByTestId('bot-domain-packs-select-trigger'));
 
     // Open Skills dropdown and check `code-audit`.
     await user.click(screen.getByTestId('bot-skills-select-trigger'));
@@ -160,6 +198,7 @@ describe('AssistantDetailsLoadoutTab', () => {
           memberId: 'mem-a',
           department: 'architecture',
           writeAccess: 'read_only',
+          mountedDomainPacks: ['local/domain_pack/quant-risk-guard@1.0.0'],
           mountedSkills: [
             'arch-council',
             'legacy-unlisted-skill',
@@ -206,6 +245,8 @@ describe('AssistantDetailsLoadoutTab', () => {
                   title: 'Layer 1 · 岗位职责 (Role)',
                   content: '只读架构顾问',
                   exportable: true,
+                  char_count: 6,
+                  estimated_tokens: 4,
                 },
                 {
                   layer: 2,
@@ -213,6 +254,8 @@ describe('AssistantDetailsLoadoutTab', () => {
                   title: 'Layer 2 · 阶段纪律 (DeskStage)',
                   content: '',
                   exportable: true,
+                  char_count: 0,
+                  estimated_tokens: 0,
                 },
                 {
                   layer: 3,
@@ -220,6 +263,8 @@ describe('AssistantDetailsLoadoutTab', () => {
                   title: 'Layer 3 · 岗位装备与权限 (Loadout)',
                   content: '- 写入权限（WriteAccess）：read_only',
                   exportable: true,
+                  char_count: 27,
+                  estimated_tokens: 14,
                 },
                 {
                   layer: 4,
@@ -227,6 +272,8 @@ describe('AssistantDetailsLoadoutTab', () => {
                   title: 'Layer 4 · 项目私有上下文 (ProjectContext)',
                   content: '- 项目私有红线：\n回复末尾必须标注 [QUANT-RULE]',
                   exportable: false,
+                  char_count: 29,
+                  estimated_tokens: 18,
                 },
                 {
                   layer: 5,
@@ -234,10 +281,14 @@ describe('AssistantDetailsLoadoutTab', () => {
                   title: 'Layer 5 · 项目动态记忆 (Memory)',
                   content: '',
                   exportable: false,
+                  char_count: 0,
+                  estimated_tokens: 0,
                 },
               ],
               assembled_prompt:
                 '[Layer 1 · 岗位职责 (Role)]\n只读架构顾问\n\n[Layer 4 · 项目私有上下文 (ProjectContext) · 严禁导出]\n- 项目私有红线：\n回复末尾必须标注 [QUANT-RULE]',
+              total_char_count: 96,
+              total_estimated_tokens: 48,
             },
           };
         }
@@ -258,6 +309,9 @@ describe('AssistantDetailsLoadoutTab', () => {
     expect(
       await screen.findByTestId('five-layer-context-preview')
     ).toBeInTheDocument();
+    expect(screen.getByTestId('context-token-budget-bar')).toHaveTextContent(
+      '~48 tok'
+    );
     expect(screen.getByTestId('context-preview-layer-1')).toHaveTextContent(
       '可随模板导出'
     );
@@ -338,11 +392,28 @@ describe('AssistantDetailsLoadoutTab', () => {
     });
   });
 
-  it('disables saving when profile fails to load so defaults cannot overwrite stored config', async () => {
+  it('disables saving when profile fails to load and allows retrying recovery', async () => {
+    const user = userEvent.setup();
+    let shouldFail = true;
     collaborationCall.mockImplementation(
       async (_cap: string, method: string) => {
         if (method === 'member.profile.get') {
-          throw new Error('profile read failed');
+          if (shouldFail) {
+            throw new Error('profile read failed');
+          }
+          return {
+            profile: {
+              member_id: 'mem-a',
+              project_id: 'proj-a',
+              department: 'engineering',
+              write_access: 'write_isolated',
+              engine_profile_id: null,
+              mounted_domain_packs: [],
+              mounted_skills: [],
+              mounted_mcps: [],
+              memory_enabled: true,
+            },
+          };
         }
         return {};
       }
@@ -358,5 +429,122 @@ describe('AssistantDetailsLoadoutTab', () => {
 
     expect(await screen.findByTestId('profile-load-error')).toBeInTheDocument();
     expect(screen.getByTestId('save-loadout-btn')).toBeDisabled();
+
+    shouldFail = false;
+    await user.click(screen.getByTestId('profile-load-retry-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('save-loadout-btn')).not.toBeDisabled();
+    });
+  });
+
+  it('ignores stale in-flight save and preview responses after switching Bot', async () => {
+    const user = userEvent.setup();
+    const resolvers: {
+      saveA?: (value: unknown) => void;
+      previewA?: (value: unknown) => void;
+    } = {};
+
+    collaborationCall.mockImplementation(
+      async (_cap: string, method: string, payload?: Record<string, unknown>) => {
+        if (method === 'member.profile.get') {
+          if (payload?.memberId === 'mem-a') {
+            return {
+              profile: {
+                member_id: 'mem-a',
+                project_id: 'proj-a',
+                department: 'architecture',
+                write_access: 'read_only',
+                engine_profile_id: null,
+                mounted_domain_packs: [],
+                mounted_skills: ['arch-council'],
+                mounted_mcps: [],
+                memory_enabled: true,
+              },
+            };
+          }
+          return {
+            profile: {
+              member_id: 'mem-b',
+              project_id: 'proj-b',
+              department: 'engineering',
+              write_access: 'write_isolated',
+              engine_profile_id: null,
+              mounted_domain_packs: [],
+              mounted_skills: [],
+              mounted_mcps: [],
+              memory_enabled: true,
+            },
+          };
+        }
+        if (method === 'member.profile.update' && payload?.memberId === 'mem-a') {
+          return new Promise((resolve) => {
+            resolvers.saveA = resolve;
+          });
+        }
+        if (method === 'member.previewContext' && payload?.memberId === 'mem-a') {
+          return new Promise((resolve) => {
+            resolvers.previewA = resolve;
+          });
+        }
+        return {};
+      }
+    );
+
+    const { rerender } = render(
+      <AssistantDetailsLoadoutTab
+        memberId="mem-a"
+        conversationId="conv-a"
+        workspaceId="ws-a"
+      />
+    );
+
+    expect(await screen.findByTestId('bot-read-only-badge')).toBeInTheDocument();
+    await user.click(screen.getByTestId('save-loadout-btn'));
+    await user.click(screen.getByTestId('preview-five-layer-context-btn'));
+
+    // Switch to mem-b while mem-a save & preview are still in flight.
+    rerender(
+      <AssistantDetailsLoadoutTab
+        memberId="mem-b"
+        conversationId="conv-b"
+        workspaceId="ws-b"
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('save-loadout-btn')).not.toBeDisabled();
+    });
+
+    // Resolve stale mem-a responses — neither may overwrite mem-b's UI.
+    resolvers.saveA?.({
+      profile: {
+        member_id: 'mem-a',
+        project_id: 'proj-a',
+        department: 'architecture',
+        write_access: 'read_only',
+        engine_profile_id: null,
+        mounted_domain_packs: [],
+        mounted_skills: ['arch-council'],
+        mounted_mcps: [],
+        memory_enabled: true,
+      },
+    });
+    resolvers.previewA?.({
+      preview: {
+        member_id: 'mem-a',
+        project_id: 'proj-a',
+        department: 'architecture',
+        write_access: 'read_only',
+        layers: [],
+        assembled_prompt: 'STALE-BOT-A-PROMPT',
+        total_char_count: 18,
+        total_estimated_tokens: 6,
+      },
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('bot-read-only-badge')).toBeNull();
+      expect(screen.queryByTestId('five-layer-context-preview')).toBeNull();
+    });
   });
 });

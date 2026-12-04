@@ -123,6 +123,7 @@ describe('WorkspaceActivityRail', () => {
       'Agent 配置',
       'Skills 技能',
       'MCP 服务',
+      '资产包',
     ]);
     expect(screen.getByRole('button', { name: '会话列表' })).toHaveAttribute(
       'data-basic-guide',
@@ -181,6 +182,7 @@ describe('WorkspaceActivityRail', () => {
       'Agent 配置',
       'Skills 技能',
       'MCP 服务',
+      '资产包',
     ]);
     expect(getDefaultActivityRailPanelId()).toBe(PANEL_IDS.FILE_TREE);
   });
@@ -211,6 +213,12 @@ describe('WorkspaceActivityRail', () => {
     expect(mocks.openOrFocusPanel).toHaveBeenCalledWith(
       PANEL_IDS.MCP_CONFIG,
       'MCP 服务'
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '资产包' }));
+    expect(mocks.openOrFocusPanel).toHaveBeenCalledWith(
+      PANEL_IDS.ASSET_PACKAGES,
+      '资产包'
     );
   });
 

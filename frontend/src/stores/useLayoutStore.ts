@@ -30,6 +30,7 @@ export const PANEL_IDS = {
   AGENT_CONFIG: 'agent-config',
   SKILLS_CONFIG: 'skills-config',
   MCP_CONFIG: 'mcp-config',
+  ASSET_PACKAGES: 'asset-packages',
 } as const;
 
 export type PanelId = (typeof PANEL_IDS)[keyof typeof PANEL_IDS];

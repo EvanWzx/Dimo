@@ -22,6 +22,7 @@ import { workflowStudioPanelManifest } from './workflowStudio';
 import { agentConfigPanelManifest } from './agentConfig';
 import { skillsConfigPanelManifest } from './skillsConfig';
 import { mcpConfigPanelManifest } from './mcpConfig';
+import { assetPackagesPanelManifest } from './assetPackages';
 
 /**
  * Every builtin Dockview panel, one manifest each, in the order
@@ -50,6 +51,7 @@ const panelManifests = [
   agentConfigPanelManifest,
   skillsConfigPanelManifest,
   mcpConfigPanelManifest,
+  assetPackagesPanelManifest,
 ] as const;
 
 export type BuiltinPanelManifestId = (typeof panelManifests)[number]['id'];

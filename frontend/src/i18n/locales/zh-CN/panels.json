@@ -742,7 +742,8 @@
     "pulseAutomation": "自动化任务",
     "agentConfig": "Agent 配置",
     "skillsConfig": "Skills 技能",
-    "mcpConfig": "MCP 服务"
+    "mcpConfig": "MCP 服务",
+    "assetPackages": "资产包"
   },
   "externalDirectory": {
     "goBack": "返回上一级",
