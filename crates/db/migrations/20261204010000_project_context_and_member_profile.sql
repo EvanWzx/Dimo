@@ -39,9 +39,5 @@ ALTER TABLE collaboration_members
 ALTER TABLE collaboration_members
   ADD COLUMN mounted_mcps_json TEXT NOT NULL DEFAULT '[]';
 
-ALTER TABLE collaboration_members
-  ADD COLUMN memory_enabled INTEGER NOT NULL DEFAULT 1
-    CHECK (memory_enabled IN (0, 1));
-
 CREATE INDEX IF NOT EXISTS idx_collaboration_members_project_id
   ON collaboration_members(project_id);
