@@ -681,6 +681,8 @@ domain_commands! {
     AssetPackageGet => "asset.package.get" / "plugin.read",
     AssetPackageSync => "asset.package.sync" / "plugin.write",
     AssetPackageExport => "asset.package.export" / "plugin.read",
+    AssetPackageExportZip => "asset.package.export_zip" / "plugin.read",
+    AssetPackageImportZip => "asset.package.import_zip" / "plugin.write",
     AssetPackageSetEnabled => "asset.package.set_enabled" / "plugin.write",
 }
 

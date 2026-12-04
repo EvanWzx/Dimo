@@ -7,7 +7,8 @@ use std::{
 };
 
 use api_types::{
-    AssetKind, AssetPackageSyncSummary, AssetPackageView, ExportSanitizeReport,
+    AssetBundleExportResult, AssetBundleImportResult, AssetKind, AssetPackageSyncSummary,
+    AssetPackageView, ExportSanitizeReport,
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -17,6 +18,7 @@ use crate::collaboration::{
     CollaborationError, load_member_profile, load_member_session_config,
 };
 
+pub mod bundle_zip;
 pub mod sanitizer;
 pub use sanitizer::{AssetPackageId, ExportSanitizer, ParsedAssetMetadata, parse_manifest_metadata};
 
@@ -291,6 +293,34 @@ impl AssetRegistryService {
             "invalid_argument",
             "provide one of 'assetId', 'memberId', or 'manifestJson' for dry-run export",
         ))
+    }
+
+    /// Exports one or more selected L2 assets into a sanitized `.zip` archive
+    /// (runs mandatory `ExportSanitizer` check before packaging).
+    pub async fn export_zip(
+        &self,
+        asset_ids: &[String],
+        root_asset_id: Option<&str>,
+        requested_file_name: Option<&str>,
+        forbidden_terms: &[String],
+    ) -> Result<AssetBundleExportResult, CollaborationError> {
+        bundle_zip::export_assets_to_zip(
+            self,
+            asset_ids,
+            root_asset_id,
+            requested_file_name,
+            forbidden_terms,
+        )
+        .await
+    }
+
+    /// Validates and registers all sanitized L2 assets inside a `.zip` archive.
+    pub async fn import_zip(
+        &self,
+        zip_base64: &str,
+        persist_root_override: Option<&Path>,
+    ) -> Result<AssetBundleImportResult, CollaborationError> {
+        bundle_zip::import_assets_from_zip(self, zip_base64, persist_root_override).await
     }
 
     /// Exports a candidate L2 `role` manifest from a live Bot using ONLY Layer 1

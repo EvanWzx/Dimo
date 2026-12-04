@@ -16,6 +16,8 @@ pub(crate) fn is_asset_package_domain_command(command: DomainCommand) -> bool {
             | DomainCommand::AssetPackageGet
             | DomainCommand::AssetPackageSync
             | DomainCommand::AssetPackageExport
+            | DomainCommand::AssetPackageExportZip
+            | DomainCommand::AssetPackageImportZip
             | DomainCommand::AssetPackageSetEnabled
     )
 }
@@ -54,6 +56,26 @@ struct AssetPackageExportArgs {
     manifest_json: Option<String>,
     #[serde(default, alias = "forbidden_terms")]
     forbidden_terms: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AssetPackageExportZipArgs {
+    #[serde(default, alias = "asset_ids")]
+    asset_ids: Vec<String>,
+    #[serde(default, alias = "root_asset_id")]
+    root_asset_id: Option<String>,
+    #[serde(default, alias = "file_name")]
+    file_name: Option<String>,
+    #[serde(default, alias = "forbidden_terms")]
+    forbidden_terms: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AssetPackageImportZipArgs {
+    #[serde(alias = "zip_base64")]
+    zip_base64: String,
 }
 
 #[derive(Deserialize)]
@@ -135,6 +157,41 @@ impl ServerApplicationDomains {
                         }
                     })?;
                 serde_json::to_value(report).map_err(internal_error)
+            }
+            DomainCommand::AssetPackageExportZip => {
+                let parsed: AssetPackageExportZipArgs = parse(args)?;
+                let result = service
+                    .export_zip(
+                        &parsed.asset_ids,
+                        parsed.root_asset_id.as_deref(),
+                        parsed.file_name.as_deref(),
+                        &parsed.forbidden_terms,
+                    )
+                    .await
+                    .map_err(|err| {
+                        if err.code == "invalid_argument" {
+                            ApplicationError::bad_request(err.message)
+                        } else if err.code == "not_found" {
+                            ApplicationError::not_found(err.message)
+                        } else {
+                            internal_error(err.message)
+                        }
+                    })?;
+                serde_json::to_value(result).map_err(internal_error)
+            }
+            DomainCommand::AssetPackageImportZip => {
+                let parsed: AssetPackageImportZipArgs = parse(args)?;
+                let result = service
+                    .import_zip(&parsed.zip_base64, None)
+                    .await
+                    .map_err(|err| {
+                        if err.code == "invalid_argument" {
+                            ApplicationError::bad_request(err.message)
+                        } else {
+                            internal_error(err.message)
+                        }
+                    })?;
+                serde_json::to_value(result).map_err(internal_error)
             }
             DomainCommand::AssetPackageSetEnabled => {
                 let parsed: AssetPackageSetEnabledArgs = parse(args)?;

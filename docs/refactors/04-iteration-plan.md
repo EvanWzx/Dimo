@@ -14,7 +14,8 @@
 4. **每轮必过统一底线门禁（Commit Gate）**：
    - 后端改动：`cargo test`（定向 crate）+ `cargo check -p server --bin dimo-server`
    - 涉及跨端类型或 SQL：`pnpm run generate-types:check` + `pnpm run prepare-db`
-   - 前端改动：`eslint --max-warnings 0` + 对应 `vitest` 单测
+   - **涉及新增或修改 `DomainCommand` / `HostCommand`**：必须同步跑通 Electron 壳层 IPC 契约全量测试与打包：`pnpm --dir electron exec vitest run src/main/ipc.test.ts`（强制校验 `shared/hostCommands.ts` 中每一条命令均通过 `isValidHostCommandName` 与白名单）+ `pnpm --dir electron run check` + `pnpm --dir electron run build`
+   - 前端改动：`eslint --max-warnings 0` + 对应 `vitest` 单测 + `tsc --noEmit`
    - 全轮通用：`pnpm run arch:check` 0 违规 + 保留面（`Canvas` / `GroupSpace`）零回归。
 
 ---

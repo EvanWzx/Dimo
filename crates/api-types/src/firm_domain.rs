@@ -394,6 +394,49 @@ pub struct ExportSanitizeReport {
     pub sanitized_manifest_json: Option<String>,
 }
 
+/// Summary row of one asset included in a sanitized ZIP bundle export.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AssetBundleExportItem {
+    pub id: String,
+    pub kind: AssetKind,
+    pub title: String,
+    pub version: String,
+    pub summary: String,
+    pub is_root: bool,
+}
+
+/// Result returned by `asset.package.export_zip` after running mandatory
+/// `ExportSanitizer` verification across all selected L2 assets.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AssetBundleExportResult {
+    pub passed: bool,
+    pub blocked: bool,
+    pub file_name: String,
+    /// Layers inspected & packaged (strictly `[1, 2, 3]`).
+    pub checked_layers: Vec<u8>,
+    pub included_assets: Vec<AssetBundleExportItem>,
+    pub violations: Vec<ExportSanitizeViolation>,
+    /// Standard ZIP archive bytes encoded as Base64 (emitted ONLY when `passed == true`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zip_base64: Option<String>,
+    pub byte_size: u32,
+}
+
+/// Result returned by `asset.package.import_zip` after validating and registering
+/// all sanitized assets inside a user-supplied `.zip` archive.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AssetBundleImportResult {
+    pub passed: bool,
+    pub imported_count: u32,
+    pub skipped_count: u32,
+    pub packages: Vec<AssetPackageView>,
+    pub violations: Vec<ExportSanitizeViolation>,
+    pub warnings: Vec<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

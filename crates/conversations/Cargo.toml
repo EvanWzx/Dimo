@@ -28,6 +28,7 @@ chrono = { workspace = true }
 uuid = { workspace = true, features = ["v5"] }
 url = { workspace = true }
 ts-rs = { workspace = true }
+zip = { version = "2", default-features = false, features = ["deflate"] }
 async-trait = { workspace = true }
 futures = { workspace = true }
 tokio = { workspace = true }

@@ -16,8 +16,10 @@ vi.mock('electron', () => ({
   },
 }));
 
+import { HOST_COMMANDS } from '../../../shared/hostCommands';
 import {
   IPC_CHANNELS,
+  isValidHostCommandName,
   type BootstrapPayload,
   type CachedServerCapabilities,
   type HostRpcProxyResponse,
@@ -358,6 +360,16 @@ describe('registerIpcHandlers Host RPC proxy & bootstrap capabilities', () => {
     expect(proxyHostCommand).toHaveBeenCalledWith(
       expect.objectContaining({ command: 'asset.package.list' })
     );
+  });
+
+  it('accepts every registered command in shared/hostCommands.ts via isValidHostCommandName', () => {
+    expect(HOST_COMMANDS.length).toBeGreaterThan(0);
+    for (const command of HOST_COMMANDS) {
+      expect(
+        isValidHostCommandName(command),
+        `HOST_COMMANDS entry '${command}' must pass Electron isValidHostCommandName`
+      ).toBe(true);
+    }
   });
 
   it('forwards allowlisted HOST_CALL and aborts on HOST_CALL_CANCEL or sender destroyed', async () => {

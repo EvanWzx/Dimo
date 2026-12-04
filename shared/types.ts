@@ -2637,3 +2637,17 @@ export type ExportSanitizeViolation = { rule: string, field_path: string, severi
  * Redacted excerpt around the finding (never echoes full raw secret values).
  */
 matched_excerpt: string, };
+
+export type AssetBundleExportItem = { id: string, kind: AssetKind, title: string, version: string, summary: string, is_root: boolean, };
+
+export type AssetBundleExportResult = { passed: boolean, blocked: boolean, file_name: string,
+/**
+ * Layers inspected & packaged (strictly `[1, 2, 3]`).
+ */
+checked_layers: Array<number>, included_assets: Array<AssetBundleExportItem>, violations: Array<ExportSanitizeViolation>,
+/**
+ * Standard ZIP archive bytes encoded as Base64 (emitted ONLY when `passed == true`).
+ */
+zip_base64?: string | null, byte_size: number, };
+
+export type AssetBundleImportResult = { passed: boolean, imported_count: number, skipped_count: number, packages: Array<AssetPackageView>, violations: Array<ExportSanitizeViolation>, warnings: Array<string>, };

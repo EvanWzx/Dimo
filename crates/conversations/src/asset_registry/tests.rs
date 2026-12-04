@@ -596,3 +596,122 @@ fn semver_sort_key_orders_numeric_versions_above_lexicographic() {
     assert!(semver_sort_key("10.0.0") > semver_sort_key("2.0.0"));
     assert!(semver_sort_key("1.0.0") > semver_sort_key("1.0.0-rc.1"));
 }
+
+#[tokio::test]
+async fn export_zip_and_import_zip_round_trip_and_block_dirty_or_traversal_archives() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
+    use std::io::Write;
+    use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
+
+    let db_src = db::DBService::new_in_memory_for_tests()
+        .await
+        .expect("src db");
+    let src_service = AssetRegistryService::new(db_src.pool.clone());
+    // Seed builtins.
+    let seeded = src_service.list_packages(None, false).await.expect("seed");
+    assert!(seeded.len() >= 6);
+
+    // 1. Export selected subset (FlowBlueprint + DomainPack + Role) with custom rename.
+    let selected_ids = vec![
+        "local/flow_blueprint/quant-multi-model-dev@1.0.0".to_string(),
+        "local/domain_pack/quant-risk-guard@1.0.0".to_string(),
+        "local/role/quant-architect@1.0.0".to_string(),
+    ];
+    let exported = src_service
+        .export_zip(
+            &selected_ids,
+            Some("local/flow_blueprint/quant-multi-model-dev@1.0.0"),
+            Some("my-quant-firm-template"),
+            &[],
+        )
+        .await
+        .expect("export zip");
+    assert!(exported.passed && !exported.blocked, "{:?}", exported.violations);
+    assert_eq!(exported.file_name, "my-quant-firm-template.zip");
+    assert_eq!(exported.checked_layers, vec![1, 2, 3]);
+    assert_eq!(exported.included_assets.len(), 3);
+    assert!(exported.byte_size > 100);
+    let zip_b64 = exported.zip_base64.expect("zip base64");
+
+    // 2. Import that exact ZIP into a brand-new database + temp persist root.
+    let db_dst = db::DBService::new_in_memory_for_tests()
+        .await
+        .expect("dst db");
+    let dst_service = AssetRegistryService::new(db_dst.pool.clone());
+    let temp = tempfile::tempdir().expect("temp persist dir");
+    let imported = dst_service
+        .import_zip(&zip_b64, Some(temp.path()))
+        .await
+        .expect("import zip");
+    assert!(imported.passed, "{:?}", imported.violations);
+    assert_eq!(imported.imported_count, 3);
+    assert!(temp
+        .path()
+        .join("roles")
+        .join("quant-architect")
+        .join("persona.md")
+        .is_file());
+    assert!(imported
+        .packages
+        .iter()
+        .any(|p| p.id == "local/flow_blueprint/quant-multi-model-dev@1.0.0"));
+
+    // 3. Export blocked when forbidden_terms matches manifest content.
+    let blocked_export = src_service
+        .export_zip(
+            &selected_ids,
+            Some("local/flow_blueprint/quant-multi-model-dev@1.0.0"),
+            Some("blocked.zip"),
+            &["quant-risk-guard".to_string()],
+        )
+        .await
+        .expect("blocked export");
+    assert!(!blocked_export.passed && blocked_export.blocked);
+    assert!(blocked_export.zip_base64.is_none());
+    assert_eq!(blocked_export.byte_size, 0);
+    assert!(!blocked_export.violations.is_empty());
+
+    // 4. Dirty ZIP containing machine path & API key is rejected atomically with 0 imported.
+    let mut dirty_buf = std::io::Cursor::new(Vec::<u8>::new());
+    {
+        let mut w = ZipWriter::new(&mut dirty_buf);
+        let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        w.start_file("roles/leaky/asset.json", opts).unwrap();
+        w.write_all(
+            serde_json::to_string(&json!({
+                "id": "local/role/leaky@1.0.0",
+                "kind": "role",
+                "title": "Leaky",
+                "summary": "Reads /mnt/d/WSL/secret with sk-proj1234567890abcdef"
+            }))
+            .unwrap()
+            .as_bytes(),
+        )
+        .unwrap();
+        w.finish().unwrap();
+    }
+    let dirty_b64 = BASE64.encode(dirty_buf.into_inner());
+    let dirty_res = dst_service
+        .import_zip(&dirty_b64, Some(temp.path()))
+        .await
+        .expect("dirty import response");
+    assert!(!dirty_res.passed);
+    assert_eq!(dirty_res.imported_count, 0);
+    assert!(!dirty_res.violations.is_empty());
+
+    // 5. Zip Slip path-traversal entry is rejected with invalid_argument.
+    let mut slip_buf = std::io::Cursor::new(Vec::<u8>::new());
+    {
+        let mut w = ZipWriter::new(&mut slip_buf);
+        let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        w.start_file("../escape/asset.json", opts).unwrap();
+        w.write_all(b"{}").unwrap();
+        w.finish().unwrap();
+    }
+    let slip_b64 = BASE64.encode(slip_buf.into_inner());
+    let slip_err = dst_service
+        .import_zip(&slip_b64, Some(temp.path()))
+        .await
+        .expect_err("zip slip must fail");
+    assert_eq!(slip_err.code, "invalid_argument");
+}
