@@ -2,7 +2,7 @@
 
 > **目标与防返工原则**：本文档将 [`03-architecture.md`](03-architecture.md) 拆解为 **10 个严格单调递增的最小迭代（`I1`–`I10`）+ 1 个基线封板检查点（`I0`）**。每一轮严格遵循**「单一主题、只增不改旧表、前向预留接口、独立可测、每轮一 Commit」**，确保第 `N+1` 轮只在第 `N` 轮之上做加法，最大限度消除回头改上一轮代码或数据的返工。
 >
-> **状态说明**：本计划中 `I1`–`I10` 均属**目标态实施计划**；每轮开发前必须先读 [`02-domain-design.md`](02-domain-design.md) 锁定命名与枚举。
+> **状态说明**：`I0` 与 `I1` 已完成并独立提交；`I2`–`I10` 属**目标态实施计划**（已按「每轮均含 App 可直接体验与验收的前后端竖切闭环」完成边缘微调）。每轮开发前必须先读 [`02-domain-design.md`](02-domain-design.md) 锁定命名与枚举。
 
 ---
 
@@ -49,77 +49,79 @@ I0 (基线封板)
 
 ### Phase 1 — 领域隔离基石（Backend Core & Contracts）
 
-#### `I1` — 领域枚举宪法落代码 + `WriteAccess::ReadOnly` 硬锁
+#### `I1` — 领域枚举宪法落代码 + `WriteAccess::ReadOnly` 硬锁（✅ 已完成，3 笔独立提交）
 - **前置依赖**：`I0`
-- **本轮唯一主题**：把 [`02-domain-design.md`](02-domain-design.md) 全部锁定枚举落进 `crates/api-types` 并生成 `shared/types.ts`；扩展 `collaboration_members.write_access` 支持 `read_only` 并在运行期实施只读硬拦截。
-- **涉及模块**：`crates/api-types`、`crates/db/migrations/`、`crates/conversations`（`isolated_workspace` / `roles/lifecycle`）、`shared/types.ts`。
-- **不动什么**：不改 `prompt.rs`、不建 `project_contexts`、不改前端看板。
-- **防返工契约**：所有枚举采用 `#[serde(rename_all = "snake_case")]` + `#[derive(TS)]`，后续所有迭代直接导入使用，零重复定义。
-- **自动化测试**：
-  - `cargo test -p api-types`（序列化/反序列化全枚举字面量锁死测试）
-  - `cargo test -p db`（migration 升级与 `CHECK` 约束测试，验证非法 `write_access` 被拒、`read_only` 合法）
-  - `cargo test -p conversations write_access`（验证 `read_only` Bot 绝不创建写 Worktree、锁定只读执行模式）
-  - `pnpm run generate-types:check` & `pnpm run arch:check`
-- **人工验收标准**：启动桌面端，既有 `Bot` 全部正常加载；将任一 `Bot` 设为 `read_only` 后发写文件指令，系统从权限/工作区层拦截，而非仅靠 Prompt 劝说。
+- **本轮唯一主题**：把 [`02-domain-design.md`](02-domain-design.md) 全部锁定枚举落进 `crates/api-types` 并生成 `shared/types.ts`；扩展 `collaboration_members.write_access` 支持 `read_only` 并在运行期实施只读硬拦截（启动白名单、漂移熔断、Kiro 切档阻断、多跳递归断连、多父级 BFS 继承）。
+- **涉及模块**：`crates/api-types`、`crates/db/migrations/`、`crates/agents`、`crates/conversations`、`crates/server`、`shared/types.ts`。
+- **说明**：纯后端地基已完成并通过 `claude-haiku-5-5-xhigh` 终轮 `PASS`；对应的 Bot 界面切换开关与只读锁徽章在 `I2` 随 Bot 装备控制面一并露出，方便在 App 内直接一键体验。
 
-#### `I2` — `ProjectContext` 隔离盒 + `Bot` 归属/装备字段 + 5 层确定性上下文装配器
+#### `I2` — `ProjectContext` 隔离盒 + `Bot` 归属/权限/装备/记忆开关 + 5 层上下文装配器（含 App 设置体验）
 - **前置依赖**：`I1`
-- **本轮唯一主题**：落地 `project_contexts` 表与 `collaboration_members` 的项目归属/职能/装备列；在 `crates/conversations/src/collaboration/prompt.rs` 实现 5 层确定性上下文装配器与按 `Bot` 透传 `Skill / MCP` 白名单。
-- **涉及模块**：`crates/db/migrations/`、`crates/db/src/models/`、`crates/conversations/src/collaboration/prompt.rs`、会话启动 MCP/Skill 过滤层。
-- **不动什么**：不建 L2 资产市场 UI、不改 `KanbanSessionHub`、不引入 `DeskStage` 运行态表。
+- **本轮唯一主题**：
+  1. **后端地基**：落地 `project_contexts` 表与 `collaboration_members` 的项目归属/职能/装备/记忆开关列（`project_id`、`department`、`engine_profile_id`、`mounted_skills_json`、`mounted_mcps_json`、`memory_enabled`）；在 `crates/conversations/src/collaboration/project_context/mod.rs` 与 `crates/conversations/src/collaboration/prompt.rs` 实现 5 层确定性上下文装配器（预留 `desk_context: Option<&DeskStageContext>`）并在会话启动/提示装配阶段透传 `ProjectContext`、按 `memory_enabled` 控制 Layer 5 记忆注入与跨项目记忆隔离，以及按 `Bot` 过滤非只读 MCP 白名单；经 `HostCommandRegistry` 暴露 `collaboration.projectContext.get/upsert`、`collaboration.member.profile.get/update` 与 `collaboration.member.previewContext`。
+  2. **App 可体验切面**（复用到 `I5`–`I7`，非一次性 UI）：
+     - **Bot 详情信息架构清晰分层**：
+       - **`自定义`（Customize）**：保持纯粹的 Bot 身份外观与独立 **Layer 1 岗位人设（Persona）**（名称、头像、默认 Agent / 会话参数、人设提示词）；
+       - **`资产`（Assets）→ `装备`（Loadout）**：集中管理 **`WriteAccess`（只读 / 隔离可写 / 串行可写）+ 只读锁徽章**、**`Department` 职能归属**、基于本地目录扫描的 **Skills / MCPs 搜索下拉多选勾选器**、**项目私有上下文（`ProjectContext` · Layer 4 必读宪法路径与项目私有红线）**，以及一键 **「预览 5 层上下文」**；
+       - **`资产`（Assets）→ `记忆`（Memory）**：既有记忆管理模块顶部增加 **「启用记忆（Layer 5 自动注入）」勾选框**（实时落库 `memory_enabled`，取消勾选后立即暂停该 Bot 的记忆注入）；
+     - **快捷入口**：保留顶栏「助手详情」按钮，同时在**左侧 Bot 右键菜单**与**群聊成员头像右键菜单**新增 **「Bot 设置」** 入口，直达「资产 → 装备」页。
+- **不动什么**：不建 L2 资产市场注册表与脱敏导出、不改 `KanbanSessionHub` 看板、不引入 `DeskStage` 运行态表、不改 `Canvas` 无限画板核心交互、不做 `details` 页的 Agent 时段 Schedule/额度切备（归 `I9`）。
 - **防返工契约**：
   - 5 层装配器签名预留 `desk_context: Option<&DeskStageContext>`（本轮传 `None`，`I6` 直接填值，不改接口）；
   - 当新字段全空时自动兼容既有 `persona_prompt`，旧 Bot 行为零破坏；
-  - `collaboration_members` 同步预留可空 `engine_profile_id`，`I9` 直接复用，免二次改表。
+  - `collaboration_members` 同步预留可空 `engine_profile_id`，`I9` 直接复用，免二次改表；
+  - 新增命令全部注册在 `collaboration` / 独立模块，绝不往 `surface.rs` 新增 `.pool` 直连。
 - **自动化测试**：
-  - 单元测试：5 层拼接顺序确定性快照测试；旧单段 `persona_prompt` 兼容测试；项目 A 与项目 B 的 `ProjectContext` 零串味测试；`read_only` Bot 自动过滤非只读 MCP 工具测试。
-  - `cargo test -p conversations collaboration::prompt` & `pnpm run arch:check`
-- **人工验收标准**：把 `quant-analysis` 的项目红线迁入 `project_contexts`，清空 4 个 `Bot` 人设里的项目路径后，在现有 `GroupSpace` 提问，确认各 Bot 仍准确遵守 `quant-analysis` 红线且只读顾问无法越权。
+  - 后端单测：5 层拼接顺序确定性快照测试；旧单段 `persona_prompt` 兼容测试；项目 A 与项目 B 的 `ProjectContext` 与 Layer 5 记忆零串味测试；`memory_enabled = false` 停注记忆测试；`project_contexts` 与 `collaboration_members` 迁移升级/默认值测试；
+  - `cargo test -p db`、`cargo test -p agents --lib read_only`、`cargo test -p conversations --lib project_context`、`cargo test -p conversations --lib collaboration::prompt`、`cargo check -p server --bin dimo-server`、`pnpm run generate-types:check`；
+  - 前端 `vitest`（覆盖 `WriteAccess` 切换、`Department`、Skills/MCPs 下拉多选、`memory_enabled` 勾选开关、`ProjectContext` 读写、5 层预览与右键 `Bot 设置` 菜单）+ `eslint --max-warnings 0`。
+- **App 人工验收路径**：
+  1. 在左侧栏右键任意 Bot，点击 **「Bot 设置」**，确认直达「资产 → 装备」子页；将其切换为 `只读硬锁 (read_only)` 并选定 `Department`（如 `architecture`），确认界面出现只读锁徽章，发写文件指令被硬锁拦截（顺手实机验 `I1`）；
+  2. 在「可用 Skills / 允许 MCP 白名单」下拉勾选器里搜索勾选本机已有 Skill/MCP，并切到「资产 → 记忆」子页勾选/取消「启用记忆」开关确认持久化生效；
+  3. 在「项目私有上下文（`ProjectContext`）」写入一条本项目私有红线（如“回复末尾必须标注 `[QUANT-RULE]`”），在「自定义」页保持人设纯净不含项目路径；
+  4. 点「预览 5 层上下文」确认 Layer 1（Role）与 Layer 4（ProjectContext）物理分层清晰，随后给 Bot 提问验证红线生效且不污染其他项目。
 
-#### `I3` — L2 `AssetPackage` 本地注册表 + `ExportSanitizer` + `quant-analysis` 首个样板包
+#### `I3` — L2 `AssetPackage` 本地注册表 + `ExportSanitizer` + `quant-analysis` 样板包（含 App 资产浏览/试导出体验）
 - **前置依赖**：`I2`
-- **本轮唯一主题**：落地 `asset_packages` 表与独立 `asset_registry` 模块（加载/校验本地 5 类 `AssetKind` 目录）；实现导出脱敏门禁 `ExportSanitizer`；暴露 `asset.package.*` 命令；沉淀 `quant-analysis` 对应的 `FlowBlueprint + DomainPack + Role` 首个本地资产包。
-- **涉及模块**：`crates/db/migrations/`、新增 `asset_registry` 服务模块、`crates/application`（`HostCommandRegistry`）、本地样例资产包目录。
+- **本轮唯一主题**：落地 `asset_packages` 表与独立 `asset_registry` 模块（加载/校验本地 5 类 `AssetKind` 目录）；实现导出脱敏门禁 `ExportSanitizer`；暴露 `asset.package.*` 命令；沉淀 `quant-analysis` 对应的 `FlowBlueprint + DomainPack + Role` 首个本地资产包；**在首页配置区新增轻量「资产包（AssetPackage）」只读浏览与「脱敏试导出校验」面板**（直接复用给 `I7`/`I10`）。
+- **涉及模块**：`crates/db/migrations/`、新增 `asset_registry` 服务模块、`crates/application`（`HostCommandRegistry`）、本地样例资产包目录、首页配置区轻量资产包列表组件。
 - **不动什么**：不建远程在线市场服务端、不改 `KanbanSessionHub`。
 - **防返工契约**：`asset.json` Schema 一步到位包含 `engine_tier` 逻辑槽位字段（`I9` 落地前走默认引擎映射，`I9` 接入后无需修改任何已沉淀资产包）。
 - **自动化测试**：
   - 单元测试：合法/非法 `asset.json` 与四段式 ID（`<ns>/<kind>/<slug>@<semver>`）解析测试；
   - 脱敏负例测试：`ExportSanitizer` 必须拦截含 `/mnt/d/`、`/home/`、`C:\`、仓库名、`sk-...` API Key 的导出请求；
-  - 正例测试：只读取 Layer 1–3 成功导出干净 `FlowBlueprint` 并重新导入解析一致。
-- **人工验收标准**：经命令将 `quant-analysis` 抽象导出为 `local/flow_blueprint/multi-model-dev@1.0.0` 与 `local/domain_pack/quant-risk-guard@1.0.0`，肉眼审查导出的 `asset.json` 与 `persona.md`，确认零私有路径、零密钥、零仓库名泄漏。
+  - 正例测试：只读取 Layer 1–3 成功导出干净 `FlowBlueprint` 并重新导入解析一致；
+  - 前端 `vitest`：资产包列表渲染与脱敏阻断提示展示。
+- **App 人工验收路径**：打开 App 首页「资产包」Tab，直观浏览本地已注册的 5 类资产（含 `quant-analysis` 样板包），点击「脱敏试导出」亲测含本机路径/密钥时被明确标红拦截、干净模板一键导出成功。
 
 ---
 
 ### Phase 2 — `OperationsDesk` 改造与 `Master` 闭环
 
-#### `I4` — `WorkItem` + `Assignment` + `Artifact` 聚合数据层与 Host Commands（纯后端）
+#### `I4` — `WorkItem` + `Assignment` + `Artifact` 数据层 + `OperationsDesk` 看板骨架（含 App 建单与状态流转体验）
 - **前置依赖**：`I2`（可与 `I3` 并行）
-- **本轮唯一主题**：新建 `work_items`、`work_item_assignments`、`work_item_artifacts` 三表与独立后端模块 `operations_desk`，提供 `WorkItemStatus` 状态机、多 `Bot` 认领、产出聚合查询与旧 `SessionStatus` 兼容投影，并经 `HostCommandRegistry` + `HostEventBus` 暴露。
-- **涉及模块**：`crates/db/migrations/`、新增 `operations_desk` 领域服务、`crates/application`、`shared/types.ts`。
-- **不动什么**：不改前端 UI、不新建 `desk_runs / desk_stages` 运行逻辑。
-- **防返工契约**：`work_items.desk_stage_id` 预留为可空外键、`work_item_assignments` 预留 `override_skills_json / override_mcps_json`，`I6` 与 `I7` 零改表直接复用。
+- **本轮唯一主题**：新建 `work_items`、`work_item_assignments`、`work_item_artifacts` 三表与独立后端模块 `operations_desk`，提供 `WorkItemStatus` 状态机、多 `Bot` 认领、产出聚合查询与旧 `SessionStatus` 兼容投影，经 `HostCommandRegistry` + `HostEventBus` 暴露；**同步在 `KanbanSessionHub` 挂载 `OperationsDesk` 首版看板骨架**（展示 5 列 `WorkItemStatus`、置顶高亮 `pending_approval`、兼容显示历史 Session 卡片、支持新建/推进 `WorkItem` 并保留一键切回 `Canvas`）。
+- **涉及模块**：`crates/db/migrations/`、新增 `operations_desk` 领域服务、`crates/application`、`shared/types.ts`、`frontend/src/components/kanban/`（渐进接入 `OperationsDesk` 骨架，保留 `SessionCanvasView`）。
+- **不动什么**：**不动 `SessionCanvasView`（无限画板）与 `GroupSpace`**；本轮暂不画右侧产出合订本抽屉、项目 `Bot` 职能清单 Tab、`DeskStage` 泳道与 `UsageLedger`。
+- **防返工契约**：`work_items.desk_stage_id` 预留为可空外键、`work_item_assignments` 预留 `override_skills_json / override_mcps_json`，看板顶栏预留泳道切换槽位、卡片底部预留用量微标插槽，`I5`/`I6`/`I8` 直接填充零返工。
 - **自动化测试**：
-  - 集成测试：`queued → active → pending_approval → changes_requested → active → pending_approval → completed → archived` 完整状态机与非法流转拦截；
-  - 多 `Bot` 并发认领同一 `WorkItem` 关联不同 `Conversation` 与独立 `Workspace`；
-  - 聚合查询正确返回关联 `Collection`、`Artifact` 与旧 `Session` 兼容条目；
-  - `pnpm run generate-types:check` & `pnpm run arch:check`。
-- **人工验收标准**：通过 API / 集成测试完成一条 `WorkItem` 创建、认领、挂产物、置为 `pending_approval`、老板打回再批准的全链路验证。
+  - 后端集成测试：`queued → active → pending_approval → changes_requested → active → pending_approval → completed → archived` 完整状态机与非法流转拦截；多 `Bot` 并发认领同一 `WorkItem`；旧 `Session` 兼容投影；
+  - 前端 `vitest`：看板 5 列渲染、`pending_approval` 高亮、新建/流转 `WorkItem` 与 `Canvas` 下钻回归；
+  - `pnpm run generate-types:check`、`eslint --max-warnings 0`。
+- **App 人工验收路径**：打开 App 首页总控台即可看到新版 `WorkItem` 状态看板（旧 Session 自动兼容映射不丢失），亲手新建一条 `WorkItem`、指派 Bot、将其推进到 `pending_approval` 待审批列，并一键下钻回原有无限画板。
 
-#### `I5` — 前端 `OperationsDesk` 首版上线（改造 `KanbanSessionHub`，保留 `Canvas`）
+#### `I5` — `OperationsDesk` 老板审批抽屉与项目 `Bot` 清单完整版（保留 `Canvas`）
 - **前置依赖**：`I4`
-- **本轮唯一主题**：将 `KanbanSessionHub` 升级为 `OperationsDesk` 首版：
-  - 按 `WorkItemStatus` 展示老板看板（置顶高亮 `pending_approval` 待审批列），兼容展示历史未归属 Session；
-  - `WorkItemCard` 展示认领 `Bot` 头像组、状态、产出计数、单点暂停与“下钻 `Canvas / GroupSpace`”入口；
-  - 右侧产出合订本抽屉（聚合展示 `Collection / Artifact / Diff`）+ 老板审批条（批准 / 附意见打回）；
-  - 项目内 `Bot` 清单 Tab（按 `Department` 分组，展示 `Role`、`WriteAccess` 只读锁徽章与挂载装备）。
-- **涉及模块**：`frontend/src/components/kanban/`（重构为 `operations-desk` 视图组件）、只读消费 `shared/types.ts`、`BackendTransport`。
+- **本轮唯一主题**：补齐 `OperationsDesk` 核心决策体验：
+  - 右侧**产出合订本抽屉**（聚合展示该 `WorkItem` 关联的 `Collection` / `Artifact` / ADR / Git Diff 摘要）；
+  - 底部常驻**老板审批操作条**（批准放行 `Approve` / 附意见打回 `Request Changes` / 单点暂停）；
+  - 侧边/切换 Tab — **本项目 `Bot` 清单**（按 `Department` 分组，展示 `Role`、`WriteAccess` 只读锁徽章与挂载装备，点击可快速打开 `I2` 的装备配置）。
+- **涉及模块**：`frontend/src/components/kanban/`（`operations-desk` 抽屉与清单子组件）、`operations_desk` 产出聚合与审批命令。
 - **不动什么**：**不动 `SessionCanvasView`（无限画板）与 `GroupSpace` 核心交互**；不画 `DeskStage` 泳道切换与 `UsageLedger` 图表。
-- **防返工契约**：在 `OperationsDesk` 顶部预留视图切换槽位（给 `I6` 挂载 Desk 泳道视图），在 `WorkItemCard` 底部预留用量微标插槽（给 `I8` 挂载 `UsageLedger`），避免后续大改布局。
 - **自动化测试**：
-  - `vitest` 新增 `OperationsDesk.test.tsx`（分栏渲染、审批/打回触发正确 Host Command、按 `Department` 分组、`Canvas` 下钻）；
-  - 回归通过既有 `SessionCanvasView.test.tsx` 与 `KanbanSessionHub` 相关回归用例；
-  - `eslint --max-warnings 0` & `pnpm run frontend:build`。
-- **人工验收标准**：打开 `Dimo-Dev` 首页总控台，能一眼看到待审批单、点开右侧直接审阅报告/Diff 并点击批准或打回、查看本项目按职能分组的 `Bot` 清单，且点击下钻可秒切回原有无限画板与群聊现场。
+  - `vitest` 新增/扩展 `OperationsDesk.test.tsx`（合订本抽屉渲染、批准/打回触发正确 Host Command、按 `Department` 分组、`Canvas` 下钻）；
+  - 回归通过既有 `SessionCanvasView.test.tsx`；`eslint --max-warnings 0` & `pnpm run frontend:build`。
+- **App 人工验收路径**：在 App 首页总控台点开 `pending_approval` 卡片，右侧直接审阅聚合的报告/Diff 并点击「批准」或「附意见打回」，切到「本项目 Bot 清单」按职能核对只读锁与装备，再一键下钻回无限画板与群聊现场。
 
 #### `I6` — `DeskStage` 宏观泳道引擎与 `Workflow / UserGate` 咬合
 - **前置依赖**：`I3`、`I5`
@@ -158,10 +160,10 @@ I0 (基线封板)
   - 前端 `vitest`：`WorkItemCard` 用量微标与钻取面板渲染。
 - **人工验收标准**：真实运行一轮多 `Bot` 任务后，在 `OperationsDesk` 卡片与项目顶栏直观看到每个 `Agent / Model` 的 Token、耗时与调用次数。
 
-#### `I9` — `EngineProfile` 逻辑算力档位路由（时段主备 + 额度切备）
+#### `I9` — `EngineProfile` 逻辑算力档位路由（Bot `详情` 页 Agent 时段 Schedule + 额度切备）
 - **前置依赖**：`I3`、`I8`
-- **本轮唯一主题**：新建 `engine_profiles` 表与独立 `engine_router` 模块；按星期/时段解析首选 `Agent + Model`，撞限流/额度错误时自动切备链并记录 `failover_count` 至 `UsageLedger`；首页 `Agent 配置` Tab 增加 `EngineProfile` 配置面板，资产导入自动映射 `engine_tier`。
-- **涉及模块**：`crates/db/migrations/`、新增 `engine_router` 模块、`crates/agents` 失败分类复用、首页 `Agent 配置` Dockview Tab。
+- **本轮唯一主题**：新建 `engine_profiles` 表与独立 `engine_router` 模块；按星期/时段解析首选 `Agent + Model`，撞限流/额度错误时自动切备链并记录 `failover_count` 至 `UsageLedger`；首页 `Agent 配置` Tab 增加全局 `EngineProfile` 模板管理，并在 **Bot `详情 (details)` Tab 直接挂载该 Bot 的 Agent 绑定调度（何时使用哪个 Agent、主 Agent 额度用尽后的备用 Agent 切换链）**，资产导入自动映射 `engine_tier`。
+- **涉及模块**：`crates/db/migrations/`、新增 `engine_router` 模块、`crates/agents` 失败分类复用、首页 `Agent 配置` Dockview Tab、Bot `详情 (details)` Tab（`AssistantDetailsSessionTab`）。
 - **不动什么**：不引入任何违反合规红线的订阅制 CLI 反代代理。
 - **防返工契约**：直接激活 `I2` 在 `collaboration_members` 预留的 `engine_profile_id` 列与 `I8` 预留的 `failover_count` 列，零返工。
 - **自动化测试**：
