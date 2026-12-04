@@ -252,7 +252,7 @@ export function AssistantDetailsCustomizeTab({
       {onOpenLoadout ? (
         <div className="flex items-center justify-between gap-2 rounded-[var(--radius)] border border-[var(--border-subtle)] bg-[var(--surface-control-solid)]/30 px-2.5 py-2 text-xs text-muted-foreground">
           <span>
-            权限、Skills / MCP、记忆开关与项目私有红线已收纳至「资产」页签
+            写入权限、Skills / MCP 与领域包已收纳至「资产」页签
           </span>
           <Button
             type="button"
@@ -263,7 +263,7 @@ export function AssistantDetailsCustomizeTab({
             className="shrink-0"
           >
             <SlidersHorizontal className="mr-1 h-3 w-3" aria-hidden="true" />
-            前往装备
+            前往资产
           </Button>
         </div>
       ) : null}

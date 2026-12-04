@@ -1,11 +1,10 @@
 import {
-  Brain,
   Check,
   ChevronDown,
   Layers,
   Lock,
+  Package,
   Search,
-  ShieldCheck,
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -13,14 +12,12 @@ import type {
   AssembledContextPreview,
   Department,
   MemberProfileView,
-  ProjectContextView,
   WriteAccess,
 } from 'shared/types';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
 import { mcpMarketApi, type LocalMcpServer } from '@/lib/api/config';
 import { skillsMarketApi, type LocalSkill } from '@/lib/api/misc';
 import { cn } from '@/lib/utils';
@@ -55,18 +52,6 @@ export interface LoadoutSelectOption {
   description?: string | null;
   meta?: string | null;
   unlisted?: boolean;
-}
-
-function parseLineList(raw: string): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const line of raw.split('\n')) {
-    const trimmed = line.trim();
-    if (!trimmed || seen.has(trimmed)) continue;
-    seen.add(trimmed);
-    out.push(trimmed);
-  }
-  return out;
 }
 
 function LoadoutMultiSelectDropdown({
@@ -251,7 +236,7 @@ function LoadoutMultiSelectDropdown({
 
       {open && !disabled ? (
         <div
-          className="dialog-surface z-30 mt-1 w-full rounded-[var(--radius-container)] p-2 text-popover-foreground"
+          className="dialog-surface absolute left-0 right-0 top-full z-30 mt-1 rounded-[var(--radius-container)] p-2 text-popover-foreground"
           data-testid={`${testId}-menu`}
         >
           <div className="relative mb-2">
@@ -334,20 +319,15 @@ export function AssistantDetailsLoadoutTab({
   memberId,
   conversationId,
   workspaceId,
-  memoryEnabledOverride,
-  onMemoryEnabledChange,
 }: {
   memberId: string;
   conversationId?: string | null;
   workspaceId?: string | null;
-  memoryEnabledOverride?: boolean | null;
-  onMemoryEnabledChange?: (enabled: boolean) => void;
 }) {
   const [writeAccess, setWriteAccess] = useState<WriteAccess>('write_isolated');
   const [department, setDepartment] = useState<Department>('custom');
   const [mountedSkills, setMountedSkills] = useState<string[]>([]);
   const [mountedMcps, setMountedMcps] = useState<string[]>([]);
-  const [memoryEnabled, setMemoryEnabled] = useState(true);
 
   const [profileLoading, setProfileLoading] = useState(true);
   const [profileLoaded, setProfileLoaded] = useState(false);
@@ -360,29 +340,10 @@ export function AssistantDetailsLoadoutTab({
   const [localMcps, setLocalMcps] = useState<LocalMcpServer[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
 
-  const [projectId, setProjectId] = useState('');
-  const [constitutionPathsText, setConstitutionPathsText] = useState('');
-  const [privateRulesMd, setPrivateRulesMd] = useState('');
-  const [projectContextLoading, setProjectContextLoading] = useState(
-    Boolean(workspaceId || conversationId)
-  );
-  const [projectContextLoaded, setProjectContextLoaded] = useState(false);
-  const [projectContextSaving, setProjectContextSaving] = useState(false);
-  const [projectContextSaved, setProjectContextSaved] = useState(false);
-  const [projectContextError, setProjectContextError] = useState('');
-
   const [contextPreview, setContextPreview] =
     useState<AssembledContextPreview | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState('');
-  const onMemoryEnabledChangeRef = useRef(onMemoryEnabledChange);
-  onMemoryEnabledChangeRef.current = onMemoryEnabledChange;
-
-  useEffect(() => {
-    if (typeof memoryEnabledOverride === 'boolean') {
-      setMemoryEnabled(memoryEnabledOverride);
-    }
-  }, [memoryEnabledOverride]);
 
   useEffect(() => {
     let active = true;
@@ -412,21 +373,11 @@ export function AssistantDetailsLoadoutTab({
     setDepartment('custom');
     setMountedSkills([]);
     setMountedMcps([]);
-    setMemoryEnabled(true);
     setProfileLoading(true);
     setProfileLoaded(false);
     setProfileLoadError('');
     setProfileSaved(false);
     setProfileSaveError('');
-
-    setProjectId('');
-    setConstitutionPathsText('');
-    setPrivateRulesMd('');
-    setProjectContextLoading(Boolean(workspaceId || conversationId));
-    setProjectContextLoaded(false);
-    setProjectContextSaved(false);
-    setProjectContextError('');
-
     setContextPreview(null);
     setPreviewError('');
 
@@ -439,19 +390,13 @@ export function AssistantDetailsLoadoutTab({
         if (!active) return;
         const profile = res?.profile;
         if (!profile) {
-          setProfileLoadError('未加载到该 Bot 的权限与装备配置');
+          setProfileLoadError('未加载到该 Bot 的能力资产配置');
           return;
         }
         setWriteAccess(profile.write_access ?? 'write_isolated');
         setDepartment(profile.department ?? 'custom');
         setMountedSkills(profile.mounted_skills ?? []);
         setMountedMcps(profile.mounted_mcps ?? []);
-        const nextMemoryEnabled = profile.memory_enabled ?? true;
-        setMemoryEnabled(nextMemoryEnabled);
-        onMemoryEnabledChangeRef.current?.(nextMemoryEnabled);
-        if (profile.project_id) {
-          setProjectId(profile.project_id);
-        }
         setProfileLoaded(true);
       })
       .catch((cause) => {
@@ -461,33 +406,6 @@ export function AssistantDetailsLoadoutTab({
       .finally(() => {
         if (active) setProfileLoading(false);
       });
-
-    if (workspaceId || conversationId) {
-      void collaborationCall<{
-        projectId?: string;
-        context?: ProjectContextView | null;
-      }>('collaboration', 'projectContext.get', {
-        ...(workspaceId ? { workspaceId } : {}),
-        ...(conversationId ? { conversationId } : {}),
-      })
-        .then((res) => {
-          if (!active) return;
-          if (res?.projectId) setProjectId(res.projectId);
-          const ctx = res?.context;
-          if (ctx) {
-            setConstitutionPathsText((ctx.constitution_paths ?? []).join('\n'));
-            setPrivateRulesMd(ctx.private_rules_md ?? '');
-          }
-          setProjectContextLoaded(true);
-        })
-        .catch((cause) => {
-          if (!active) return;
-          setProjectContextError(surfaceErrorCopy(cause));
-        })
-        .finally(() => {
-          if (active) setProjectContextLoading(false);
-        });
-    }
 
     return () => {
       active = false;
@@ -542,18 +460,12 @@ export function AssistantDetailsLoadoutTab({
         department,
         mountedSkills,
         mountedMcps,
-        memoryEnabled,
       });
       if (res?.profile) {
         setWriteAccess(res.profile.write_access);
         setDepartment(res.profile.department);
         setMountedSkills(res.profile.mounted_skills ?? []);
         setMountedMcps(res.profile.mounted_mcps ?? []);
-        const nextMem = res.profile.memory_enabled ?? true;
-        setMemoryEnabled(nextMem);
-        onMemoryEnabledChangeRef.current?.(nextMem);
-      } else {
-        onMemoryEnabledChangeRef.current?.(memoryEnabled);
       }
       setContextPreview(null);
       setProfileSaved(true);
@@ -561,40 +473,6 @@ export function AssistantDetailsLoadoutTab({
       setProfileSaveError(surfaceErrorCopy(cause));
     } finally {
       setProfileSaving(false);
-    }
-  };
-
-  const saveProjectContext = async () => {
-    if (
-      (!projectId && !workspaceId && !conversationId) ||
-      projectContextSaving ||
-      projectContextLoading ||
-      !projectContextLoaded ||
-      Boolean(projectContextError)
-    ) {
-      return;
-    }
-    setProjectContextSaving(true);
-    setProjectContextError('');
-    setProjectContextSaved(false);
-    try {
-      const res = await collaborationCall<{
-        projectId?: string;
-        context?: ProjectContextView | null;
-      }>('collaboration', 'projectContext.upsert', {
-        ...(projectId ? { projectId } : {}),
-        ...(workspaceId ? { workspaceId } : {}),
-        ...(conversationId ? { conversationId } : {}),
-        constitutionPaths: parseLineList(constitutionPathsText),
-        privateRulesMd,
-      });
-      if (res?.projectId) setProjectId(res.projectId);
-      setContextPreview(null);
-      setProjectContextSaved(true);
-    } catch (cause) {
-      setProjectContextError(surfaceErrorCopy(cause));
-    } finally {
-      setProjectContextSaving(false);
     }
   };
 
@@ -618,8 +496,6 @@ export function AssistantDetailsLoadoutTab({
     }
   };
 
-  const hasProjectScope = Boolean(projectId || workspaceId || conversationId);
-
   return (
     <div
       className="space-y-4"
@@ -628,7 +504,7 @@ export function AssistantDetailsLoadoutTab({
       <div className="space-y-3 rounded-[var(--radius)] border border-[var(--border-subtle)] bg-[var(--surface-control-solid)]/40 p-3">
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-medium text-foreground">
-            岗位权限与能力装备
+            能力资产与权限装备 (Layer 3)
           </span>
           {writeAccess === 'read_only' ? (
             <span
@@ -711,41 +587,13 @@ export function AssistantDetailsLoadoutTab({
           }}
         />
 
-        <label
-          className={cn(
-            'flex items-center justify-between gap-2 rounded-[var(--radius-inner)] border border-[var(--border-subtle)] bg-background/60 px-2.5 py-2 text-xs',
-            profileControlsDisabled
-              ? 'cursor-not-allowed opacity-50'
-              : 'cursor-pointer hover:bg-accent/30'
-          )}
+        <div
+          className="flex items-center gap-2 rounded-[var(--radius-inner)] border border-dashed border-[var(--border-subtle)] bg-background/40 px-2.5 py-2 text-[11px] text-muted-foreground"
+          data-testid="bot-domain-packs-slot"
         >
-          <span className="flex items-center gap-2">
-            <Brain
-              className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <span>
-              <span className="font-medium text-foreground">
-                启用记忆注入（Layer 5）
-              </span>
-              <span className="block text-[11px] text-muted-foreground">
-                取消勾选后将暂停自动注入该 Bot 的历史记忆与事实
-              </span>
-            </span>
-          </span>
-          <input
-            type="checkbox"
-            checked={profileLoaded && memoryEnabled}
-            disabled={profileControlsDisabled}
-            data-testid="loadout-memory-enabled-checkbox"
-            aria-label="启用记忆注入（Layer 5）"
-            onChange={(event) => {
-              setMemoryEnabled(event.target.checked);
-              setProfileSaved(false);
-            }}
-            className="h-4 w-4 rounded border-muted-foreground/40 accent-primary"
-          />
-        </label>
+          <Package className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>领域包 (DomainPack) 挂载能力即将开放</span>
+        </div>
 
         {profileSaveError ? (
           <p className="collaboration-error">{profileSaveError}</p>
@@ -785,93 +633,6 @@ export function AssistantDetailsLoadoutTab({
           </div>
         </div>
       </div>
-
-      {hasProjectScope ? (
-        <div
-          className="space-y-3 rounded-[var(--radius)] border border-[var(--border-subtle)] bg-[var(--surface-control-solid)]/30 p-3"
-          data-testid="project-context-editor"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
-              <ShieldCheck
-                className="h-3.5 w-3.5 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <span className="text-xs font-medium text-foreground">
-                项目私有上下文 (ProjectContext · Layer 4)
-              </span>
-            </div>
-            <span className="text-[11px] text-muted-foreground">
-              仅当前项目生效 · 严禁导出
-            </span>
-          </div>
-
-          <div className="space-y-1">
-            <Label className="text-xs">必读宪法/文档路径（每行一个）</Label>
-            <Textarea
-              aria-label="必读宪法/文档路径"
-              value={constitutionPathsText}
-              disabled={projectContextLoading || !projectContextLoaded}
-              onChange={(event) => {
-                setConstitutionPathsText(event.target.value);
-                setProjectContextSaved(false);
-              }}
-              placeholder={'AGENTS.md\ndocs/arch/INDEX.md'}
-              className="min-h-[52px] px-2.5 py-1.5 font-mono text-xs"
-            />
-          </div>
-
-          <div className="space-y-1">
-            <Label className="text-xs">项目私有红线 (private_rules_md)</Label>
-            <Textarea
-              aria-label="项目私有红线"
-              value={privateRulesMd}
-              disabled={projectContextLoading || !projectContextLoaded}
-              onChange={(event) => {
-                setPrivateRulesMd(event.target.value);
-                setProjectContextSaved(false);
-              }}
-              placeholder="例如：回复末尾必须标注 [QUANT-RULE]；严禁混跑回测与实盘配置"
-              className="min-h-[68px] px-2.5 py-1.5 text-xs"
-            />
-          </div>
-
-          {projectContextError ? (
-            <p className="collaboration-error">{projectContextError}</p>
-          ) : null}
-
-          <div className="flex items-center justify-between gap-2">
-            <span className="truncate text-[11px] text-muted-foreground">
-              {projectId ? `项目 ID: ${projectId}` : '跟随当前工作区项目'}
-            </span>
-            <div className="flex items-center gap-2">
-              {projectContextSaved ? (
-                <span
-                  className="text-[11px] text-emerald-600 dark:text-emerald-400"
-                  data-testid="project-context-saved-hint"
-                >
-                  已保存
-                </span>
-              ) : null}
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                data-testid="save-project-context-btn"
-                disabled={
-                  projectContextSaving ||
-                  projectContextLoading ||
-                  !projectContextLoaded ||
-                  Boolean(projectContextError)
-                }
-                onClick={() => void saveProjectContext()}
-              >
-                {projectContextSaving ? '保存中…' : '保存项目上下文'}
-              </Button>
-            </div>
-          </div>
-        </div>
-      ) : null}
 
       {previewError ? <p className="collaboration-error">{previewError}</p> : null}
 

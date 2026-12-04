@@ -24,6 +24,10 @@ vi.mock('./AssistantDetailsLoadoutTab', () => ({
   AssistantDetailsLoadoutTab: () => <div data-testid="loadout-tab" />,
 }));
 
+vi.mock('./AssistantProjectContextCard', () => ({
+  AssistantProjectContextCard: () => <div data-testid="project-context-card" />,
+}));
+
 vi.mock('./AssistantDetailsTasksTab', () => ({
   AssistantDetailsTasksTab: ({
     initialCreateKind,
@@ -344,7 +348,7 @@ describe('CollaborationSpaceCollectionDockviewPanel (Assets: Memory / Topics / C
     });
   });
 
-  it('renders Assistant Details with standalone Tasks tab to the left of Customize', async () => {
+  it('renders Assistant Details with Assets (Loadout), Tasks (Automations/ProjectContext/Collection), and Persona (Profile/Memory)', async () => {
     const user = userEvent.setup();
     renderPanel({
       variant: 'assistant',
@@ -358,24 +362,55 @@ describe('CollaborationSpaceCollectionDockviewPanel (Assets: Memory / Topics / C
       '详情',
       '资产',
       '任务',
-      '自定义',
+      '人设',
     ]);
 
+    const assetsTab = screen.getByTestId(
+      'collaboration-group-details-tab-collection'
+    );
     const tasksTab = screen.getByTestId(
       'collaboration-group-details-tab-tasks'
     );
-    const customizeTab = screen.getByTestId(
+    const personaTab = screen.getByTestId(
       'collaboration-group-details-tab-customize'
     );
-    expect(tasksTab.nextElementSibling).toBe(customizeTab);
+    expect(tasksTab.nextElementSibling).toBe(personaTab);
 
+    // Assets tab renders Loadout directly for Bots
+    await user.click(assetsTab);
+    expect(screen.getByTestId('loadout-tab')).toBeInTheDocument();
+
+    // Tasks tab switches cleanly between Automations, ProjectContext, and Collection
     await user.click(tasksTab);
     expect(screen.getByTestId('tasks-tab')).toBeInTheDocument();
     expect(screen.queryByTestId('customize-tab')).not.toBeInTheDocument();
 
-    await user.click(customizeTab);
+    await user.click(
+      screen.getByTestId('collaboration-tasks-tab-project-context')
+    );
+    expect(screen.getByTestId('project-context-card')).toBeInTheDocument();
+
+    await user.click(screen.getByTestId('collaboration-tasks-tab-collection'));
+    expect(
+      screen.getByTestId('collaboration-collection-dropzone')
+    ).toBeInTheDocument();
+
+    // Persona tab defaults to Profile (CustomizeTab) and switches to Memory & Topics
+    await user.click(personaTab);
     expect(screen.getByTestId('customize-tab')).toBeInTheDocument();
     expect(screen.queryByTestId('tasks-tab')).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId('collaboration-persona-tab-memory'));
+    expect(screen.getByTestId('bot-memory-enabled-bar')).toBeInTheDocument();
+    expect(
+      screen.getByTestId('collaboration-assets-tab-memory')
+    ).toBeInTheDocument();
+    expect(
+      screen.getByTestId('collaboration-assets-tab-topics')
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByTestId('collaboration-assets-tab-collection')
+    ).not.toBeInTheDocument();
   });
 
   it('opens Assistant Details directly on Tasks tab with initialTaskCreateKind and clears it after manual tab switch', async () => {
@@ -435,8 +470,8 @@ describe('CollaborationSpaceCollectionDockviewPanel (Assets: Memory / Topics / C
       spaceName: 'Moxi',
       memberId: 'mem-moxi',
       conversationId: 'conv-moxi',
-      initialTab: 'collection',
-      initialAssetTab: 'memory',
+      initialTab: 'customize',
+      initialPersonaSubTab: 'memory',
     });
 
     const errorBanner = await screen.findByTestId('bot-memory-load-error');

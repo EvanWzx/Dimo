@@ -5236,7 +5236,6 @@ export function useCollaborationSpaceRuntime(
       entry: Extract<ChatListEntry, { type: 'direct' }>,
       options?: {
         initialTab?: 'details' | 'collection' | 'tasks' | 'customize';
-        initialAssetTab?: 'loadout' | 'memory' | 'topics' | 'collection';
         initialTaskCreateKind?: 'event' | 'schedule';
       }
     ) => {
@@ -5268,7 +5267,6 @@ export function useCollaborationSpaceRuntime(
           workspaceId: workspace || undefined,
           workspacePath,
           initialTab: options?.initialTab,
-          initialAssetTab: options?.initialAssetTab,
           initialTaskCreateKind: options?.initialTaskCreateKind ?? null,
           navigationNonce: assistantDetailsNavNonceRef.current,
         },
@@ -5288,7 +5286,6 @@ export function useCollaborationSpaceRuntime(
       member: SpaceMember,
       options?: {
         initialTab?: 'details' | 'collection' | 'tasks' | 'customize';
-        initialAssetTab?: 'loadout' | 'memory' | 'topics' | 'collection';
       }
     ) => {
       const conversationId = String(member.conversation_id ?? '').trim();
@@ -5325,7 +5322,6 @@ export function useCollaborationSpaceRuntime(
           workspaceId: workspace || undefined,
           workspacePath,
           initialTab: options?.initialTab ?? 'collection',
-          initialAssetTab: options?.initialAssetTab ?? 'loadout',
           navigationNonce: assistantDetailsNavNonceRef.current,
         },
       });
@@ -5603,7 +5599,6 @@ export function useCollaborationSpaceRuntime(
         onOpenBotSettings: () => {
           openAssistantDetailsForMember(member, {
             initialTab: 'collection',
-            initialAssetTab: 'loadout',
           });
         },
       }),
@@ -7845,7 +7840,6 @@ export function useCollaborationSpaceRuntime(
             ? () =>
                 openAssistantDetailsForDirectEntry(entry, {
                   initialTab: 'collection',
-                  initialAssetTab: 'loadout',
                 })
             : undefined,
         onRename: () => {

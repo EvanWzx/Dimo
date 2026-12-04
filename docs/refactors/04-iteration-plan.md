@@ -60,11 +60,12 @@ I0 (基线封板)
 - **本轮唯一主题**：
   1. **后端地基**：落地 `project_contexts` 表与 `collaboration_members` 的项目归属/职能/装备/记忆开关列（`project_id`、`department`、`engine_profile_id`、`mounted_skills_json`、`mounted_mcps_json`、`memory_enabled`）；在 `crates/conversations/src/collaboration/project_context/mod.rs` 与 `crates/conversations/src/collaboration/prompt.rs` 实现 5 层确定性上下文装配器（预留 `desk_context: Option<&DeskStageContext>`）并在会话启动/提示装配阶段透传 `ProjectContext`、按 `memory_enabled` 控制 Layer 5 记忆注入与跨项目记忆隔离，以及按 `Bot` 过滤非只读 MCP 白名单；经 `HostCommandRegistry` 暴露 `collaboration.projectContext.get/upsert`、`collaboration.member.profile.get/update` 与 `collaboration.member.previewContext`。
   2. **App 可体验切面**（复用到 `I5`–`I7`，非一次性 UI）：
-     - **Bot 详情信息架构清晰分层**：
-       - **`自定义`（Customize）**：保持纯粹的 Bot 身份外观与独立 **Layer 1 岗位人设（Persona）**（名称、头像、默认 Agent / 会话参数、人设提示词）；
-       - **`资产`（Assets）→ `装备`（Loadout）**：集中管理 **`WriteAccess`（只读 / 隔离可写 / 串行可写）+ 只读锁徽章**、**`Department` 职能归属**、基于本地目录扫描的 **Skills / MCPs 搜索下拉多选勾选器**、**项目私有上下文（`ProjectContext` · Layer 4 必读宪法路径与项目私有红线）**，以及一键 **「预览 5 层上下文」**；
-       - **`资产`（Assets）→ `记忆`（Memory）**：既有记忆管理模块顶部增加 **「启用记忆（Layer 5 自动注入）」勾选框**（实时落库 `memory_enabled`，取消勾选后立即暂停该 Bot 的记忆注入）；
-     - **快捷入口**：保留顶栏「助手详情」按钮，同时在**左侧 Bot 右键菜单**与**群聊成员头像右键菜单**新增 **「Bot 设置」** 入口，直达「资产 → 装备」页。
+     - **Bot 详情 4-Tab 信息架构与 5 层上下文 1 对 1 对齐**：
+       - **`详情`（Details）**：会话运行态与 Token 概览（`I9` 挂载该 Bot 的 Agent 时段 Schedule 与主备额度切备）；
+       - **`资产`（Assets）**（右键 **`Bot 设置`** 直达）：纯粹的可复用能力装备（Layer 3）—— **`WriteAccess`（只读 / 隔离可写 / 串行可写）+ 只读锁徽章**、**`Department` 职能归属**、基于本地目录扫描的 **Skills / MCPs 搜索下拉多选勾选器**、L2 领域包 (`DomainPack`) 预留槽位（`I3` 开放），以及一键 **「预览 5 层上下文」**；
+       - **`任务`（Tasks）**：顶部子页切换 **「自动化（Pulse）」**（`I4/I5` 补入历史 `WorkItem` 清单）、**「项目上下文（`ProjectContext` · Layer 4 必读宪法路径与项目私有红线）」**、**「收藏资料（`Collection` 项目附件与资料夹）」**；
+       - **`人设`（Persona）**：顶部子页切换 **「身份与人设」**（名称、头像、默认 Agent / 会话参数、Layer 1 独立人设提示词）与 **「记忆与主题」**（顶部 **「启用记忆（Layer 5 自动注入）」勾选框** + 短记忆 `Facts` 与长专题笔记 `Topics` 管理）；
+     - **快捷入口**：保留顶栏「助手详情」按钮，同时在**左侧 Bot 右键菜单**与**群聊成员头像右键菜单**新增 **「Bot 设置」** 入口，直达「资产」页。
 - **不动什么**：不建 L2 资产市场注册表与脱敏导出、不改 `KanbanSessionHub` 看板、不引入 `DeskStage` 运行态表、不改 `Canvas` 无限画板核心交互、不做 `details` 页的 Agent 时段 Schedule/额度切备（归 `I9`）。
 - **防返工契约**：
   - 5 层装配器签名预留 `desk_context: Option<&DeskStageContext>`（本轮传 `None`，`I6` 直接填值，不改接口）；
@@ -76,10 +77,10 @@ I0 (基线封板)
   - `cargo test -p db`、`cargo test -p agents --lib read_only`、`cargo test -p conversations --lib project_context`、`cargo test -p conversations --lib collaboration::prompt`、`cargo check -p server --bin dimo-server`、`pnpm run generate-types:check`；
   - 前端 `vitest`（覆盖 `WriteAccess` 切换、`Department`、Skills/MCPs 下拉多选、`memory_enabled` 勾选开关、`ProjectContext` 读写、5 层预览与右键 `Bot 设置` 菜单）+ `eslint --max-warnings 0`。
 - **App 人工验收路径**：
-  1. 在左侧栏右键任意 Bot，点击 **「Bot 设置」**，确认直达「资产 → 装备」子页；将其切换为 `只读硬锁 (read_only)` 并选定 `Department`（如 `architecture`），确认界面出现只读锁徽章，发写文件指令被硬锁拦截（顺手实机验 `I1`）；
-  2. 在「可用 Skills / 允许 MCP 白名单」下拉勾选器里搜索勾选本机已有 Skill/MCP，并切到「资产 → 记忆」子页勾选/取消「启用记忆」开关确认持久化生效；
-  3. 在「项目私有上下文（`ProjectContext`）」写入一条本项目私有红线（如“回复末尾必须标注 `[QUANT-RULE]`”），在「自定义」页保持人设纯净不含项目路径；
-  4. 点「预览 5 层上下文」确认 Layer 1（Role）与 Layer 4（ProjectContext）物理分层清晰，随后给 Bot 提问验证红线生效且不污染其他项目。
+  1. 在左侧栏右键任意 Bot，点击 **「Bot 设置」**，确认直达「资产」页；将其切换为 `只读硬锁 (read_only)` 并选定 `Department`（如 `architecture`），确认界面出现只读锁徽章，发写文件指令被硬锁拦截（顺手实机验 `I1`）；
+  2. 在「资产」页的「可用 Skills / 允许 MCP 白名单」下拉勾选器里搜索勾选本机已有 Skill/MCP；再切到「人设 → 记忆与主题」子页勾选/取消「启用记忆」开关确认持久化生效；
+  3. 切到「任务 → 项目上下文」写入一条本项目私有红线（如“回复末尾必须标注 `[QUANT-RULE]`”），在「人设 → 身份与人设」页保持人设纯净不含项目路径；
+  4. 回到「资产」页点「预览 5 层上下文」确认 Layer 1（Role）与 Layer 4（ProjectContext）物理分层清晰，随后给 Bot 提问验证红线生效且不污染其他项目。
 
 #### `I3` — L2 `AssetPackage` 本地注册表 + `ExportSanitizer` + `quant-analysis` 样板包（含 App 资产浏览/试导出体验）
 - **前置依赖**：`I2`

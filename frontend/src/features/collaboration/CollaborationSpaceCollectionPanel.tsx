@@ -23,10 +23,12 @@ import {
   Link2,
   Pencil,
   Plus,
-  SlidersHorizontal,
+  ShieldCheck,
   Trash2,
   Upload,
+  UserRound,
   X,
+  Zap,
 } from 'lucide-react';
 import type { MemberProfileView } from 'shared/types';
 
@@ -66,6 +68,7 @@ import {
 } from './MemberBotAvatar';
 import { AssistantDetailsCustomizeTab } from './AssistantDetailsCustomizeTab';
 import { AssistantDetailsLoadoutTab } from './AssistantDetailsLoadoutTab';
+import { AssistantProjectContextCard } from './AssistantProjectContextCard';
 import { AssistantDetailsSessionTab } from './AssistantDetailsSessionTab';
 import { AssistantDetailsTasksTab } from './AssistantDetailsTasksTab';
 import { GroupAvatar } from './GroupAvatar';
@@ -279,7 +282,9 @@ export type SpaceCollectionPanelParams = {
   conversationId?: string;
   memberAvatar?: MemberBotAvatarConfig;
   initialTab?: 'details' | 'collection' | 'tasks' | 'members' | 'customize';
-  initialAssetTab?: 'loadout' | 'memory' | 'topics' | 'collection';
+  initialAssetTab?: 'memory' | 'topics' | 'collection';
+  initialTasksSubTab?: 'automations' | 'project_context' | 'collection';
+  initialPersonaSubTab?: 'profile' | 'memory';
   initialTaskCreateKind?: 'event' | 'schedule' | null;
   navigationNonce?: number;
 };
@@ -378,6 +383,8 @@ export function CollaborationSpaceCollectionDockviewPanel(
     memberAvatar,
     initialTab,
     initialAssetTab,
+    initialTasksSubTab,
+    initialPersonaSubTab,
     initialTaskCreateKind,
     navigationNonce,
   } = props.params;
@@ -393,33 +400,40 @@ export function CollaborationSpaceCollectionDockviewPanel(
       ? { kind: initialTaskCreateKind, nonce: navigationNonce ?? 0 }
       : null
   );
-  // Unified Assets state (loadout | memory | topics | collection)
-  const [assetTab, setAssetTab] = useState<
-    'loadout' | 'memory' | 'topics' | 'collection'
+  // Group Assets sub-tab (memory | topics | collection) & Assistant sub-tabs
+  const [assetTab, setAssetTab] = useState<'memory' | 'topics' | 'collection'>(
+    () => initialAssetTab ?? 'memory'
+  );
+  const [tasksSubTab, setTasksSubTab] = useState<
+    'automations' | 'project_context' | 'collection'
   >(() =>
-    initialAssetTab && (initialAssetTab !== 'loadout' || isAssistant)
-      ? initialAssetTab
-      : 'memory'
+    initialTaskCreateKind
+      ? 'automations'
+      : (initialTasksSubTab ?? 'automations')
+  );
+  const [personaSubTab, setPersonaSubTab] = useState<'profile' | 'memory'>(
+    () => initialPersonaSubTab ?? 'profile'
   );
   const [botMemoryEnabled, setBotMemoryEnabled] = useState(true);
   const [botMemoryLoaded, setBotMemoryLoaded] = useState(false);
   const [botMemoryLoadError, setBotMemoryLoadError] = useState('');
   const [botMemorySaving, setBotMemorySaving] = useState(false);
 
-  const handleLoadoutMemoryEnabledChange = useCallback((enabled: boolean) => {
-    setBotMemoryEnabled(enabled);
-    setBotMemoryLoaded(true);
-    setBotMemoryLoadError('');
-  }, []);
-
   useEffect(() => {
     if (initialTab) {
       setDetailsTab(initialTab);
     }
-    if (initialAssetTab && (initialAssetTab !== 'loadout' || isAssistant)) {
+    if (initialAssetTab) {
       setAssetTab(initialAssetTab);
     }
+    if (initialTasksSubTab) {
+      setTasksSubTab(initialTasksSubTab);
+    }
+    if (initialPersonaSubTab) {
+      setPersonaSubTab(initialPersonaSubTab);
+    }
     if (initialTaskCreateKind) {
+      setTasksSubTab('automations');
       setPendingTaskCreate({
         kind: initialTaskCreateKind,
         nonce: navigationNonce ?? Date.now(),
@@ -427,9 +441,10 @@ export function CollaborationSpaceCollectionDockviewPanel(
     }
   }, [
     initialAssetTab,
+    initialPersonaSubTab,
     initialTab,
     initialTaskCreateKind,
-    isAssistant,
+    initialTasksSubTab,
     navigationNonce,
   ]);
 
@@ -705,8 +720,36 @@ export function CollaborationSpaceCollectionDockviewPanel(
     void loadMemory();
   }, [loadCollection, loadMemory]);
 
+  const activeAssetSurface:
+    | 'group_all'
+    | 'assistant_memory'
+    | 'assistant_collection'
+    | null =
+    !isAssistant && detailsTab === 'collection'
+      ? 'group_all'
+      : isAssistant &&
+          memberId &&
+          detailsTab === 'customize' &&
+          personaSubTab === 'memory'
+        ? 'assistant_memory'
+        : isAssistant &&
+            memberId &&
+            detailsTab === 'tasks' &&
+            tasksSubTab === 'collection'
+          ? 'assistant_collection'
+          : null;
+
+  const effectiveAssetTab: 'memory' | 'topics' | 'collection' =
+    activeAssetSurface === 'assistant_collection'
+      ? 'collection'
+      : activeAssetSurface === 'assistant_memory'
+        ? assetTab === 'topics'
+          ? 'topics'
+          : 'memory'
+        : assetTab;
+
   useEffect(() => {
-    if (detailsTab !== 'collection' || !spaceId) return;
+    if (activeAssetSurface === null || !spaceId) return;
     const timer = window.setInterval(() => {
       if (
         typeof document !== 'undefined' &&
@@ -714,11 +757,15 @@ export function CollaborationSpaceCollectionDockviewPanel(
       ) {
         return;
       }
-      void loadCollection();
-      void loadMemory();
+      if (activeAssetSurface !== 'assistant_memory') {
+        void loadCollection();
+      }
+      if (activeAssetSurface !== 'assistant_collection') {
+        void loadMemory();
+      }
     }, COLLECTION_POLL_MS);
     return () => window.clearInterval(timer);
-  }, [detailsTab, loadCollection, loadMemory, spaceId]);
+  }, [activeAssetSurface, loadCollection, loadMemory, spaceId]);
 
   useEffect(() => {
     if (!spaceId) return;
@@ -1175,7 +1222,12 @@ export function CollaborationSpaceCollectionDockviewPanel(
         setIsDragOver(false);
         const droppedFiles = Array.from(event.dataTransfer?.files ?? []);
         if (droppedFiles.length > 0) {
-          setAssetTab('collection');
+          if (isAssistant) {
+            setDetailsTab('tasks');
+            setTasksSubTab('collection');
+          } else {
+            setAssetTab('collection');
+          }
           void handleAddFiles(droppedFiles);
           return;
         }
@@ -1185,7 +1237,12 @@ export function CollaborationSpaceCollectionDockviewPanel(
           parseFileReferencePayload(rawRef) ?? getCurrentDraggedFileReference();
         clearCurrentDraggedFileReference();
         if (fileRef && fileRef.kind === 'file' && workspacePath) {
-          setAssetTab('collection');
+          if (isAssistant) {
+            setDetailsTab('tasks');
+            setTasksSubTab('collection');
+          } else {
+            setAssetTab('collection');
+          }
           void handleAddSourcePath(
             joinLocalPath(workspacePath, fileRef.relativePath),
             fileRef.fileName
@@ -1273,41 +1330,143 @@ export function CollaborationSpaceCollectionDockviewPanel(
         )
       ) : null}
 
+      {detailsTab === 'collection' && isAssistant && memberId ? (
+        <div
+          className="collaboration-group-details-body collaboration-assistant-details-body px-3 py-2"
+          data-testid="collaboration-assistant-assets-body"
+        >
+          <AssistantDetailsLoadoutTab
+            key={`${memberId}:${workspaceId ?? ''}:${conversationId ?? ''}`}
+            memberId={memberId}
+            conversationId={conversationId}
+            workspaceId={workspaceId}
+          />
+        </div>
+      ) : null}
+
       {detailsTab === 'tasks' && isAssistant && memberId ? (
-        <AssistantDetailsTasksTab
-          memberId={memberId}
-          botName={heroName || spaceName || ''}
-          workspaceId={workspaceId}
-          initialCreateKind={pendingTaskCreate?.kind ?? null}
-          createRequestNonce={pendingTaskCreate?.nonce}
-        />
+        <>
+          <div
+            className="collaboration-assets-toolbar"
+            data-testid="collaboration-tasks-subtab-toolbar"
+          >
+            <SegmentedControl
+              value={tasksSubTab}
+              onChange={(val) => {
+                setPendingTaskCreate(null);
+                setTasksSubTab(
+                  val as 'automations' | 'project_context' | 'collection'
+                );
+              }}
+              label="任务分类"
+              size="sm"
+              className="collaboration-compact-segmented collaboration-assets-segmented"
+              data-testid="collaboration-tasks-segmented"
+            >
+              <SegmentedControlItem
+                value="automations"
+                label="自动化"
+                icon={<Zap className="h-3.5 w-3.5" aria-hidden="true" />}
+                data-testid="collaboration-tasks-tab-automations"
+              />
+              <SegmentedControlItem
+                value="project_context"
+                label="项目上下文"
+                icon={
+                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                }
+                data-testid="collaboration-tasks-tab-project-context"
+              />
+              <SegmentedControlItem
+                value="collection"
+                label="收藏资料"
+                icon={<Bookmark className="h-3.5 w-3.5" aria-hidden="true" />}
+                data-testid="collaboration-tasks-tab-collection"
+              />
+            </SegmentedControl>
+          </div>
+
+          {tasksSubTab === 'automations' ? (
+            <AssistantDetailsTasksTab
+              memberId={memberId}
+              botName={heroName || spaceName || ''}
+              workspaceId={workspaceId}
+              initialCreateKind={pendingTaskCreate?.kind ?? null}
+              createRequestNonce={pendingTaskCreate?.nonce}
+            />
+          ) : null}
+
+          {tasksSubTab === 'project_context' ? (
+            <div className="collaboration-group-details-body collaboration-assistant-details-body px-3 py-2">
+              <AssistantProjectContextCard
+                key={`${workspaceId ?? ''}:${conversationId ?? ''}:${projectId ?? ''}`}
+                workspaceId={workspaceId}
+                conversationId={conversationId}
+                initialProjectId={projectId}
+              />
+            </div>
+          ) : null}
+        </>
       ) : null}
 
       {detailsTab === 'customize' && isAssistant && memberId ? (
-        <AssistantDetailsCustomizeTab
-          key={`${memberId}:${conversationId ?? ''}`}
-          memberId={memberId}
-          conversationId={conversationId}
-          initialName={heroName || spaceName || ''}
-          initialAvatar={
-            heroAvatar ||
-            memberAvatar ||
-            resolvedSpaceAvatars[0] ||
-            deriveMemberBotAvatar(spaceId || 'bot')
-          }
-          onOpenLoadout={() => {
-            setDetailsTab('collection');
-            setAssetTab('loadout');
-          }}
-          onSaved={({ name, avatar }) => {
-            setHeroName(name);
-            setHeroAvatar(avatar);
-            props.api.setTitle(COPY.assistantDetailsButton);
-          }}
-        />
+        <>
+          <div
+            className="collaboration-assets-toolbar"
+            data-testid="collaboration-persona-subtab-toolbar"
+          >
+            <SegmentedControl
+              value={personaSubTab}
+              onChange={(val) => {
+                setPersonaSubTab(val as 'profile' | 'memory');
+                setShowJournal(false);
+              }}
+              label="人设分类"
+              size="sm"
+              className="collaboration-compact-segmented collaboration-assets-segmented"
+              data-testid="collaboration-persona-segmented"
+            >
+              <SegmentedControlItem
+                value="profile"
+                label="身份与人设"
+                icon={<UserRound className="h-3.5 w-3.5" aria-hidden="true" />}
+                data-testid="collaboration-persona-tab-profile"
+              />
+              <SegmentedControlItem
+                value="memory"
+                label="记忆与主题"
+                icon={<Brain className="h-3.5 w-3.5" aria-hidden="true" />}
+                data-testid="collaboration-persona-tab-memory"
+              />
+            </SegmentedControl>
+          </div>
+
+          {personaSubTab === 'profile' ? (
+            <AssistantDetailsCustomizeTab
+              key={`${memberId}:${conversationId ?? ''}`}
+              memberId={memberId}
+              conversationId={conversationId}
+              initialName={heroName || spaceName || ''}
+              initialAvatar={
+                heroAvatar ||
+                memberAvatar ||
+                resolvedSpaceAvatars[0] ||
+                deriveMemberBotAvatar(spaceId || 'bot')
+              }
+              onOpenLoadout={() => {
+                setDetailsTab('collection');
+              }}
+              onSaved={({ name, avatar }) => {
+                setHeroName(name);
+                setHeroAvatar(avatar);
+                props.api.setTitle(COPY.assistantDetailsButton);
+              }}
+            />
+          ) : null}
+        </>
       ) : null}
 
-      {detailsTab === 'collection' ? (
+      {activeAssetSurface !== null ? (
         <div
           className={cn(
             'collaboration-group-details-body collaboration-assets-body',
@@ -1324,64 +1483,117 @@ export function CollaborationSpaceCollectionDockviewPanel(
               const files = Array.from(event.target.files ?? []);
               event.target.value = '';
               if (files.length > 0) {
-                setAssetTab('collection');
+                if (isAssistant) {
+                  setDetailsTab('tasks');
+                  setTasksSubTab('collection');
+                } else {
+                  setAssetTab('collection');
+                }
                 void handleAddFiles(files);
               }
             }}
           />
 
+          {activeAssetSurface === 'assistant_memory' && memberId ? (
+            <div
+              className="mx-3 mt-2 flex items-center justify-between gap-2 rounded-[var(--radius)] border border-[var(--border-subtle)] bg-[var(--surface-control-solid)]/40 px-2.5 py-2 text-xs"
+              data-testid="bot-memory-enabled-bar"
+            >
+              <div className="min-w-0">
+                <div className="font-medium text-foreground">
+                  启用记忆（Layer 5 自动注入）
+                </div>
+                {botMemoryLoadError ? (
+                  <div
+                    className="text-[11px] text-destructive"
+                    data-testid="bot-memory-load-error"
+                  >
+                    {botMemoryLoadError}
+                  </div>
+                ) : !botMemoryLoaded ? (
+                  <div className="text-[11px] text-muted-foreground">
+                    正在加载记忆开关状态…
+                  </div>
+                ) : (
+                  <div className="text-[11px] text-muted-foreground">
+                    {botMemoryEnabled
+                      ? '每次对话自动注入短记忆事实，并提供长主题笔记按需检索索引'
+                      : '已暂停注入（已存记忆与主题仍保留，重新勾选即可恢复）'}
+                  </div>
+                )}
+              </div>
+              <input
+                type="checkbox"
+                checked={botMemoryLoaded ? botMemoryEnabled : false}
+                disabled={
+                  botMemorySaving ||
+                  !botMemoryLoaded ||
+                  Boolean(botMemoryLoadError)
+                }
+                aria-label="启用记忆（Layer 5 自动注入）"
+                data-testid="bot-memory-enabled-checkbox"
+                onChange={(event) => {
+                  void handleToggleBotMemoryEnabled(event.target.checked);
+                }}
+                className={cn(
+                  'h-4 w-4 shrink-0 rounded border-muted-foreground/40 accent-primary',
+                  botMemorySaving ||
+                    !botMemoryLoaded ||
+                    Boolean(botMemoryLoadError)
+                    ? 'cursor-not-allowed opacity-50'
+                    : 'cursor-pointer'
+                )}
+              />
+            </div>
+          ) : null}
+
           <div
             className="collaboration-assets-toolbar"
             data-testid="collaboration-assets-toolbar"
           >
-            <SegmentedControl
-              value={assetTab}
-              onChange={(val) => {
-                setAssetTab(
-                  val as 'loadout' | 'memory' | 'topics' | 'collection'
-                );
-                setShowJournal(false);
-              }}
-              label="资产分类"
-              size="sm"
-              className="collaboration-compact-segmented collaboration-assets-segmented"
-              data-testid="collaboration-assets-segmented"
-            >
-              {isAssistant && memberId ? (
+            {activeAssetSurface !== 'assistant_collection' ? (
+              <SegmentedControl
+                value={effectiveAssetTab}
+                onChange={(val) => {
+                  setAssetTab(val as 'memory' | 'topics' | 'collection');
+                  setShowJournal(false);
+                }}
+                label="资产分类"
+                size="sm"
+                className="collaboration-compact-segmented collaboration-assets-segmented"
+                data-testid="collaboration-assets-segmented"
+              >
                 <SegmentedControlItem
-                  value="loadout"
-                  label="装备"
-                  icon={
-                    <SlidersHorizontal
-                      className="h-3.5 w-3.5"
-                      aria-hidden="true"
-                    />
-                  }
-                  data-testid="collaboration-assets-tab-loadout"
+                  value="memory"
+                  label="记忆"
+                  icon={<Brain className="h-3.5 w-3.5" aria-hidden="true" />}
+                  data-testid="collaboration-assets-tab-memory"
                 />
-              ) : null}
-              <SegmentedControlItem
-                value="memory"
-                label="记忆"
-                icon={<Brain className="h-3.5 w-3.5" aria-hidden="true" />}
-                data-testid="collaboration-assets-tab-memory"
-              />
-              <SegmentedControlItem
-                value="topics"
-                label="主题"
-                icon={<BookOpen className="h-3.5 w-3.5" aria-hidden="true" />}
-                data-testid="collaboration-assets-tab-topics"
-              />
-              <SegmentedControlItem
-                value="collection"
-                label="收藏"
-                icon={<Bookmark className="h-3.5 w-3.5" aria-hidden="true" />}
-                data-testid="collaboration-assets-tab-collection"
-              />
-            </SegmentedControl>
+                <SegmentedControlItem
+                  value="topics"
+                  label="主题"
+                  icon={<BookOpen className="h-3.5 w-3.5" aria-hidden="true" />}
+                  data-testid="collaboration-assets-tab-topics"
+                />
+                {activeAssetSurface === 'group_all' ? (
+                  <SegmentedControlItem
+                    value="collection"
+                    label="收藏"
+                    icon={
+                      <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
+                    }
+                    data-testid="collaboration-assets-tab-collection"
+                  />
+                ) : null}
+              </SegmentedControl>
+            ) : (
+              <span className="text-xs font-medium text-muted-foreground">
+                项目资料与收藏附件
+              </span>
+            )}
 
             <div className="collaboration-assets-toolbar-actions">
-              {assetTab === 'loadout' ? null : assetTab === 'memory' ? (
+              {effectiveAssetTab === 'memory' ? (
                 <>
                   <span
                     className={cn(
@@ -1418,7 +1630,7 @@ export function CollaborationSpaceCollectionDockviewPanel(
                     添加
                   </Button>
                 </>
-              ) : assetTab === 'topics' ? (
+              ) : effectiveAssetTab === 'topics' ? (
                 <Button
                   type="button"
                   variant="ghost"
@@ -1499,75 +1711,7 @@ export function CollaborationSpaceCollectionDockviewPanel(
             className="collaboration-collection-list"
             data-testid="collaboration-collection-list"
           >
-            {assetTab === 'loadout' && isAssistant && memberId ? (
-              <div className="px-3 py-2">
-                <AssistantDetailsLoadoutTab
-                  key={`${memberId}:${workspaceId ?? ''}:${conversationId ?? ''}`}
-                  memberId={memberId}
-                  conversationId={conversationId}
-                  workspaceId={workspaceId}
-                  memoryEnabledOverride={
-                    botMemoryLoaded ? botMemoryEnabled : null
-                  }
-                  onMemoryEnabledChange={handleLoadoutMemoryEnabledChange}
-                />
-              </div>
-            ) : null}
-
-            {assetTab === 'memory' && isAssistant && memberId ? (
-              <div
-                className="mx-3 mt-2 flex items-center justify-between gap-2 rounded-[var(--radius)] border border-[var(--border-subtle)] bg-[var(--surface-control-solid)]/40 px-2.5 py-2 text-xs"
-                data-testid="bot-memory-enabled-bar"
-              >
-                <div className="min-w-0">
-                  <div className="font-medium text-foreground">
-                    启用记忆（Layer 5 自动注入）
-                  </div>
-                  {botMemoryLoadError ? (
-                    <div
-                      className="text-[11px] text-destructive"
-                      data-testid="bot-memory-load-error"
-                    >
-                      {botMemoryLoadError}
-                    </div>
-                  ) : !botMemoryLoaded ? (
-                    <div className="text-[11px] text-muted-foreground">
-                      正在加载记忆开关状态…
-                    </div>
-                  ) : (
-                    <div className="text-[11px] text-muted-foreground">
-                      {botMemoryEnabled
-                        ? '每次对话自动注入该 Bot 在当前项目的相关记忆与事实'
-                        : '已暂停注入（已存记忆仍保留，重新勾选即可恢复）'}
-                    </div>
-                  )}
-                </div>
-                <input
-                  type="checkbox"
-                  checked={botMemoryLoaded ? botMemoryEnabled : false}
-                  disabled={
-                    botMemorySaving ||
-                    !botMemoryLoaded ||
-                    Boolean(botMemoryLoadError)
-                  }
-                  aria-label="启用记忆（Layer 5 自动注入）"
-                  data-testid="bot-memory-enabled-checkbox"
-                  onChange={(event) => {
-                    void handleToggleBotMemoryEnabled(event.target.checked);
-                  }}
-                  className={cn(
-                    'h-4 w-4 shrink-0 rounded border-muted-foreground/40 accent-primary',
-                    botMemorySaving ||
-                      !botMemoryLoaded ||
-                      Boolean(botMemoryLoadError)
-                      ? 'cursor-not-allowed opacity-50'
-                      : 'cursor-pointer'
-                  )}
-                />
-              </div>
-            ) : null}
-
-            {assetTab === 'memory' && addFactOpen ? (
+            {effectiveAssetTab === 'memory' && addFactOpen ? (
               <div
                 className="collaboration-collection-add-form"
                 data-testid="collaboration-memory-add-fact-form"
@@ -1634,7 +1778,7 @@ export function CollaborationSpaceCollectionDockviewPanel(
               </div>
             ) : null}
 
-            {assetTab === 'topics' && addTopicOpen ? (
+            {effectiveAssetTab === 'topics' && addTopicOpen ? (
               <div
                 className="collaboration-collection-add-form"
                 data-testid="collaboration-memory-add-topic-form"
@@ -1695,7 +1839,7 @@ export function CollaborationSpaceCollectionDockviewPanel(
               </div>
             ) : null}
 
-            {assetTab === 'collection' && addFormOpen ? (
+            {effectiveAssetTab === 'collection' && addFormOpen ? (
               <div
                 className="collaboration-collection-add-form"
                 data-testid="collaboration-collection-add-form"
@@ -1746,7 +1890,7 @@ export function CollaborationSpaceCollectionDockviewPanel(
                 </div>
               </div>
             ) : null}
-            {assetTab === 'memory' ? (
+            {effectiveAssetTab === 'memory' ? (
               showJournal ? (
                 <section
                   className="collaboration-memory-facts-card"
@@ -1943,7 +2087,7 @@ export function CollaborationSpaceCollectionDockviewPanel(
                   <span>暂无记忆</span>
                 </div>
               )
-            ) : assetTab === 'topics' ? (
+            ) : effectiveAssetTab === 'topics' ? (
               memoryTopics.length > 0 ? (
                 <section
                   className="collaboration-memory-facts-card"
@@ -2085,7 +2229,7 @@ export function CollaborationSpaceCollectionDockviewPanel(
                   <span>暂无主题</span>
                 </div>
               )
-            ) : assetTab !== 'collection' ? null : loading ? (
+            ) : effectiveAssetTab !== 'collection' ? null : loading ? (
               <p className="collaboration-preview-empty">
                 {i18n.t('panels:ui.collection.loading')}
               </p>
@@ -2605,7 +2749,7 @@ export function CollaborationSpaceCollectionDockviewPanel(
             )}
           </div>
 
-          {assetTab === 'collection' ? (
+          {effectiveAssetTab === 'collection' ? (
             <div
               role="button"
               tabIndex={0}

@@ -231,7 +231,6 @@ export const MemberPanel = memo(function MemberPanel({
                             onOpenBotSettings: () => {
                               openAssistantDetailsForMember?.(member, {
                                 initialTab: 'collection',
-                                initialAssetTab: 'loadout',
                               });
                             },
                             onBindPulseTrigger: () => {
