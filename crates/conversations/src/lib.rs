@@ -5,6 +5,7 @@
 //! db→agents reverse dependency is now gone). `crates/db` is a dumb storage layer;
 //! this crate owns the folding of the event log into timeline projections.
 
+pub mod asset_registry;
 pub mod bundle;
 pub mod capability_catalog;
 pub mod checkpoint_safety;

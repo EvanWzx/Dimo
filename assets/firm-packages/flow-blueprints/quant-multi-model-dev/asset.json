@@ -1,0 +1,65 @@
+{
+  "schema_version": "1.0",
+  "id": "local/flow_blueprint/quant-multi-model-dev@1.0.0",
+  "kind": "flow_blueprint",
+  "title": "多模型量化研发协作范式",
+  "summary": "覆盖调研规划、架构圆桌、隔离开发与独立只读审查的四阶段研发范式，出口强制经过人工审批门。",
+  "trigger_hint": "适用于需要多模型分工、架构先于落码、独立只读复核的量化策略或研究工程项目。",
+  "engine_tier": "orchestrator_standard",
+  "domain_pack_refs": [
+    "local/domain_pack/quant-risk-guard@1.0.0"
+  ],
+  "stages": [
+    {
+      "stage_key": "research_plan",
+      "name": "调研与方案简报",
+      "role_refs": [
+        "local/role/quant-architect@1.0.0"
+      ],
+      "engine_tier": "reasoning_high",
+      "requires_user_gate": false,
+      "exit_contract": [
+        "00-brief.md",
+        "假设与边界清单"
+      ]
+    },
+    {
+      "stage_key": "architecture_council",
+      "name": "多模型架构圆桌",
+      "role_refs": [
+        "local/role/quant-architect@1.0.0",
+        "local/role/independent-reviewer@1.0.0"
+      ],
+      "engine_tier": "architecture_council",
+      "requires_user_gate": true,
+      "exit_contract": [
+        "01-discussion.md",
+        "02-decision.md"
+      ]
+    },
+    {
+      "stage_key": "isolated_implementation",
+      "name": "独立工作树开发实现",
+      "role_refs": [],
+      "engine_tier": "coding_fast",
+      "requires_user_gate": false,
+      "exit_contract": [
+        "代码变更与单元测试输出",
+        "文档同步更新"
+      ]
+    },
+    {
+      "stage_key": "independent_review",
+      "name": "独立只读审查与验收",
+      "role_refs": [
+        "local/role/independent-reviewer@1.0.0"
+      ],
+      "engine_tier": "reasoning_review",
+      "requires_user_gate": true,
+      "exit_contract": [
+        "P0/P1 缺陷清零审查结论",
+        "脱敏复盘候选项"
+      ]
+    }
+  ]
+}

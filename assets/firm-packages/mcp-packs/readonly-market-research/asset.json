@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0",
+  "id": "local/mcp_pack/readonly-market-research@1.0.0",
+  "kind": "mcp_pack",
+  "title": "只读行情与研报检索 MCP 组",
+  "summary": "声明只读数据查询类 MCP 标签集合，禁止绑定任何交易下单或文件写入类工具。",
+  "trigger_hint": "供只读研究/风控/架构顾问角色按标签匹配本机已安装的只读 MCP 服务。",
+  "engine_tier": "reasoning_review",
+  "read_only": true,
+  "mcp_tags": [
+    "readonly_market_data",
+    "readonly_research_search",
+    "readonly_docs_lookup"
+  ],
+  "forbidden_capabilities": [
+    "broker_order_submit",
+    "filesystem_write",
+    "shell_exec"
+  ]
+}

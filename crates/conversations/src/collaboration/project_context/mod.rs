@@ -37,6 +37,7 @@ pub struct UpdateMemberProfile {
     pub project_id: Option<Option<String>>,
     pub department: Option<Department>,
     pub engine_profile_id: Option<Option<String>>,
+    pub mounted_domain_packs: Option<Vec<String>>,
     pub mounted_skills: Option<Vec<String>>,
     pub mounted_mcps: Option<Vec<String>>,
     pub memory_enabled: Option<bool>,
@@ -50,6 +51,7 @@ pub struct FiveLayerContextInput<'a> {
     pub department: Department,
     pub write_access: WriteAccess,
     pub mounted_domain_packs: &'a [String],
+    pub domain_pack_summaries: &'a [crate::asset_registry::DomainPackL0L1Summary],
     pub mounted_skills: &'a [String],
     pub mounted_mcps: &'a [String],
     pub project_context: Option<&'a ProjectContextView>,
@@ -523,6 +525,7 @@ fn member_profile_from_row(
         Option<String>,
         String,
         String,
+        String,
         i64,
     ),
 ) -> MemberProfileView {
@@ -531,6 +534,7 @@ fn member_profile_from_row(
         department_raw,
         write_access_raw,
         engine_profile_id,
+        mounted_domain_packs_json,
         mounted_skills_json,
         mounted_mcps_json,
         memory_enabled_int,
@@ -545,6 +549,7 @@ fn member_profile_from_row(
         department,
         write_access,
         engine_profile_id: sanitize_opt_string(engine_profile_id),
+        mounted_domain_packs: parse_json_string_array(&mounted_domain_packs_json),
         mounted_skills: parse_json_string_array(&mounted_skills_json),
         mounted_mcps: parse_json_string_array(&mounted_mcps_json),
         memory_enabled: memory_enabled_int != 0,
@@ -564,6 +569,7 @@ async fn load_member_profile_in_tx(
             Option<String>,
             String,
             String,
+            String,
             i64,
         ),
     >(
@@ -571,6 +577,7 @@ async fn load_member_profile_in_tx(
                   department,
                   write_access,
                   engine_profile_id,
+                  mounted_domain_packs_json,
                   mounted_skills_json,
                   mounted_mcps_json,
                   memory_enabled
@@ -604,6 +611,7 @@ pub async fn load_member_profile(
             Option<String>,
             String,
             String,
+            String,
             i64,
         ),
     >(
@@ -611,6 +619,7 @@ pub async fn load_member_profile(
                   department,
                   write_access,
                   engine_profile_id,
+                  mounted_domain_packs_json,
                   mounted_skills_json,
                   mounted_mcps_json,
                   memory_enabled
@@ -727,6 +736,10 @@ pub async fn update_member_profile_with_write_access(
         Some(v) => sanitize_opt_string(v),
         None => existing.engine_profile_id,
     };
+    let mounted_domain_packs = match patch.mounted_domain_packs {
+        Some(v) => sanitize_string_list(v),
+        None => existing.mounted_domain_packs,
+    };
     let mounted_skills = match patch.mounted_skills {
         Some(v) => sanitize_string_list(v),
         None => existing.mounted_skills,
@@ -737,6 +750,8 @@ pub async fn update_member_profile_with_write_access(
     };
     let memory_enabled = patch.memory_enabled.unwrap_or(existing.memory_enabled);
 
+    let domain_packs_json = serde_json::to_string(&mounted_domain_packs)
+        .map_err(|e| CollaborationError::new("internal", e.to_string()))?;
     let skills_json = serde_json::to_string(&mounted_skills)
         .map_err(|e| CollaborationError::new("internal", e.to_string()))?;
     let mcps_json = serde_json::to_string(&mounted_mcps)
@@ -748,6 +763,7 @@ pub async fn update_member_profile_with_write_access(
                project_id = ?,
                department = ?,
                engine_profile_id = ?,
+               mounted_domain_packs_json = ?,
                mounted_skills_json = ?,
                mounted_mcps_json = ?,
                memory_enabled = ?
@@ -757,6 +773,7 @@ pub async fn update_member_profile_with_write_access(
     .bind(project_id.as_deref())
     .bind(department.as_str())
     .bind(engine_profile_id.as_deref())
+    .bind(&domain_packs_json)
     .bind(&skills_json)
     .bind(&mcps_json)
     .bind(if memory_enabled { 1_i64 } else { 0_i64 })
@@ -805,16 +822,52 @@ fn format_layer_2_desk_stage(desk: &DeskStageContext) -> String {
     lines.join("\n")
 }
 
+/// Conservative agent-agnostic token estimator used by host-side context previews.
+/// Counts CJK / non-ASCII runes at ~1.5 chars/token and ASCII characters at ~4 chars/token.
+pub fn estimate_tokens(text: &str) -> u32 {
+    if text.is_empty() {
+        return 0;
+    }
+    let mut ascii_chars: usize = 0;
+    let mut non_ascii_chars: usize = 0;
+    for ch in text.chars() {
+        if ch.is_ascii() {
+            ascii_chars += 1;
+        } else {
+            non_ascii_chars += 1;
+        }
+    }
+    let ascii_tokens = ascii_chars.div_ceil(4);
+    let non_ascii_tokens = (non_ascii_chars * 2).div_ceil(3);
+    (ascii_tokens + non_ascii_tokens).min(u32::MAX as usize) as u32
+}
+
+fn merge_domain_packs(member_packs: &[String], project_packs: &[String]) -> Vec<String> {
+    let mut merged = Vec::new();
+    for item in member_packs.iter().chain(project_packs.iter()) {
+        let trimmed = item.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if !merged.iter().any(|existing: &String| existing == trimmed) {
+            merged.push(trimmed.to_string());
+        }
+    }
+    merged
+}
+
 fn format_layer_3_loadout(
     department: Department,
     write_access: WriteAccess,
     mounted_domain_packs: &[String],
+    domain_pack_summaries: &[crate::asset_registry::DomainPackL0L1Summary],
     mounted_skills: &[String],
     mounted_mcps: &[String],
 ) -> String {
     let has_custom_signal = department != Department::Custom
         || write_access.is_read_only()
         || !mounted_domain_packs.is_empty()
+        || !domain_pack_summaries.is_empty()
         || !mounted_skills.is_empty()
         || !mounted_mcps.is_empty();
     if !has_custom_signal {
@@ -832,7 +885,30 @@ fn format_layer_3_loadout(
     } else {
         lines.push(format!("- 写入权限（WriteAccess）：{}", write_access.as_str()));
     }
-    if !mounted_domain_packs.is_empty() {
+    if !domain_pack_summaries.is_empty() {
+        lines.push("- 挂载领域包（DomainPack · L0/L1 渐进披露索引，按需查详细清单）：".to_string());
+        for pack in domain_pack_summaries {
+            let mut parts = vec![format!("{}（{}）：{}", pack.title, pack.id, pack.summary_l0)];
+            if let Some(trigger) = pack
+                .trigger_hint_l1
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                parts.push(format!("适用条件：{trigger}"));
+            }
+            if !pack.skill_refs.is_empty() {
+                parts.push(format!("关联技能：{}", pack.skill_refs.join(", ")));
+            }
+            if !pack.mcp_tags.is_empty() {
+                parts.push(format!("MCP标签：{}", pack.mcp_tags.join(", ")));
+            }
+            if pack.checklist_count > 0 {
+                parts.push(format!("核查项：{} 条", pack.checklist_count));
+            }
+            lines.push(format!("  * {}", parts.join(" | ")));
+        }
+    } else if !mounted_domain_packs.is_empty() {
         lines.push(format!(
             "- 挂载领域包（DomainPack）：{}",
             mounted_domain_packs.join(", ")
@@ -919,6 +995,7 @@ pub fn assemble_five_layer_context(
         input.department,
         input.write_access,
         input.mounted_domain_packs,
+        input.domain_pack_summaries,
         input.mounted_skills,
         input.mounted_mcps,
     );
@@ -932,42 +1009,48 @@ pub fn assemble_five_layer_context(
         .unwrap_or_default()
         .to_string();
 
+    let make_layer = |layer: u8, key: &str, title: &str, content: &str, exportable: bool| {
+        ContextLayerPreview {
+            layer,
+            key: key.to_string(),
+            title: title.to_string(),
+            content: content.to_string(),
+            exportable,
+            char_count: content.chars().count().min(u32::MAX as usize) as u32,
+            estimated_tokens: estimate_tokens(content),
+        }
+    };
+
     let layers = vec![
-        ContextLayerPreview {
-            layer: 1,
-            key: "role".to_string(),
-            title: "Layer 1 · 岗位职责 (Role)".to_string(),
-            content: layer1_content.clone(),
-            exportable: true,
-        },
-        ContextLayerPreview {
-            layer: 2,
-            key: "desk_stage".to_string(),
-            title: "Layer 2 · 阶段纪律 (DeskStage)".to_string(),
-            content: layer2_content.clone(),
-            exportable: true,
-        },
-        ContextLayerPreview {
-            layer: 3,
-            key: "loadout".to_string(),
-            title: "Layer 3 · 岗位装备与权限 (Loadout)".to_string(),
-            content: layer3_content.clone(),
-            exportable: true,
-        },
-        ContextLayerPreview {
-            layer: 4,
-            key: "project_context".to_string(),
-            title: "Layer 4 · 项目私有上下文 (ProjectContext)".to_string(),
-            content: layer4_content.clone(),
-            exportable: false,
-        },
-        ContextLayerPreview {
-            layer: 5,
-            key: "memory".to_string(),
-            title: "Layer 5 · 项目动态记忆 (Memory)".to_string(),
-            content: layer5_content.clone(),
-            exportable: false,
-        },
+        make_layer(1, "role", "Layer 1 · 岗位职责 (Role)", &layer1_content, true),
+        make_layer(
+            2,
+            "desk_stage",
+            "Layer 2 · 阶段纪律 (DeskStage)",
+            &layer2_content,
+            true,
+        ),
+        make_layer(
+            3,
+            "loadout",
+            "Layer 3 · 岗位装备与权限 (Loadout)",
+            &layer3_content,
+            true,
+        ),
+        make_layer(
+            4,
+            "project_context",
+            "Layer 4 · 项目私有上下文 (ProjectContext)",
+            &layer4_content,
+            false,
+        ),
+        make_layer(
+            5,
+            "memory",
+            "Layer 5 · 项目动态记忆 (Memory)",
+            &layer5_content,
+            false,
+        ),
     ];
 
     let structured =
@@ -1021,25 +1104,36 @@ pub async fn assemble_conversation_prompt_layers(
         None => None,
     };
 
-    let (department, mounted_skills, mounted_mcps) = match &profile {
+    let (department, member_domain_packs, mounted_skills, mounted_mcps) = match &profile {
         Some(p) => (
             p.department,
+            p.mounted_domain_packs.as_slice(),
             p.mounted_skills.as_slice(),
             p.mounted_mcps.as_slice(),
         ),
-        None => (Department::Custom, &[][..], &[][..]),
+        None => (Department::Custom, &[][..], &[][..], &[][..]),
     };
-    let mounted_domain_packs = project_context
+    let project_domain_packs = project_context
         .as_ref()
         .map(|ctx| ctx.mounted_domain_packs.as_slice())
         .unwrap_or(&[]);
+    let merged_domain_packs = merge_domain_packs(member_domain_packs, project_domain_packs);
+    let domain_pack_summaries =
+        crate::asset_registry::resolve_domain_pack_summaries(pool, &merged_domain_packs)
+            .await
+            .unwrap_or_default();
+    let active_domain_pack_ids: Vec<String> = domain_pack_summaries
+        .iter()
+        .map(|s| s.id.clone())
+        .collect();
 
     let (_, assembled) = assemble_five_layer_context(FiveLayerContextInput {
         role_persona,
         desk_context,
         department,
         write_access: effective_write_access,
-        mounted_domain_packs,
+        mounted_domain_packs: &active_domain_pack_ids,
+        domain_pack_summaries: &domain_pack_summaries,
         mounted_skills,
         mounted_mcps,
         project_context: project_context.as_ref(),
@@ -1149,22 +1243,36 @@ pub async fn preview_member_five_layer_context(
         }
     };
 
-    let mounted_domain_packs = project_context
+    let project_domain_packs = project_context
         .as_ref()
         .map(|ctx| ctx.mounted_domain_packs.as_slice())
         .unwrap_or(&[]);
+    let merged_domain_packs =
+        merge_domain_packs(&profile.mounted_domain_packs, project_domain_packs);
+    let domain_pack_summaries =
+        crate::asset_registry::resolve_domain_pack_summaries(pool, &merged_domain_packs)
+            .await
+            .unwrap_or_default();
+    let active_domain_pack_ids: Vec<String> = domain_pack_summaries
+        .iter()
+        .map(|s| s.id.clone())
+        .collect();
 
     let (layers, assembled_prompt) = assemble_five_layer_context(FiveLayerContextInput {
         role_persona: role_persona.as_deref(),
         desk_context: None,
         department: profile.department,
         write_access: effective_write_access,
-        mounted_domain_packs,
+        mounted_domain_packs: &active_domain_pack_ids,
+        domain_pack_summaries: &domain_pack_summaries,
         mounted_skills: &profile.mounted_skills,
         mounted_mcps: &profile.mounted_mcps,
         project_context: project_context.as_ref(),
         memory_context: memory_context.as_deref(),
     });
+
+    let total_char_count = assembled_prompt.chars().count().min(u32::MAX as usize) as u32;
+    let total_estimated_tokens = estimate_tokens(&assembled_prompt);
 
     Ok(AssembledContextPreview {
         member_id: member_id.to_string(),
@@ -1173,6 +1281,8 @@ pub async fn preview_member_five_layer_context(
         write_access: effective_write_access,
         layers,
         assembled_prompt,
+        total_char_count,
+        total_estimated_tokens,
     })
 }
 

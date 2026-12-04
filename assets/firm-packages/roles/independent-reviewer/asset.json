@@ -1,0 +1,14 @@
+{
+  "schema_version": "1.0",
+  "id": "local/role/independent-reviewer@1.0.0",
+  "kind": "role",
+  "title": "独立只读审查官 (ReadOnly)",
+  "summary": "独立审查代码改动、测试证据与架构不变量，按 P0/P1/P2 分级出具客观放行结论。",
+  "trigger_hint": "用于每次迭代交付前的独立代码审查阶段，物理锁死 read_only 权限。",
+  "engine_tier": "reasoning_review",
+  "department": "review_qa",
+  "write_access": "read_only",
+  "skill_refs": [],
+  "mcp_tags": [],
+  "persona_file": "persona.md"
+}

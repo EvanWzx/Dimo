@@ -1,0 +1,14 @@
+{
+  "schema_version": "1.0",
+  "id": "local/skill/factor-backtest-audit@1.0.0",
+  "kind": "skill",
+  "title": "因子与回测防泄漏审计技能",
+  "summary": "提供时间截面点位（Point-in-Time）核验、样本外切分与撮合成本核对的系统化方法。",
+  "trigger_hint": "在编写或审查特征工程、信号回测脚本、绩效归因报告时触发。",
+  "engine_tier": "reasoning_review",
+  "instructions_summary": [
+    "核对所有基本面与行情字段均使用公告日/可用时间戳而非报告期期末日期",
+    "核对标准化/去极值统计量仅在训练窗口内拟合后应用至验证集",
+    "输出敏感性分析表（手续费、滑点、换手率、最大回撤与样本外夏普）"
+  ]
+}

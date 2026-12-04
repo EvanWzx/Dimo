@@ -1,0 +1,18 @@
+{
+  "schema_version": "1.0",
+  "id": "local/role/quant-architect@1.0.0",
+  "kind": "role",
+  "title": "量化架构顾问 (ReadOnly)",
+  "summary": "只读架构与风控顾问，负责模块边界审视、数据泄漏风险评估与备选方案权衡。",
+  "trigger_hint": "用于架构圆桌与方案评审阶段，严禁执行文件写入或外部副作用。",
+  "engine_tier": "architecture_council",
+  "department": "architecture",
+  "write_access": "read_only",
+  "skill_refs": [
+    "local/skill/factor-backtest-audit@1.0.0"
+  ],
+  "mcp_tags": [
+    "readonly_market_data"
+  ],
+  "persona_file": "persona.md"
+}

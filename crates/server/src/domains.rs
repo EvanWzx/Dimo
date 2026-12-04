@@ -1,3 +1,5 @@
+#[path = "domains/asset_packages.rs"]
+mod asset_packages;
 #[path = "domains/automation_and_projects.rs"]
 mod automation_and_projects;
 #[path = "domains/plugins_catalog.rs"]
@@ -737,6 +739,13 @@ impl ApplicationDomainPort for ServerApplicationDomains {
             return crate::host::events::bind_host_events(
                 self.events.clone(),
                 Box::pin(self.execute_pulse_command(principal, command, args)),
+            )
+            .await;
+        }
+        if asset_packages::is_asset_package_domain_command(command) {
+            return crate::host::events::bind_host_events(
+                self.events.clone(),
+                Box::pin(self.execute_asset_package_command(command, args)),
             )
             .await;
         }

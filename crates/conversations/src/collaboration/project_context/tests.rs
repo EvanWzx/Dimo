@@ -46,6 +46,7 @@ fn five_layer_context_order_is_deterministic_and_keeps_legacy_plain_format_when_
         department: Department::Custom,
         write_access: WriteAccess::WriteIsolated,
         mounted_domain_packs: &[],
+        domain_pack_summaries: &[],
         mounted_skills: &[],
         mounted_mcps: &[],
         project_context: None,
@@ -79,6 +80,7 @@ fn five_layer_context_order_is_deterministic_and_keeps_legacy_plain_format_when_
         department: Department::Architecture,
         write_access: WriteAccess::ReadOnly,
         mounted_domain_packs: &proj.mounted_domain_packs,
+        domain_pack_summaries: &[],
         mounted_skills: &skills,
         mounted_mcps: &mcps,
         project_context: Some(&proj),
@@ -508,4 +510,93 @@ async fn layer5_memory_does_not_leak_across_different_projects() {
     assert!(restored.contains("SECRET-QUANT-ACTIVITY-ALPHA"), "{restored}");
 
     let _ = crate::member_memory::delete_fact(&pool, &identity_a, created_fact.id).await;
+}
+
+#[tokio::test]
+async fn domain_pack_progressive_disclosure_and_token_estimates() {
+    let pool = setup_pool().await;
+    let project_id = Uuid::new_v4();
+    let ws_id = Uuid::new_v4();
+    let conv_id = Uuid::new_v4();
+
+    seed_project_workspace(&pool, project_id, ws_id, "QuantI3").await;
+    create_session(&pool, conv_id, ws_id, Some("RiskBot")).await;
+    let space = create_workspace_space(&pool, ws_id, "QuantI3群", Uuid::new_v4())
+        .await
+        .unwrap()
+        .space_id;
+    let seat = host_add_space_member(&pool, &space, conv_id, "风控顾问", Uuid::new_v4())
+        .await
+        .unwrap();
+    let identity_id =
+        identity_member_id_for_conversation(&pool, seat.conversation_id.as_deref())
+            .await
+            .unwrap()
+            .expect("identity_id");
+
+    // Mount builtin DomainPack directly on the Bot profile.
+    let updated = update_member_profile_with_write_access(
+        &pool,
+        &identity_id,
+        UpdateMemberProfile {
+            department: Some(Department::Architecture),
+            mounted_domain_packs: Some(vec![
+                "local/domain_pack/quant-risk-guard@1.0.0".to_string(),
+            ]),
+            ..Default::default()
+        },
+        Some(WriteAccess::ReadOnly),
+    )
+    .await
+    .expect("mount domain pack");
+    assert_eq!(
+        updated.mounted_domain_packs,
+        vec!["local/domain_pack/quant-risk-guard@1.0.0".to_string()]
+    );
+
+    let preview = preview_member_five_layer_context(&pool, &identity_id, None, Some(ws_id))
+        .await
+        .expect("preview with domain pack");
+
+    let layer3 = &preview.layers[2];
+    assert_eq!(layer3.layer, 3);
+    assert!(
+        layer3.content.contains("L0/L1 渐进披露索引"),
+        "expected progressive disclosure header: {}",
+        layer3.content
+    );
+    assert!(
+        layer3.content.contains("量化研究与风控守护领域包"),
+        "expected L0 title: {}",
+        layer3.content
+    );
+    assert!(
+        layer3.content.contains("核查项：4 条"),
+        "expected checklist count instead of full checklist dump: {}",
+        layer3.content
+    );
+    assert!(
+        !layer3.content.contains("Look-ahead Bias"),
+        "full checklist items must NOT be dumped verbatim in L0/L1 Layer 3 index"
+    );
+    assert!(layer3.char_count > 0 && layer3.estimated_tokens > 0);
+    assert!(preview.total_char_count >= layer3.char_count);
+    assert!(preview.total_estimated_tokens >= layer3.estimated_tokens);
+
+    // Disabling the DomainPack in asset_packages must remove it from Layer 3 injection.
+    let reg = crate::asset_registry::AssetRegistryService::new(pool.clone());
+    reg.set_enabled("local/domain_pack/quant-risk-guard@1.0.0", false)
+        .await
+        .expect("disable domain pack");
+    let preview_after_disable =
+        preview_member_five_layer_context(&pool, &identity_id, None, Some(ws_id))
+            .await
+            .expect("preview after disable");
+    assert!(
+        !preview_after_disable.layers[2]
+            .content
+            .contains("quant-risk-guard"),
+        "disabled DomainPack must not remain in Layer 3: {}",
+        preview_after_disable.layers[2].content
+    );
 }

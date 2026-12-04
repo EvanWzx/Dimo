@@ -1,0 +1,26 @@
+{
+  "schema_version": "1.0",
+  "id": "local/domain_pack/quant-risk-guard@1.0.0",
+  "kind": "domain_pack",
+  "title": "量化研究与风控守护领域包",
+  "summary": "防未来函数/幸存者偏差、强制样本外验证、实盘与回测隔离、以及只读风控审查核查清单。",
+  "trigger_hint": "当项目涉及因子挖掘、策略回测、组合风控、实盘交易链路或金融数据清洗时挂载。",
+  "engine_tier": "reasoning_review",
+  "role_refs": [
+    "local/role/quant-architect@1.0.0",
+    "local/role/independent-reviewer@1.0.0"
+  ],
+  "skill_refs": [
+    "local/skill/factor-backtest-audit@1.0.0"
+  ],
+  "mcp_tags": [
+    "readonly_market_data",
+    "readonly_research_search"
+  ],
+  "checklist": [
+    "检查所有特征与标签对齐是否存在前视偏差（Look-ahead Bias）",
+    "确认回测区间严格拆分样本内（IS）与样本外（OOS），禁止参数泄露",
+    "核验交易成本、滑点、涨跌停与停牌约束已计入撮合模拟",
+    "确认任何实盘/仿真下单与凭据读取均受只读边界与人工审批门约束"
+  ]
+}

@@ -1435,6 +1435,8 @@ impl HostCollaborationHost {
             } else {
                 None
             };
+        let mounted_domain_packs =
+            optional_string_list(input, &["mountedDomainPacks", "mounted_domain_packs"])?;
         let mounted_skills = optional_string_list(input, &["mountedSkills", "mounted_skills"])?;
         let mounted_mcps = optional_string_list(input, &["mountedMcps", "mounted_mcps"])?;
         let memory_enabled = input
@@ -1468,6 +1470,7 @@ impl HostCollaborationHost {
                     project_id,
                     department,
                     engine_profile_id,
+                    mounted_domain_packs,
                     mounted_skills,
                     mounted_mcps,
                     memory_enabled,
