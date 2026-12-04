@@ -89,4 +89,25 @@ describe('member avatar menu', () => {
     }
     expect(onBindPulseTrigger).toHaveBeenCalledTimes(1);
   });
+
+  it('shows and triggers bot-settings menu item when onOpenBotSettings is provided', () => {
+    const onOpenBotSettings = vi.fn();
+    const items = buildMemberAvatarMenuItems({
+      nickname: '架构师',
+      color: 'var(--primary)',
+      memberId: 'mem-arch',
+      onMention: vi.fn(),
+      onOpenPrivateChat: vi.fn(),
+      onOpenSession: vi.fn(),
+      onOpenBotSettings,
+    });
+    const settingsItem = items.find(
+      (item) => item.type !== 'separator' && item.id === 'bot-settings'
+    );
+    expect(settingsItem).toBeDefined();
+    if (settingsItem && 'onSelect' in settingsItem) {
+      settingsItem.onSelect?.();
+    }
+    expect(onOpenBotSettings).toHaveBeenCalledTimes(1);
+  });
 });

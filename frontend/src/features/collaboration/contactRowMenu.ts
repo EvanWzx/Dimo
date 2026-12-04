@@ -9,6 +9,7 @@ import {
   Pencil,
   Pin,
   PinOff,
+  SlidersHorizontal,
   Trash2,
   UserMinus,
   Zap,
@@ -31,6 +32,7 @@ export type ContactRowMenuCopy = {
   markUnread: string;
   markRead: string;
   renameAssistant: string;
+  botSettings?: string;
   renameGroup: string;
   copyThreadId: string;
   createPulseTrigger?: string;
@@ -59,6 +61,9 @@ export const CONTACT_ROW_MENU_COPY: ContactRowMenuCopy = {
   },
   get renameAssistant() {
     return i18n.t('panels:contactRowMenu.renameAssistant');
+  },
+  get botSettings() {
+    return i18n.t('panels:contactRowMenu.botSettings', 'Bot 设置');
   },
   get renameGroup() {
     return i18n.t('panels:contactRowMenu.renameGroup');
@@ -97,6 +102,7 @@ export type BuildContactRowMenuInput = {
   onPin: () => void;
   onMove?: (sectionId: string) => void;
   onToggleUnread: () => void;
+  onOpenBotSettings?: () => void;
   onRename: () => void;
   onCopyId: () => void;
   onCreatePulseTrigger?: () => void;
@@ -117,6 +123,7 @@ export function buildContactRowMenuItems({
   onPin,
   onMove,
   onToggleUnread,
+  onOpenBotSettings,
   onRename,
   onCopyId,
   onCreatePulseTrigger,
@@ -158,6 +165,16 @@ export function buildContactRowMenuItems({
       onSelect: onToggleUnread,
     },
     { type: 'separator', id: 'sep-rename' },
+    ...(entry.type === 'direct' && onOpenBotSettings
+      ? [
+          {
+            id: 'bot-settings',
+            label: copy.botSettings ?? CONTACT_ROW_MENU_COPY.botSettings!,
+            icon: SlidersHorizontal,
+            onSelect: onOpenBotSettings,
+          } satisfies ProductContextMenuItem,
+        ]
+      : []),
     {
       id: 'rename',
       label: entry.type === 'direct' ? copy.renameAssistant : copy.renameGroup,

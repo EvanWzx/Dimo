@@ -23,6 +23,7 @@ const MEMBER_PANEL_PICK_KEYS = [
   'listAvatarOutline',
   'listAvatarStyle',
   'memberAvatars',
+  'openAssistantDetailsForMember',
   'openAssistantDetailsTab',
   'openDelayedMemberPopover',
   'openPrivateChat',
@@ -58,6 +59,7 @@ export const MemberPanel = memo(function MemberPanel({
     hoveredDelayedMemberKey,
     listAvatarOutline,
     listAvatarStyle,
+    openAssistantDetailsForMember,
     openAssistantDetailsTab,
     openDelayedMemberPopover,
     openPrivateChat,
@@ -225,6 +227,12 @@ export const MemberPanel = memo(function MemberPanel({
                             },
                             onOpenSession: () => {
                               selectMemberForPreview(selected.space_id, member);
+                            },
+                            onOpenBotSettings: () => {
+                              openAssistantDetailsForMember?.(member, {
+                                initialTab: 'collection',
+                                initialAssetTab: 'loadout',
+                              });
                             },
                             onBindPulseTrigger: () => {
                               requestCollaborationPulseProposal(

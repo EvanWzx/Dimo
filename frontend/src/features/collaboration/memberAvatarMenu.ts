@@ -1,4 +1,10 @@
-import { AtSign, MessageCircle, PanelsTopLeft, Zap } from 'lucide-react';
+import {
+  AtSign,
+  MessageCircle,
+  PanelsTopLeft,
+  SlidersHorizontal,
+  Zap,
+} from 'lucide-react';
 import { Fragment, createElement, type CSSProperties } from 'react';
 import type { ProductContextMenuItem } from '@/components/context-menu/contextMenuTypes';
 import i18n from '@/i18n';
@@ -12,6 +18,7 @@ import { requestCollaborationPulseProposal } from './collaborationPulseEvents';
 export type MemberAvatarMenuCopy = {
   openPrivateChat: string;
   openSession: string;
+  botSettings?: string;
   bindPulseTrigger?: string;
 };
 
@@ -21,6 +28,9 @@ export const MEMBER_AVATAR_MENU_COPY: MemberAvatarMenuCopy = {
   },
   get openSession() {
     return i18n.t('panels:collabCopy.openSession');
+  },
+  get botSettings() {
+    return i18n.t('panels:collabCopy.botSettings', 'Bot 设置');
   },
   get bindPulseTrigger() {
     return i18n.t(
@@ -41,6 +51,7 @@ export type BuildMemberAvatarMenuInput = {
   onMention: () => void;
   onOpenPrivateChat: () => void;
   onOpenSession: () => void;
+  onOpenBotSettings?: () => void;
   onBindPulseTrigger?: () => void;
 };
 
@@ -63,6 +74,7 @@ export function buildMemberAvatarMenuItems({
   onMention,
   onOpenPrivateChat,
   onOpenSession,
+  onOpenBotSettings,
   onBindPulseTrigger,
 }: BuildMemberAvatarMenuInput): ProductContextMenuItem[] {
   const name = memberMentionMenuLabel(nickname);
@@ -103,6 +115,16 @@ export function buildMemberAvatarMenuItems({
       icon: PanelsTopLeft,
       onSelect: onOpenSession,
     },
+    ...(onOpenBotSettings
+      ? [
+          {
+            id: 'bot-settings',
+            label: copy.botSettings ?? MEMBER_AVATAR_MENU_COPY.botSettings!,
+            icon: SlidersHorizontal,
+            onSelect: onOpenBotSettings,
+          } satisfies ProductContextMenuItem,
+        ]
+      : []),
     { type: 'separator', id: 'pulse-seat-sep' },
     {
       id: 'bind-member-pulse-trigger',

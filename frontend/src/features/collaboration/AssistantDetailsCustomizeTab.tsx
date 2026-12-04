@@ -1,3 +1,4 @@
+import { SlidersHorizontal } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { AgentIcon, getAgentName } from '@/components/agents/AgentIcon';
@@ -44,12 +45,14 @@ export function AssistantDetailsCustomizeTab({
   initialName,
   initialAvatar,
   onSaved,
+  onOpenLoadout,
 }: {
   memberId: string;
   conversationId?: string | null;
   initialName: string;
   initialAvatar: MemberBotAvatarConfig;
   onSaved?: (next: { name: string; avatar: MemberBotAvatarConfig }) => void;
+  onOpenLoadout?: () => void;
 }) {
   const [name, setName] = useState(initialName);
   const [avatar, setAvatar] = useState(initialAvatar);
@@ -73,8 +76,14 @@ export function AssistantDetailsCustomizeTab({
   useEffect(() => {
     if (!memberId) return;
     let active = true;
+
     setLoading(true);
     setError('');
+    setAgentId('');
+    setModeId('');
+    setConfigValues({});
+    setPersonaPrompt('');
+
     const loadConfig = (resetLoading: boolean) => {
       if (resetLoading) setLoading(true);
       void collaborationCall<{
@@ -236,9 +245,28 @@ export function AssistantDetailsCustomizeTab({
           placeholder={COPY.personaPromptLabel}
           value={personaPrompt}
           onChange={(event) => setPersonaPrompt(event.target.value)}
-          className="min-h-[64px] px-2.5 py-1.5 text-[13px]"
+          className="min-h-[84px] px-2.5 py-1.5 text-[13px]"
         />
       </div>
+
+      {onOpenLoadout ? (
+        <div className="flex items-center justify-between gap-2 rounded-[var(--radius)] border border-[var(--border-subtle)] bg-[var(--surface-control-solid)]/30 px-2.5 py-2 text-xs text-muted-foreground">
+          <span>
+            权限、Skills / MCP、记忆开关与项目私有红线已收纳至「资产」页签
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            data-testid="customize-open-loadout-btn"
+            onClick={onOpenLoadout}
+            className="shrink-0"
+          >
+            <SlidersHorizontal className="mr-1 h-3 w-3" aria-hidden="true" />
+            前往装备
+          </Button>
+        </div>
+      ) : null}
 
       {error ? <p className="collaboration-error">{error}</p> : null}
 

@@ -20,6 +20,10 @@ vi.mock('./AssistantDetailsCustomizeTab', () => ({
   AssistantDetailsCustomizeTab: () => <div data-testid="customize-tab" />,
 }));
 
+vi.mock('./AssistantDetailsLoadoutTab', () => ({
+  AssistantDetailsLoadoutTab: () => <div data-testid="loadout-tab" />,
+}));
+
 vi.mock('./AssistantDetailsTasksTab', () => ({
   AssistantDetailsTasksTab: ({
     initialCreateKind,
@@ -405,5 +409,40 @@ describe('CollaborationSpaceCollectionDockviewPanel (Assets: Memory / Topics / C
       'data-initial-create-kind',
       ''
     );
+  });
+
+  it('disables and unchecks the memory toggle bar when member.profile.get fails', async () => {
+    collaborationCall.mockImplementation(
+      async (_cap: string, method: string) => {
+        if (method === 'member.profile.get') {
+          throw new Error('profile fetch failed');
+        }
+        if (method === 'space.listCollection') return { items: [] };
+        if (method === 'space.memory.view') {
+          return {
+            summary: { charCount: 0, budgetChars: 4000, sections: [] },
+            facts: [],
+            topics: [],
+            journal: [],
+          };
+        }
+        return {};
+      }
+    );
+
+    renderPanel({
+      variant: 'assistant',
+      spaceName: 'Moxi',
+      memberId: 'mem-moxi',
+      conversationId: 'conv-moxi',
+      initialTab: 'collection',
+      initialAssetTab: 'memory',
+    });
+
+    const errorBanner = await screen.findByTestId('bot-memory-load-error');
+    expect(errorBanner).toHaveTextContent('profile fetch failed');
+    const checkbox = screen.getByTestId('bot-memory-enabled-checkbox');
+    expect(checkbox).toBeDisabled();
+    expect(checkbox).not.toBeChecked();
   });
 });

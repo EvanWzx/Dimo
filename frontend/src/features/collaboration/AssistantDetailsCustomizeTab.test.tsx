@@ -161,4 +161,24 @@ describe('AssistantDetailsCustomizeTab', () => {
       ).toHaveTextContent('Codex');
     });
   });
+
+  it('offers a shortcut button to open the Assets -> Loadout tab', async () => {
+    const user = userEvent.setup();
+    const onOpenLoadout = vi.fn();
+    render(
+      <AssistantDetailsCustomizeTab
+        memberId="mem-a"
+        conversationId="conv-1"
+        initialName="小A"
+        initialAvatar={deriveMemberBotAvatar('小A')}
+        onOpenLoadout={onOpenLoadout}
+      />
+    );
+
+    const openLoadoutBtn = await screen.findByTestId(
+      'customize-open-loadout-btn'
+    );
+    await user.click(openLoadoutBtn);
+    expect(onOpenLoadout).toHaveBeenCalledTimes(1);
+  });
 });

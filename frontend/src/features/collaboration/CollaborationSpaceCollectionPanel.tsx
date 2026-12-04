@@ -23,10 +23,12 @@ import {
   Link2,
   Pencil,
   Plus,
+  SlidersHorizontal,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
+import type { MemberProfileView } from 'shared/types';
 
 import { AstryxMarkdown } from '@/components/NormalizedConversation/AstryxMarkdown';
 import { AttachmentFileCard } from '@/components/NormalizedConversation/attachments/AttachmentFileCard';
@@ -63,6 +65,7 @@ import {
   type MemberBotAvatarConfig,
 } from './MemberBotAvatar';
 import { AssistantDetailsCustomizeTab } from './AssistantDetailsCustomizeTab';
+import { AssistantDetailsLoadoutTab } from './AssistantDetailsLoadoutTab';
 import { AssistantDetailsSessionTab } from './AssistantDetailsSessionTab';
 import { AssistantDetailsTasksTab } from './AssistantDetailsTasksTab';
 import { GroupAvatar } from './GroupAvatar';
@@ -276,6 +279,7 @@ export type SpaceCollectionPanelParams = {
   conversationId?: string;
   memberAvatar?: MemberBotAvatarConfig;
   initialTab?: 'details' | 'collection' | 'tasks' | 'members' | 'customize';
+  initialAssetTab?: 'loadout' | 'memory' | 'topics' | 'collection';
   initialTaskCreateKind?: 'event' | 'schedule' | null;
   navigationNonce?: number;
 };
@@ -373,6 +377,7 @@ export function CollaborationSpaceCollectionDockviewPanel(
     conversationId,
     memberAvatar,
     initialTab,
+    initialAssetTab,
     initialTaskCreateKind,
     navigationNonce,
   } = props.params;
@@ -388,9 +393,31 @@ export function CollaborationSpaceCollectionDockviewPanel(
       ? { kind: initialTaskCreateKind, nonce: navigationNonce ?? 0 }
       : null
   );
+  // Unified Assets state (loadout | memory | topics | collection)
+  const [assetTab, setAssetTab] = useState<
+    'loadout' | 'memory' | 'topics' | 'collection'
+  >(() =>
+    initialAssetTab && (initialAssetTab !== 'loadout' || isAssistant)
+      ? initialAssetTab
+      : 'memory'
+  );
+  const [botMemoryEnabled, setBotMemoryEnabled] = useState(true);
+  const [botMemoryLoaded, setBotMemoryLoaded] = useState(false);
+  const [botMemoryLoadError, setBotMemoryLoadError] = useState('');
+  const [botMemorySaving, setBotMemorySaving] = useState(false);
+
+  const handleLoadoutMemoryEnabledChange = useCallback((enabled: boolean) => {
+    setBotMemoryEnabled(enabled);
+    setBotMemoryLoaded(true);
+    setBotMemoryLoadError('');
+  }, []);
+
   useEffect(() => {
     if (initialTab) {
       setDetailsTab(initialTab);
+    }
+    if (initialAssetTab && (initialAssetTab !== 'loadout' || isAssistant)) {
+      setAssetTab(initialAssetTab);
     }
     if (initialTaskCreateKind) {
       setPendingTaskCreate({
@@ -398,7 +425,90 @@ export function CollaborationSpaceCollectionDockviewPanel(
         nonce: navigationNonce ?? Date.now(),
       });
     }
-  }, [initialTab, initialTaskCreateKind, navigationNonce]);
+  }, [
+    initialAssetTab,
+    initialTab,
+    initialTaskCreateKind,
+    isAssistant,
+    navigationNonce,
+  ]);
+
+  useEffect(() => {
+    if (!isAssistant || !memberId) {
+      setBotMemoryEnabled(true);
+      setBotMemoryLoaded(false);
+      setBotMemoryLoadError('');
+      return;
+    }
+    let active = true;
+    setBotMemoryLoaded(false);
+    setBotMemoryLoadError('');
+    void collaborationCall<{ profile?: MemberProfileView | null }>(
+      'collaboration',
+      'member.profile.get',
+      { memberId }
+    )
+      .then((res) => {
+        if (!active) return;
+        if (res?.profile) {
+          setBotMemoryEnabled(res.profile.memory_enabled ?? true);
+          setBotMemoryLoaded(true);
+        } else {
+          setBotMemoryLoaded(false);
+          setBotMemoryLoadError('未加载到该 Bot 的记忆开关状态');
+        }
+      })
+      .catch((cause) => {
+        if (!active) return;
+        setBotMemoryLoaded(false);
+        setBotMemoryLoadError(surfaceErrorCopy(cause));
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAssistant, memberId]);
+
+  const handleToggleBotMemoryEnabled = useCallback(
+    async (nextEnabled: boolean) => {
+      if (
+        !isAssistant ||
+        !memberId ||
+        botMemorySaving ||
+        !botMemoryLoaded ||
+        Boolean(botMemoryLoadError)
+      ) {
+        return;
+      }
+      const previous = botMemoryEnabled;
+      setBotMemoryEnabled(nextEnabled);
+      setBotMemorySaving(true);
+      setError('');
+      try {
+        const res = await collaborationCall<{
+          profile?: MemberProfileView | null;
+        }>('collaboration', 'member.profile.update', {
+          memberId,
+          memoryEnabled: nextEnabled,
+        });
+        if (res?.profile) {
+          setBotMemoryEnabled(res.profile.memory_enabled ?? nextEnabled);
+        }
+      } catch (cause) {
+        setBotMemoryEnabled(previous);
+        setError(surfaceErrorCopy(cause));
+      } finally {
+        setBotMemorySaving(false);
+      }
+    },
+    [
+      botMemoryEnabled,
+      botMemoryLoadError,
+      botMemoryLoaded,
+      botMemorySaving,
+      isAssistant,
+      memberId,
+    ]
+  );
   const [heroName, setHeroName] = useState(spaceName ?? '');
   const [heroAvatar, setHeroAvatar] = useState<MemberBotAvatarConfig | null>(
     memberAvatar ?? null
@@ -441,10 +551,6 @@ export function CollaborationSpaceCollectionDockviewPanel(
     MemberBotAvatarConfig[] | null
   >(null);
 
-  // Unified Assets state (memory | topics | collection)
-  const [assetTab, setAssetTab] = useState<'memory' | 'topics' | 'collection'>(
-    'memory'
-  );
   const [showJournal, setShowJournal] = useState(false);
   const [memorySummary, setMemorySummary] =
     useState<SpaceMemorySummaryCard | null>(null);
@@ -1179,6 +1285,7 @@ export function CollaborationSpaceCollectionDockviewPanel(
 
       {detailsTab === 'customize' && isAssistant && memberId ? (
         <AssistantDetailsCustomizeTab
+          key={`${memberId}:${conversationId ?? ''}`}
           memberId={memberId}
           conversationId={conversationId}
           initialName={heroName || spaceName || ''}
@@ -1188,6 +1295,10 @@ export function CollaborationSpaceCollectionDockviewPanel(
             resolvedSpaceAvatars[0] ||
             deriveMemberBotAvatar(spaceId || 'bot')
           }
+          onOpenLoadout={() => {
+            setDetailsTab('collection');
+            setAssetTab('loadout');
+          }}
           onSaved={({ name, avatar }) => {
             setHeroName(name);
             setHeroAvatar(avatar);
@@ -1226,7 +1337,9 @@ export function CollaborationSpaceCollectionDockviewPanel(
             <SegmentedControl
               value={assetTab}
               onChange={(val) => {
-                setAssetTab(val as 'memory' | 'topics' | 'collection');
+                setAssetTab(
+                  val as 'loadout' | 'memory' | 'topics' | 'collection'
+                );
                 setShowJournal(false);
               }}
               label="资产分类"
@@ -1234,6 +1347,19 @@ export function CollaborationSpaceCollectionDockviewPanel(
               className="collaboration-compact-segmented collaboration-assets-segmented"
               data-testid="collaboration-assets-segmented"
             >
+              {isAssistant && memberId ? (
+                <SegmentedControlItem
+                  value="loadout"
+                  label="装备"
+                  icon={
+                    <SlidersHorizontal
+                      className="h-3.5 w-3.5"
+                      aria-hidden="true"
+                    />
+                  }
+                  data-testid="collaboration-assets-tab-loadout"
+                />
+              ) : null}
               <SegmentedControlItem
                 value="memory"
                 label="记忆"
@@ -1255,7 +1381,7 @@ export function CollaborationSpaceCollectionDockviewPanel(
             </SegmentedControl>
 
             <div className="collaboration-assets-toolbar-actions">
-              {assetTab === 'memory' ? (
+              {assetTab === 'loadout' ? null : assetTab === 'memory' ? (
                 <>
                   <span
                     className={cn(
@@ -1373,6 +1499,74 @@ export function CollaborationSpaceCollectionDockviewPanel(
             className="collaboration-collection-list"
             data-testid="collaboration-collection-list"
           >
+            {assetTab === 'loadout' && isAssistant && memberId ? (
+              <div className="px-3 py-2">
+                <AssistantDetailsLoadoutTab
+                  key={`${memberId}:${workspaceId ?? ''}:${conversationId ?? ''}`}
+                  memberId={memberId}
+                  conversationId={conversationId}
+                  workspaceId={workspaceId}
+                  memoryEnabledOverride={
+                    botMemoryLoaded ? botMemoryEnabled : null
+                  }
+                  onMemoryEnabledChange={handleLoadoutMemoryEnabledChange}
+                />
+              </div>
+            ) : null}
+
+            {assetTab === 'memory' && isAssistant && memberId ? (
+              <div
+                className="mx-3 mt-2 flex items-center justify-between gap-2 rounded-[var(--radius)] border border-[var(--border-subtle)] bg-[var(--surface-control-solid)]/40 px-2.5 py-2 text-xs"
+                data-testid="bot-memory-enabled-bar"
+              >
+                <div className="min-w-0">
+                  <div className="font-medium text-foreground">
+                    启用记忆（Layer 5 自动注入）
+                  </div>
+                  {botMemoryLoadError ? (
+                    <div
+                      className="text-[11px] text-destructive"
+                      data-testid="bot-memory-load-error"
+                    >
+                      {botMemoryLoadError}
+                    </div>
+                  ) : !botMemoryLoaded ? (
+                    <div className="text-[11px] text-muted-foreground">
+                      正在加载记忆开关状态…
+                    </div>
+                  ) : (
+                    <div className="text-[11px] text-muted-foreground">
+                      {botMemoryEnabled
+                        ? '每次对话自动注入该 Bot 在当前项目的相关记忆与事实'
+                        : '已暂停注入（已存记忆仍保留，重新勾选即可恢复）'}
+                    </div>
+                  )}
+                </div>
+                <input
+                  type="checkbox"
+                  checked={botMemoryLoaded ? botMemoryEnabled : false}
+                  disabled={
+                    botMemorySaving ||
+                    !botMemoryLoaded ||
+                    Boolean(botMemoryLoadError)
+                  }
+                  aria-label="启用记忆（Layer 5 自动注入）"
+                  data-testid="bot-memory-enabled-checkbox"
+                  onChange={(event) => {
+                    void handleToggleBotMemoryEnabled(event.target.checked);
+                  }}
+                  className={cn(
+                    'h-4 w-4 shrink-0 rounded border-muted-foreground/40 accent-primary',
+                    botMemorySaving ||
+                      !botMemoryLoaded ||
+                      Boolean(botMemoryLoadError)
+                      ? 'cursor-not-allowed opacity-50'
+                      : 'cursor-pointer'
+                  )}
+                />
+              </div>
+            ) : null}
+
             {assetTab === 'memory' && addFactOpen ? (
               <div
                 className="collaboration-collection-add-form"
@@ -1891,7 +2085,7 @@ export function CollaborationSpaceCollectionDockviewPanel(
                   <span>暂无主题</span>
                 </div>
               )
-            ) : loading ? (
+            ) : assetTab !== 'collection' ? null : loading ? (
               <p className="collaboration-preview-empty">
                 {i18n.t('panels:ui.collection.loading')}
               </p>

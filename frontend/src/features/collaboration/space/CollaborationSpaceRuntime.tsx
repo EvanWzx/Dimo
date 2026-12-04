@@ -5236,6 +5236,7 @@ export function useCollaborationSpaceRuntime(
       entry: Extract<ChatListEntry, { type: 'direct' }>,
       options?: {
         initialTab?: 'details' | 'collection' | 'tasks' | 'customize';
+        initialAssetTab?: 'loadout' | 'memory' | 'topics' | 'collection';
         initialTaskCreateKind?: 'event' | 'schedule';
       }
     ) => {
@@ -5243,7 +5244,10 @@ export function useCollaborationSpaceRuntime(
       if (!threadId) return;
       const conversationId = String(entry.member.conversation_id ?? '').trim();
       const memberId =
-        entry.member.member_id?.trim() || conversationId || threadId;
+        entry.member.identity_member_id?.trim() ||
+        entry.member.member_id?.trim() ||
+        conversationId ||
+        threadId;
       if (!memberId) return;
       const name = entry.name || displayName(entry.member);
       const avatar = getMemberAvatar(conversationId, name);
@@ -5264,6 +5268,7 @@ export function useCollaborationSpaceRuntime(
           workspaceId: workspace || undefined,
           workspacePath,
           initialTab: options?.initialTab,
+          initialAssetTab: options?.initialAssetTab,
           initialTaskCreateKind: options?.initialTaskCreateKind ?? null,
           navigationNonce: assistantDetailsNavNonceRef.current,
         },
@@ -5273,6 +5278,63 @@ export function useCollaborationSpaceRuntime(
       getMemberAvatar,
       openWorkspacePanel,
       projectContext?.projectId,
+      workspace,
+      workspacePath,
+    ]
+  );
+
+  const openAssistantDetailsForMember = useCallback(
+    (
+      member: SpaceMember,
+      options?: {
+        initialTab?: 'details' | 'collection' | 'tasks' | 'customize';
+        initialAssetTab?: 'loadout' | 'memory' | 'topics' | 'collection';
+      }
+    ) => {
+      const conversationId = String(member.conversation_id ?? '').trim();
+      const memberId =
+        member.identity_member_id?.trim() ||
+        member.member_id?.trim() ||
+        conversationId;
+      if (!memberId) return;
+      const matchedSidebar = sidebarItems?.find(
+        (item) =>
+          item.kind === 'direct' &&
+          (item.member?.member_id === memberId ||
+            (conversationId && item.member?.conversation_id === conversationId))
+      );
+      const threadId = matchedSidebar?.thread_id || `direct:${memberId}`;
+      const name = displayName(member);
+      const avatar = getMemberAvatar(conversationId, name);
+      assistantDetailsNavNonceRef.current += 1;
+      openWorkspacePanel({
+        id: spaceCollectionPreviewPanelId(threadId),
+        component: 'space-collection',
+        title: COPY.assistantDetailsButton,
+        params: {
+          variant: 'assistant',
+          spaceId: threadId,
+          spaceName: name,
+          spaceAvatars: [avatar],
+          memberId,
+          conversationId:
+            String(matchedSidebar?.member?.conversation_id ?? '').trim() ||
+            conversationId,
+          memberAvatar: avatar,
+          projectId: projectContext?.projectId ?? undefined,
+          workspaceId: workspace || undefined,
+          workspacePath,
+          initialTab: options?.initialTab ?? 'collection',
+          initialAssetTab: options?.initialAssetTab ?? 'loadout',
+          navigationNonce: assistantDetailsNavNonceRef.current,
+        },
+      });
+    },
+    [
+      getMemberAvatar,
+      openWorkspacePanel,
+      projectContext?.projectId,
+      sidebarItems,
       workspace,
       workspacePath,
     ]
@@ -5537,6 +5599,12 @@ export function useCollaborationSpaceRuntime(
         },
         onOpenSession: () => {
           selectMemberForPreview(selectedIdRef.current, member);
+        },
+        onOpenBotSettings: () => {
+          openAssistantDetailsForMember(member, {
+            initialTab: 'collection',
+            initialAssetTab: 'loadout',
+          });
         },
       }),
     });
@@ -7772,6 +7840,14 @@ export function useCollaborationSpaceRuntime(
             void markThreadUnread(collaborationCall, threadId);
           }
         },
+        onOpenBotSettings:
+          entry.type === 'direct'
+            ? () =>
+                openAssistantDetailsForDirectEntry(entry, {
+                  initialTab: 'collection',
+                  initialAssetTab: 'loadout',
+                })
+            : undefined,
         onRename: () => {
           if (entry.type === 'direct') {
             const conversationId = String(
@@ -9070,6 +9146,9 @@ export function useCollaborationSpaceRuntime(
   const stableOpenAssistantDetailsTab = useStableCallback(
     openAssistantDetailsTab
   );
+  const stableOpenAssistantDetailsForMember = useStableCallback(
+    openAssistantDetailsForMember
+  );
   const stableOpenContactMenu = useStableCallback(openContactMenu);
   const stableOpenMemberAvatarMenu = useStableCallback(openMemberAvatarMenu);
   const stableOpenMessageBubbleMenu = useStableCallback(openMessageBubbleMenu);
@@ -9246,6 +9325,7 @@ export function useCollaborationSpaceRuntime(
     newMemberRoleId,
     newMemberSessionId,
     newMemberSource,
+    openAssistantDetailsForMember: stableOpenAssistantDetailsForMember,
     openAssistantDetailsTab: stableOpenAssistantDetailsTab,
     openContactMenu: stableOpenContactMenu,
     openCreateMemberDialog,

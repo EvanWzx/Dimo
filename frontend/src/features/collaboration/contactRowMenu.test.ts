@@ -132,6 +132,42 @@ describe('contact row menu', () => {
     expect(CONTACT_ROW_MENU_COPY.stepDownSupervisor).toBe('卸任主管');
   });
 
+  it('invokes bot-settings action on Bot DM rows when provided and omits it on Group rows', () => {
+    const onOpenBotSettings = vi.fn();
+    const dmItems = buildContactRowMenuItems({
+      entry: dm,
+      pinned: false,
+      hidden: false,
+      unread: false,
+      moveTargets: [],
+      ...handlers(),
+      onOpenBotSettings,
+    });
+    const botSettingsItem = dmItems.find(
+      (item) => item.type !== 'separator' && item.id === 'bot-settings'
+    );
+    expect(botSettingsItem).toBeDefined();
+    if (botSettingsItem && 'onSelect' in botSettingsItem) {
+      botSettingsItem.onSelect?.();
+    }
+    expect(onOpenBotSettings).toHaveBeenCalledTimes(1);
+
+    const groupItems = buildContactRowMenuItems({
+      entry: group,
+      pinned: false,
+      hidden: false,
+      unread: false,
+      moveTargets: [],
+      ...handlers(),
+      onOpenBotSettings,
+    });
+    expect(
+      groupItems.find(
+        (item) => item.type !== 'separator' && item.id === 'bot-settings'
+      )
+    ).toBeUndefined();
+  });
+
   it('invokes create-pulse-trigger and schedule-pulse actions on Bot DM rows', () => {
     const onCreatePulseTrigger = vi.fn();
     const onSchedulePulse = vi.fn();
