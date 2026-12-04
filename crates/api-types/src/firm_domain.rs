@@ -269,6 +269,8 @@ pub struct MemberProfileView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine_profile_id: Option<String>,
     #[serde(default)]
+    pub mounted_domain_packs: Vec<String>,
+    #[serde(default)]
     pub mounted_skills: Vec<String>,
     #[serde(default)]
     pub mounted_mcps: Vec<String>,
@@ -288,6 +290,12 @@ pub struct ContextLayerPreview {
     /// Layers 1-3 may be exported into L2 templates (after sanitization);
     /// Layers 4-5 are strictly project-private and never exported.
     pub exportable: bool,
+    /// Exact Unicode character length of `content`.
+    #[serde(default)]
+    pub char_count: u32,
+    /// Conservative host-side token estimate (agent-agnostic).
+    #[serde(default)]
+    pub estimated_tokens: u32,
 }
 
 /// Complete deterministic 5-layer context preview returned for UI inspection.
@@ -301,6 +309,89 @@ pub struct AssembledContextPreview {
     pub write_access: WriteAccess,
     pub layers: Vec<ContextLayerPreview>,
     pub assembled_prompt: String,
+    /// Exact Unicode character length of `assembled_prompt`.
+    #[serde(default)]
+    pub total_char_count: u32,
+    /// Conservative host-side token estimate of `assembled_prompt`.
+    #[serde(default)]
+    pub total_estimated_tokens: u32,
+}
+
+/// Local or market L2 `AssetPackage` record stored in `asset_packages`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AssetPackageView {
+    /// Canonical four-segment ID: `<namespace>/<asset_kind>/<slug>@<semver>`.
+    pub id: String,
+    pub kind: AssetKind,
+    pub namespace: String,
+    pub slug: String,
+    pub version: String,
+    pub title: String,
+    /// L0 one-line progressive-disclosure summary.
+    pub summary: String,
+    /// L1 activation / trigger boundary hint (progressive disclosure).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trigger_hint: Option<String>,
+    /// Forward-reserved logical compute tier slot for I9 (`EngineProfile`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine_tier: Option<String>,
+    pub source_uri: String,
+    pub enabled: bool,
+    pub digest: String,
+    pub manifest_json: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
+}
+
+/// Result summary returned when scanning and syncing local L2 asset directories.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AssetPackageSyncSummary {
+    pub scanned_roots: Vec<String>,
+    pub synced_count: u32,
+    pub skipped_count: u32,
+    pub warnings: Vec<String>,
+    pub packages: Vec<AssetPackageView>,
+}
+
+/// Severity level for an `ExportSanitizer` finding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ExportSanitizeSeverity {
+    Error,
+    Warning,
+}
+
+/// One redaction / leak violation raised by `ExportSanitizer`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ExportSanitizeViolation {
+    pub rule: String,
+    pub field_path: String,
+    pub severity: ExportSanitizeSeverity,
+    pub message: String,
+    /// Redacted excerpt around the finding (never echoes full raw secret values).
+    pub matched_excerpt: String,
+}
+
+/// Deterministic dry-run export verification report from `ExportSanitizer`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ExportSanitizeReport {
+    pub passed: bool,
+    pub blocked: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<AssetKind>,
+    /// Layers inspected during export (strictly `[1, 2, 3]`; Layers 4-5 are physically excluded).
+    pub checked_layers: Vec<u8>,
+    pub violations: Vec<ExportSanitizeViolation>,
+    /// Clean manifest JSON emitted only when `passed == true`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sanitized_manifest_json: Option<String>,
 }
 
 #[cfg(test)]

@@ -2567,7 +2567,15 @@ export type WorkItemStatus = "queued" | "active" | "pending_approval" | "changes
 
 export type WriteAccess = "read_only" | "write_isolated" | "write_serialized";
 
-export type AssembledContextPreview = { member_id: string, project_id?: string | null, department: Department, write_access: WriteAccess, layers: Array<ContextLayerPreview>, assembled_prompt: string, };
+export type AssembledContextPreview = { member_id: string, project_id?: string | null, department: Department, write_access: WriteAccess, layers: Array<ContextLayerPreview>, assembled_prompt: string,
+/**
+ * Exact Unicode character length of `assembled_prompt`.
+ */
+total_char_count: number,
+/**
+ * Conservative host-side token estimate of `assembled_prompt`.
+ */
+total_estimated_tokens: number, };
 
 export type ContextLayerPreview = {
 /**
@@ -2578,8 +2586,54 @@ layer: number, key: string, title: string, content: string,
  * Layers 1-3 may be exported into L2 templates (after sanitization);
  * Layers 4-5 are strictly project-private and never exported.
  */
-exportable: boolean, };
+exportable: boolean,
+/**
+ * Exact Unicode character length of `content`.
+ */
+char_count: number,
+/**
+ * Conservative host-side token estimate (agent-agnostic).
+ */
+estimated_tokens: number, };
 
-export type MemberProfileView = { member_id: string, project_id?: string | null, department: Department, write_access: WriteAccess, engine_profile_id?: string | null, mounted_skills: Array<string>, mounted_mcps: Array<string>, memory_enabled: boolean, };
+export type MemberProfileView = { member_id: string, project_id?: string | null, department: Department, write_access: WriteAccess, engine_profile_id?: string | null, mounted_domain_packs: Array<string>, mounted_skills: Array<string>, mounted_mcps: Array<string>, memory_enabled: boolean, };
 
 export type ProjectContextView = { project_id: string, flow_blueprint_ref?: string | null, mounted_domain_packs: Array<string>, constitution_paths: Array<string>, private_rules_md: string, isolated_memory_root?: string | null, updated_at?: string | null, };
+
+export type AssetPackageSyncSummary = { scanned_roots: Array<string>, synced_count: number, skipped_count: number, warnings: Array<string>, packages: Array<AssetPackageView>, };
+
+export type AssetPackageView = {
+/**
+ * Canonical four-segment ID: `<namespace>/<asset_kind>/<slug>@<semver>`.
+ */
+id: string, kind: AssetKind, namespace: string, slug: string, version: string, title: string,
+/**
+ * L0 one-line progressive-disclosure summary.
+ */
+summary: string,
+/**
+ * L1 activation / trigger boundary hint (progressive disclosure).
+ */
+trigger_hint?: string | null,
+/**
+ * Forward-reserved logical compute tier slot for I9 (`EngineProfile`).
+ */
+engine_tier?: string | null, source_uri: string, enabled: boolean, digest: string, manifest_json: string, updated_at?: string | null, };
+
+export type ExportSanitizeReport = { passed: boolean, blocked: boolean, asset_id?: string | null, kind?: AssetKind | null,
+/**
+ * Layers inspected during export (strictly `[1, 2, 3]`; Layers 4-5 are physically excluded).
+ */
+checked_layers: Array<number>, violations: Array<ExportSanitizeViolation>,
+/**
+ * Clean manifest JSON emitted only when `passed == true`.
+ */
+sanitized_manifest_json?: string | null, };
+
+export type ExportSanitizeSeverity = "error" | "warning";
+
+export type ExportSanitizeViolation = { rule: string, field_path: string, severity: ExportSanitizeSeverity, message: string,
+/**
+ * Redacted excerpt around the finding (never echoes full raw secret values).
+ */
+matched_excerpt: string, };

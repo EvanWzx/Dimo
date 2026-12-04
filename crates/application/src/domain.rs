@@ -677,6 +677,11 @@ domain_commands! {
     PulseEventSchemaList => "pulse_event_schema_list" / "automation.read",
     PulseEventSchemaDefine => "pulse_event_schema_define" / "automation.write",
     PulseWebhookIngest => "pulse_webhook_ingest" / "automation.write",
+    AssetPackageList => "asset.package.list" / "plugin.read",
+    AssetPackageGet => "asset.package.get" / "plugin.read",
+    AssetPackageSync => "asset.package.sync" / "plugin.write",
+    AssetPackageExport => "asset.package.export" / "plugin.read",
+    AssetPackageSetEnabled => "asset.package.set_enabled" / "plugin.write",
 }
 
 #[async_trait]

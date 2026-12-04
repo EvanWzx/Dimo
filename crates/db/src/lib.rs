@@ -1197,6 +1197,71 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn asset_packages_migration_defaults_and_constraints() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let db_path = dir.path().join("asset_packages_migration.sqlite");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(super::sqlite_write_connect_options(&db_path))
+            .await
+            .expect("open sqlite");
+
+        run_migrations(&pool).await.expect("run migrations");
+
+        // collaboration_members gets mounted_domain_packs_json defaulting to '[]'.
+        sqlx::query(
+            "INSERT INTO collaboration_members (id, name, created_at)
+             VALUES ('member-i3-1', '风控顾问', '2026-12-04T00:00:00Z')",
+        )
+        .execute(&pool)
+        .await
+        .expect("insert member with I3 default");
+        let domain_packs: String = sqlx::query_scalar(
+            "SELECT mounted_domain_packs_json FROM collaboration_members WHERE id = 'member-i3-1'",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("read mounted_domain_packs_json");
+        assert_eq!(domain_packs, "[]");
+
+        // asset_packages accepts all canonical AssetKind values and rejects invalid kind/enabled.
+        sqlx::query(
+            "INSERT INTO asset_packages (id, kind, namespace, slug, version, title, summary, engine_tier)
+             VALUES ('local/domain_pack/quant-risk-guard@1.0.0', 'domain_pack', 'local', 'quant-risk-guard', '1.0.0', '量化风控增强包', '量化回测防泄漏与只读风控核查', 'reasoning_review')",
+        )
+        .execute(&pool)
+        .await
+        .expect("insert valid asset_package");
+
+        let (enabled, manifest_json, tier): (i64, String, Option<String>) = sqlx::query_as(
+            "SELECT enabled, manifest_json, engine_tier FROM asset_packages
+             WHERE id = 'local/domain_pack/quant-risk-guard@1.0.0'",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("read asset_package");
+        assert_eq!(enabled, 1);
+        assert_eq!(manifest_json, "{}");
+        assert_eq!(tier.as_deref(), Some("reasoning_review"));
+
+        let bad_kind = sqlx::query(
+            "INSERT INTO asset_packages (id, kind, namespace, slug, version)
+             VALUES ('local/bogus/x@1.0.0', 'bogus', 'local', 'x', '1.0.0')",
+        )
+        .execute(&pool)
+        .await;
+        assert!(bad_kind.is_err(), "invalid asset kind must fail CHECK");
+
+        let bad_enabled = sqlx::query(
+            "UPDATE asset_packages SET enabled = 2
+             WHERE id = 'local/domain_pack/quant-risk-guard@1.0.0'",
+        )
+        .execute(&pool)
+        .await;
+        assert!(bad_enabled.is_err(), "invalid enabled must fail CHECK");
+    }
+
+    #[tokio::test]
     async fn migrations_recover_corrupt_conversation_fts_after_upgrade_and_preserve_intact_rows() {
         let temp = tempfile::tempdir().expect("temp dir");
         let db = super::DBService::new_at(temp.path())
