@@ -231,6 +231,78 @@ impl PromotionScope {
     }
 }
 
+/// Project-private context box stored in `project_contexts` (Layer 4).
+/// Physically separated from reusable L2 `AssetPackage` layers (Layers 1-3)
+/// and never exported into templates.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ProjectContextView {
+    pub project_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow_blueprint_ref: Option<String>,
+    #[serde(default)]
+    pub mounted_domain_packs: Vec<String>,
+    #[serde(default)]
+    pub constitution_paths: Vec<String>,
+    #[serde(default)]
+    pub private_rules_md: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub isolated_memory_root: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
+}
+
+fn default_memory_enabled() -> bool {
+    true
+}
+
+/// Bot ownership, write-access lock, department, engine profile slot,
+/// memory toggle, and mounted loadout stored on `collaboration_members`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct MemberProfileView {
+    pub member_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
+    pub department: Department,
+    pub write_access: WriteAccess,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine_profile_id: Option<String>,
+    #[serde(default)]
+    pub mounted_skills: Vec<String>,
+    #[serde(default)]
+    pub mounted_mcps: Vec<String>,
+    #[serde(default = "default_memory_enabled")]
+    pub memory_enabled: bool,
+}
+
+/// One layer of the deterministic 5-layer context assembler preview.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ContextLayerPreview {
+    /// 1 = Role, 2 = DeskStage, 3 = Loadout, 4 = ProjectContext, 5 = Memory.
+    pub layer: u8,
+    pub key: String,
+    pub title: String,
+    pub content: String,
+    /// Layers 1-3 may be exported into L2 templates (after sanitization);
+    /// Layers 4-5 are strictly project-private and never exported.
+    pub exportable: bool,
+}
+
+/// Complete deterministic 5-layer context preview returned for UI inspection.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AssembledContextPreview {
+    pub member_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
+    pub department: Department,
+    pub write_access: WriteAccess,
+    pub layers: Vec<ContextLayerPreview>,
+    pub assembled_prompt: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

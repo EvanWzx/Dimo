@@ -89,7 +89,8 @@ use api_types::{
     UserAgentDistributionKind, UserAgentDistributionView, UserAgentEnvironmentVariableView,
     UserAgentIntegrityKind,
     firm_domain::{
-        AssetKind, Department, DeskStageStatus, PromotionScope, WorkItemStatus, WriteAccess,
+        AssembledContextPreview, AssetKind, ContextLayerPreview, Department, DeskStageStatus,
+        MemberProfileView, ProjectContextView, PromotionScope, WorkItemStatus, WriteAccess,
     },
     pulse::{
         ApprovalOptionSpec, BotConversationScope, BotMailboxPolicy, EventActor, EventEnvelope,
@@ -749,6 +750,10 @@ fn replacement_declarations() -> BTreeMap<String, String> {
     insert_declaration::<WorkItemStatus>(&mut decls);
     insert_declaration::<DeskStageStatus>(&mut decls);
     insert_declaration::<PromotionScope>(&mut decls);
+    insert_declaration::<ProjectContextView>(&mut decls);
+    insert_declaration::<MemberProfileView>(&mut decls);
+    insert_declaration::<ContextLayerPreview>(&mut decls);
+    insert_declaration::<AssembledContextPreview>(&mut decls);
 
     insert_declaration::<Workspace>(&mut decls);
     insert_declaration::<WorkspaceWithStatus>(&mut decls);

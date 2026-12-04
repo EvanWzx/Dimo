@@ -2566,3 +2566,20 @@ export type PromotionScope = "project_private" | "market_candidate";
 export type WorkItemStatus = "queued" | "active" | "pending_approval" | "changes_requested" | "completed" | "archived";
 
 export type WriteAccess = "read_only" | "write_isolated" | "write_serialized";
+
+export type AssembledContextPreview = { member_id: string, project_id?: string | null, department: Department, write_access: WriteAccess, layers: Array<ContextLayerPreview>, assembled_prompt: string, };
+
+export type ContextLayerPreview = {
+/**
+ * 1 = Role, 2 = DeskStage, 3 = Loadout, 4 = ProjectContext, 5 = Memory.
+ */
+layer: number, key: string, title: string, content: string,
+/**
+ * Layers 1-3 may be exported into L2 templates (after sanitization);
+ * Layers 4-5 are strictly project-private and never exported.
+ */
+exportable: boolean, };
+
+export type MemberProfileView = { member_id: string, project_id?: string | null, department: Department, write_access: WriteAccess, engine_profile_id?: string | null, mounted_skills: Array<string>, mounted_mcps: Array<string>, memory_enabled: boolean, };
+
+export type ProjectContextView = { project_id: string, flow_blueprint_ref?: string | null, mounted_domain_packs: Array<string>, constitution_paths: Array<string>, private_rules_md: string, isolated_memory_root?: string | null, updated_at?: string | null, };

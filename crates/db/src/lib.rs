@@ -1099,6 +1099,104 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn project_context_and_member_profile_migration_defaults_and_constraints() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let db_path = dir.path().join("project_context_migration.sqlite");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(super::sqlite_write_connect_options(&db_path))
+            .await
+            .expect("open sqlite");
+
+        run_migrations(&pool).await.expect("run migrations");
+
+        // Legacy-style insert omitting all I2 columns must succeed with clean defaults.
+        sqlx::query(
+            "INSERT INTO collaboration_members (id, name, created_at)
+             VALUES ('member-i2-1', '架构师', '2026-12-04T00:00:00Z')",
+        )
+        .execute(&pool)
+        .await
+        .expect("insert member with defaults");
+
+        let (project_id, department, engine_profile_id, skills, mcps, memory_enabled): (
+            Option<String>,
+            String,
+            Option<String>,
+            String,
+            String,
+            i64,
+        ) = sqlx::query_as(
+            "SELECT project_id, department, engine_profile_id, mounted_skills_json, mounted_mcps_json, memory_enabled
+             FROM collaboration_members WHERE id = 'member-i2-1'",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("fetch member defaults");
+
+        assert_eq!(project_id, None);
+        assert_eq!(department, "custom");
+        assert_eq!(engine_profile_id, None);
+        assert_eq!(skills, "[]");
+        assert_eq!(mcps, "[]");
+        assert_eq!(memory_enabled, 1);
+
+        // Valid Department and memory_enabled values pass; unknown values are rejected by CHECK.
+        sqlx::query(
+            "UPDATE collaboration_members
+             SET department = 'architecture',
+                 project_id = 'proj-quant',
+                 mounted_skills_json = '[\"arch-council\"]',
+                 mounted_mcps_json = '[\"dimo-read-only\"]',
+                 memory_enabled = 0
+             WHERE id = 'member-i2-1'",
+        )
+        .execute(&pool)
+        .await
+        .expect("update valid department, loadout, and memory_enabled");
+
+        let invalid_memory = sqlx::query(
+            "UPDATE collaboration_members SET memory_enabled = 2 WHERE id = 'member-i2-1'",
+        )
+        .execute(&pool)
+        .await;
+        assert!(
+            invalid_memory.is_err(),
+            "invalid memory_enabled must be rejected by CHECK constraint"
+        );
+
+        let invalid_dept = sqlx::query(
+            "UPDATE collaboration_members SET department = 'not_a_dept' WHERE id = 'member-i2-1'",
+        )
+        .execute(&pool)
+        .await;
+        assert!(
+            invalid_dept.is_err(),
+            "invalid department must be rejected by CHECK constraint"
+        );
+
+        // project_contexts CRUD works with clean defaults.
+        sqlx::query(
+            "INSERT INTO project_contexts (project_id, constitution_paths_json, private_rules_md)
+             VALUES ('proj-quant', '[\"AGENTS.md\",\"docs/arch/INDEX.md\"]', '严禁把回测实盘混跑')",
+        )
+        .execute(&pool)
+        .await
+        .expect("insert project_context");
+
+        let (flow_ref, packs, rules): (Option<String>, String, String) = sqlx::query_as(
+            "SELECT flow_blueprint_ref, mounted_domain_packs_json, private_rules_md
+             FROM project_contexts WHERE project_id = 'proj-quant'",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("read project_context");
+        assert_eq!(flow_ref, None);
+        assert_eq!(packs, "[]");
+        assert_eq!(rules, "严禁把回测实盘混跑");
+    }
+
+    #[tokio::test]
     async fn migrations_recover_corrupt_conversation_fts_after_upgrade_and_preserve_intact_rows() {
         let temp = tempfile::tempdir().expect("temp dir");
         let db = super::DBService::new_at(temp.path())
