@@ -214,13 +214,17 @@ impl AgentManagementApplicationService {
             let component_rows = components
                 .remove(membership.agent_id.as_str())
                 .unwrap_or_default();
+            let is_api_advisor = user_definition.is_some_and(|definition| {
+                definition.distribution_kind == api_types::UserAgentDistributionKind::ApiAdvisor
+            });
             // The management list is a persisted read model and must not run
             // filesystem probes on the UI request path. Explicit checks update
             // installation.lifecycle; session launch only requires the bound
             // user-environment program to still exist.
-            let components_verified = !component_rows.is_empty()
-                && installation.is_some_and(|row| row.lifecycle != "needs_repair");
-            let required_components = component_rows
+            let components_verified = is_api_advisor
+                || (!component_rows.is_empty()
+                    && installation.is_some_and(|row| row.lifecycle != "needs_repair"));
+            let mut required_components = component_rows
                 .iter()
                 .map(|component| RequiredComponentProbe {
                     component_id: component.component_kind.clone(),
@@ -231,9 +235,16 @@ impl AgentManagementApplicationService {
                     },
                 })
                 .collect::<Vec<_>>();
+            if is_api_advisor && required_components.is_empty() {
+                required_components.push(RequiredComponentProbe {
+                    component_id: "combined_runtime".to_string(),
+                    state: ComponentProbeState::Verified,
+                });
+            }
             let operation = installation
                 .and_then(|installation| parse_management_operation(&installation.lifecycle));
-            let authentication_required = probe.is_some_and(|probe| probe.authentication_required);
+            let authentication_required =
+                !is_api_advisor && probe.is_some_and(|probe| probe.authentication_required);
             let platform_supported = profile
                 .map(|profile| {
                     profile
@@ -248,9 +259,10 @@ impl AgentManagementApplicationService {
                 retired: membership.retired,
                 platform_supported,
                 operation,
-                installation_present: installation
-                    .and_then(|installation| installation.current_lock_id.as_ref())
-                    .is_some(),
+                installation_present: is_api_advisor
+                    || installation
+                        .and_then(|installation| installation.current_lock_id.as_ref())
+                        .is_some(),
                 required_components,
                 authentication,
                 authentication_required,
@@ -327,8 +339,20 @@ impl AgentManagementApplicationService {
         }
 
         for (agent_id, components) in by_agent {
+            if components.iter().all(|component| {
+                agents::user_agent_extensions::is_virtual_api_advisor_program(Path::new(
+                    &component.absolute_path,
+                ))
+            }) {
+                continue;
+            }
             let evidence = components
                 .into_iter()
+                .filter(|component| {
+                    !agents::user_agent_extensions::is_virtual_api_advisor_program(Path::new(
+                        &component.absolute_path,
+                    ))
+                })
                 .map(|component| LaunchComponentEvidence {
                     component_kind: component.component_kind,
                     absolute_path: component.absolute_path.into(),
@@ -1359,5 +1383,86 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(changed_generation, 50);
+    }
+
+    #[tokio::test]
+    async fn api_advisor_user_definition_is_ready_in_bar_without_local_binary_and_survives_integrity_refresh() {
+        let db = db::DBService::new_in_memory_for_tests().await.unwrap();
+        let pool = db.pool().clone();
+        let service = AgentManagementApplicationService::new(pool.clone());
+
+        let dist_json = serde_json::json!({
+            "api_advisor": {
+                "protocol": "open_ai_chat",
+                "base_url": "https://api.example.com/v1",
+                "api_key": "sk-test-123",
+                "default_model": "gpt-6.2-astra",
+                "models": ["gpt-6.2-astra"]
+            }
+        })
+        .to_string();
+
+        // Register a user-defined ApiAdvisor without running local CLI install lock first.
+        sqlx::query(
+            "INSERT INTO agent_membership (agent_id, source, built_in, retired, enabled, position)
+             VALUES ('gpt-6.2-astra', 'user_definition', 0, 0, 1, 999)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO agent_user_definition
+             (agent_id, display_name, description, version, distribution_kind, distributions_json, definition_sha256)
+             VALUES ('gpt-6.2-astra', 'GPT-6.2 Astra', 'API advisor', '1.0.0', 'api_advisor', ?, 'sha-test')",
+        )
+        .bind(&dist_json)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let views = service.list().await.unwrap();
+        let astra = views
+            .iter()
+            .find(|v| v.agent_id.as_str() == "gpt-6.2-astra")
+            .expect("gpt-6.2-astra must appear in management bar");
+        assert_eq!(astra.lifecycle, api_types::AgentLifecycleState::Ready);
+        assert!(astra.enabled);
+
+        // Even with a virtual `API_ADVISOR_VIRTUAL_PROGRAM` install component row, background integrity
+        // refresh must NOT demote it to `needs_repair`.
+        sqlx::query(
+            "INSERT INTO agent_install_lock
+             (id, agent_id, registry_version, platform, distribution_kind, resolved_json, created_at)
+             VALUES ('lock-astra-1', 'gpt-6.2-astra', '1.0.0', 'linux-x86_64', 'api_advisor', '{}', '2026-12-04T00:00:00Z')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO agent_installation
+             (agent_id, ownership, lifecycle, current_lock_id, updated_at)
+             VALUES ('gpt-6.2-astra', 'managed', 'ready', 'lock-astra-1', '2026-12-04T00:00:00Z')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO agent_install_component
+             (id, lock_id, component_kind, absolute_path, version, sha256, trust_state, ownership)
+             VALUES ('comp-astra-1', 'lock-astra-1', 'combined_runtime', ?, '1.0.0', NULL, 'verified', 'managed')",
+        )
+        .bind(agents::user_agent_extensions::API_ADVISOR_VIRTUAL_PROGRAM)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        service.refresh_component_integrity().await.unwrap();
+        let lifecycle: String = sqlx::query_scalar(
+            "SELECT lifecycle FROM agent_installation WHERE agent_id = 'gpt-6.2-astra'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(lifecycle, "ready");
     }
 }

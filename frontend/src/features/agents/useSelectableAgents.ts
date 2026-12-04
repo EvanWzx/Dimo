@@ -7,6 +7,7 @@ import type {
 } from 'shared/types';
 
 import { agentManagementApi } from '@/features/agent-management';
+import { backendListen } from '@/lib/backendTransport';
 
 export type SelectableAgent = {
   agentId: AgentId;
@@ -48,16 +49,41 @@ export function useSelectableAgents(refreshKey?: unknown): SelectableAgent[] {
 
   useEffect(() => {
     let active = true;
-    void agentManagementApi
-      .bar()
-      .then((rows) => {
-        if (active) setAgents(rows.map(toSelectableAgent));
-      })
-      .catch(() => {
-        if (active) setAgents([]);
-      });
+    let unlisten: (() => void) | undefined;
+
+    const loadAgents = () => {
+      void agentManagementApi
+        .bar()
+        .then((rows) => {
+          if (active) setAgents(rows.map(toSelectableAgent));
+        })
+        .catch(() => {
+          if (active) setAgents([]);
+        });
+    };
+
+    void (async () => {
+      try {
+        const dispose = await backendListen<void>(
+          'agent-management-snapshot-invalidated',
+          () => {
+            if (!active) return;
+            agentManagementApi.invalidateBarCache?.();
+            loadAgents();
+          }
+        );
+        if (active) unlisten = dispose;
+        else dispose();
+      } catch {
+        // Ignore in non-host/test environments where backendListen is unavailable.
+      } finally {
+        if (active) loadAgents();
+      }
+    })();
+
     return () => {
       active = false;
+      unlisten?.();
     };
   }, [refreshKey]);
 
