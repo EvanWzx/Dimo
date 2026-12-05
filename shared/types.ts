@@ -2651,3 +2651,21 @@ checked_layers: Array<number>, included_assets: Array<AssetBundleExportItem>, vi
 zip_base64?: string | null, byte_size: number, };
 
 export type AssetBundleImportResult = { passed: boolean, imported_count: number, skipped_count: number, packages: Array<AssetPackageView>, violations: Array<ExportSanitizeViolation>, warnings: Array<string>, };
+
+export type AssignmentClaimState = "claimed" | "running" | "completed" | "released";
+
+export type OperationsDeskBotSummary = { id: string, name: string, avatar?: string | null, role_id?: string | null, department: Department, write_access: WriteAccess, };
+
+export type OperationsDeskSnapshot = { project_id: string, pending_approval_count: number, total_count: number, legacy_session_count: number, items: Array<WorkItemView>, available_bots: Array<OperationsDeskBotSummary>, };
+
+export type WorkItemArtifactApprovalState = "pending" | "approved" | "changes_requested";
+
+export type WorkItemArtifactSourceKind = "artifact" | "collection" | "diff" | "file";
+
+export type WorkItemArtifactSummary = { total_count: number, artifact_count: number, collection_count: number, diff_count: number, file_count: number, pending_count: number, approved_count: number, };
+
+export type WorkItemArtifactView = { id: string, work_item_id: string, desk_stage_id?: string | null, source_kind: WorkItemArtifactSourceKind, title: string, relative_path: string, source_member_id?: string | null, source_member_name?: string | null, approval_state: WorkItemArtifactApprovalState, created_at: string, updated_at: string, };
+
+export type WorkItemAssignmentView = { id: string, work_item_id: string, member_id: string, member_name: string, member_avatar?: string | null, department: Department, conversation_id?: string | null, workspace_id?: string | null, override_skills: Array<string>, override_mcps: Array<string>, write_access: WriteAccess, claim_state: AssignmentClaimState, created_at: string, updated_at: string, };
+
+export type WorkItemView = { id: string, project_id: string, desk_stage_id?: string | null, title: string, summary: string, status: WorkItemStatus, legacy_session_id?: string | null, is_legacy_projected: boolean, approval_note?: string | null, created_by: string, created_at: string, updated_at: string, assignments: Array<WorkItemAssignmentView>, artifact_summary: WorkItemArtifactSummary, artifacts: Array<WorkItemArtifactView>, };

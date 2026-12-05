@@ -91,9 +91,11 @@ use api_types::{
     firm_domain::{
         AssembledContextPreview, AssetBundleExportItem, AssetBundleExportResult,
         AssetBundleImportResult, AssetKind, AssetPackageSyncSummary, AssetPackageView,
-        ContextLayerPreview, Department, DeskStageStatus, ExportSanitizeReport,
-        ExportSanitizeSeverity, ExportSanitizeViolation, MemberProfileView, ProjectContextView,
-        PromotionScope, WorkItemStatus, WriteAccess,
+        AssignmentClaimState, ContextLayerPreview, Department, DeskStageStatus,
+        ExportSanitizeReport, ExportSanitizeSeverity, ExportSanitizeViolation, MemberProfileView,
+        OperationsDeskBotSummary, OperationsDeskSnapshot, ProjectContextView, PromotionScope,
+        WorkItemArtifactApprovalState, WorkItemArtifactSourceKind, WorkItemArtifactSummary,
+        WorkItemArtifactView, WorkItemAssignmentView, WorkItemStatus, WorkItemView, WriteAccess,
     },
     pulse::{
         ApprovalOptionSpec, BotConversationScope, BotMailboxPolicy, EventActor, EventEnvelope,
@@ -765,6 +767,15 @@ fn replacement_declarations() -> BTreeMap<String, String> {
     insert_declaration::<AssetBundleExportItem>(&mut decls);
     insert_declaration::<AssetBundleExportResult>(&mut decls);
     insert_declaration::<AssetBundleImportResult>(&mut decls);
+    insert_declaration::<AssignmentClaimState>(&mut decls);
+    insert_declaration::<WorkItemArtifactSourceKind>(&mut decls);
+    insert_declaration::<WorkItemArtifactApprovalState>(&mut decls);
+    insert_declaration::<WorkItemAssignmentView>(&mut decls);
+    insert_declaration::<WorkItemArtifactView>(&mut decls);
+    insert_declaration::<WorkItemArtifactSummary>(&mut decls);
+    insert_declaration::<OperationsDeskBotSummary>(&mut decls);
+    insert_declaration::<WorkItemView>(&mut decls);
+    insert_declaration::<OperationsDeskSnapshot>(&mut decls);
 
     insert_declaration::<Workspace>(&mut decls);
     insert_declaration::<WorkspaceWithStatus>(&mut decls);

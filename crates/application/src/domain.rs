@@ -684,6 +684,14 @@ domain_commands! {
     AssetPackageExportZip => "asset.package.export_zip" / "plugin.read",
     AssetPackageImportZip => "asset.package.import_zip" / "plugin.write",
     AssetPackageSetEnabled => "asset.package.set_enabled" / "plugin.write",
+    OpsDeskSnapshotGet => "ops_desk.snapshot.get" / "conversation.read",
+    OpsDeskWorkItemList => "ops_desk.work_item.list" / "conversation.read",
+    OpsDeskWorkItemGet => "ops_desk.work_item.get" / "conversation.read",
+    OpsDeskWorkItemCreate => "ops_desk.work_item.create" / "conversation.write",
+    OpsDeskWorkItemTransition => "ops_desk.work_item.transition" / "conversation.write",
+    OpsDeskWorkItemAssign => "ops_desk.work_item.assign" / "conversation.write",
+    OpsDeskWorkItemRelease => "ops_desk.work_item.release" / "conversation.write",
+    OpsDeskArtifactAdd => "ops_desk.artifact.add" / "conversation.write",
 }
 
 #[async_trait]

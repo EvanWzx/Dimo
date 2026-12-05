@@ -1262,6 +1262,107 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn operations_desk_migration_defaults_and_constraints() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let db_path = dir.path().join("operations_desk_migration.sqlite");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(super::sqlite_write_connect_options(&db_path))
+            .await
+            .expect("open sqlite");
+
+        run_migrations(&pool).await.expect("run migrations");
+
+        sqlx::query(
+            "INSERT INTO work_items (id, project_id, title)
+             VALUES ('wi-1', 'proj-alpha', '完成回测框架初稿')",
+        )
+        .execute(&pool)
+        .await
+        .expect("insert work_item with defaults");
+
+        let (desk_stage_id, status, summary, created_by): (
+            Option<String>,
+            String,
+            String,
+            String,
+        ) = sqlx::query_as(
+            "SELECT desk_stage_id, status, summary, created_by FROM work_items WHERE id = 'wi-1'",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("read work_item defaults");
+        assert_eq!(desk_stage_id, None);
+        assert_eq!(status, "queued");
+        assert_eq!(summary, "");
+        assert_eq!(created_by, "user");
+
+        let bad_status = sqlx::query(
+            "INSERT INTO work_items (id, project_id, title, status)
+             VALUES ('wi-bad', 'proj-alpha', 'Bad', 'invalid_status')",
+        )
+        .execute(&pool)
+        .await;
+        assert!(bad_status.is_err(), "invalid status must fail CHECK");
+
+        sqlx::query(
+            "INSERT INTO work_item_assignments (id, work_item_id, member_id, write_access)
+             VALUES ('assign-1', 'wi-1', 'member-dev-1', 'write_isolated')",
+        )
+        .execute(&pool)
+        .await
+        .expect("insert assignment");
+
+        let (skills, mcps, claim_state): (String, String, String) = sqlx::query_as(
+            "SELECT override_skills_json, override_mcps_json, claim_state
+             FROM work_item_assignments WHERE id = 'assign-1'",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("read assignment defaults");
+        assert_eq!(skills, "[]");
+        assert_eq!(mcps, "[]");
+        assert_eq!(claim_state, "claimed");
+
+        let dup_assign = sqlx::query(
+            "INSERT INTO work_item_assignments (id, work_item_id, member_id)
+             VALUES ('assign-dup', 'wi-1', 'member-dev-1')",
+        )
+        .execute(&pool)
+        .await;
+        assert!(
+            dup_assign.is_err(),
+            "duplicate (work_item_id, member_id) must violate UNIQUE"
+        );
+
+        sqlx::query(
+            "INSERT INTO work_item_artifacts (id, work_item_id, source_kind, title, relative_path)
+             VALUES ('art-1', 'wi-1', 'artifact', '策略回测报告', 'docs/report.md')",
+        )
+        .execute(&pool)
+        .await
+        .expect("insert artifact");
+
+        // Deleting work_item cascades to assignments & artifacts.
+        sqlx::query("DELETE FROM work_items WHERE id = 'wi-1'")
+            .execute(&pool)
+            .await
+            .expect("delete work_item");
+        let assign_cnt: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM work_item_assignments")
+                .fetch_one(&pool)
+                .await
+                .expect("count assignments");
+        let art_cnt: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM work_item_artifacts")
+                .fetch_one(&pool)
+                .await
+                .expect("count artifacts");
+        assert_eq!(assign_cnt, 0);
+        assert_eq!(art_cnt, 0);
+    }
+
+    #[tokio::test]
     async fn migrations_recover_corrupt_conversation_fts_after_upgrade_and_preserve_intact_rows() {
         let temp = tempfile::tempdir().expect("temp dir");
         let db = super::DBService::new_at(temp.path())

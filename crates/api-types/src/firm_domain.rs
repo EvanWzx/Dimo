@@ -437,6 +437,212 @@ pub struct AssetBundleImportResult {
     pub warnings: Vec<String>,
 }
 
+/// Assignment claim progress for a `Bot` participating in a `WorkItem` (`work_item_assignments`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum AssignmentClaimState {
+    #[default]
+    Claimed,
+    Running,
+    Completed,
+    Released,
+}
+
+impl AssignmentClaimState {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Claimed => "claimed",
+            Self::Running => "running",
+            Self::Completed => "completed",
+            Self::Released => "released",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "claimed" => Some(Self::Claimed),
+            "running" => Some(Self::Running),
+            "completed" => Some(Self::Completed),
+            "released" => Some(Self::Released),
+            _ => None,
+        }
+    }
+}
+
+/// Origin kind for an aggregated deliverable attached to a `WorkItem` (`work_item_artifacts`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum WorkItemArtifactSourceKind {
+    #[default]
+    Artifact,
+    Collection,
+    Diff,
+    File,
+}
+
+impl WorkItemArtifactSourceKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Artifact => "artifact",
+            Self::Collection => "collection",
+            Self::Diff => "diff",
+            Self::File => "file",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "artifact" => Some(Self::Artifact),
+            "collection" => Some(Self::Collection),
+            "diff" => Some(Self::Diff),
+            "file" => Some(Self::File),
+            _ => None,
+        }
+    }
+}
+
+/// Boss review status for a deliverable attached to a `WorkItem` (`work_item_artifacts`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum WorkItemArtifactApprovalState {
+    #[default]
+    Pending,
+    Approved,
+    ChangesRequested,
+}
+
+impl WorkItemArtifactApprovalState {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Approved => "approved",
+            Self::ChangesRequested => "changes_requested",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "pending" => Some(Self::Pending),
+            "approved" => Some(Self::Approved),
+            "changes_requested" => Some(Self::ChangesRequested),
+            _ => None,
+        }
+    }
+}
+
+/// Multi-`Bot` claim/assignment record projected into `OperationsDesk`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct WorkItemAssignmentView {
+    pub id: String,
+    pub work_item_id: String,
+    pub member_id: String,
+    pub member_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub member_avatar: Option<String>,
+    pub department: Department,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversation_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_id: Option<String>,
+    #[serde(default)]
+    pub override_skills: Vec<String>,
+    #[serde(default)]
+    pub override_mcps: Vec<String>,
+    pub write_access: WriteAccess,
+    pub claim_state: AssignmentClaimState,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// Aggregated deliverable record linked to a `WorkItem`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct WorkItemArtifactView {
+    pub id: String,
+    pub work_item_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desk_stage_id: Option<String>,
+    pub source_kind: WorkItemArtifactSourceKind,
+    pub title: String,
+    pub relative_path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_member_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_member_name: Option<String>,
+    pub approval_state: WorkItemArtifactApprovalState,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// Roll-up deliverable counters displayed on a `WorkItemCard`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct WorkItemArtifactSummary {
+    pub total_count: u32,
+    pub artifact_count: u32,
+    pub collection_count: u32,
+    pub diff_count: u32,
+    pub file_count: u32,
+    pub pending_count: u32,
+    pub approved_count: u32,
+}
+
+/// Selectable `Bot` summary for `OperationsDesk` task assignment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct OperationsDeskBotSummary {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role_id: Option<String>,
+    pub department: Department,
+    pub write_access: WriteAccess,
+}
+
+/// Decision-maker `WorkItem` view uniting persisted work items and legacy `SessionStatus` projections.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct WorkItemView {
+    pub id: String,
+    pub project_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desk_stage_id: Option<String>,
+    pub title: String,
+    pub summary: String,
+    pub status: WorkItemStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legacy_session_id: Option<String>,
+    pub is_legacy_projected: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval_note: Option<String>,
+    pub created_by: String,
+    pub created_at: String,
+    pub updated_at: String,
+    #[serde(default)]
+    pub assignments: Vec<WorkItemAssignmentView>,
+    pub artifact_summary: WorkItemArtifactSummary,
+    #[serde(default)]
+    pub artifacts: Vec<WorkItemArtifactView>,
+}
+
+/// Project-scoped `OperationsDesk` snapshot consumed by the Kanban skeleton.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct OperationsDeskSnapshot {
+    pub project_id: String,
+    pub pending_approval_count: u32,
+    pub total_count: u32,
+    pub legacy_session_count: u32,
+    pub items: Vec<WorkItemView>,
+    pub available_bots: Vec<OperationsDeskBotSummary>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -564,6 +770,39 @@ mod tests {
         ] {
             assert_eq!(variant.as_str(), expected);
             assert_eq!(PromotionScope::parse(expected), Some(variant));
+            assert_eq!(serde_json::to_string(&variant).unwrap(), format!("\"{expected}\""));
+        }
+    }
+
+    #[test]
+    fn operations_desk_enums_round_trip() {
+        for (variant, expected) in [
+            (AssignmentClaimState::Claimed, "claimed"),
+            (AssignmentClaimState::Running, "running"),
+            (AssignmentClaimState::Completed, "completed"),
+            (AssignmentClaimState::Released, "released"),
+        ] {
+            assert_eq!(variant.as_str(), expected);
+            assert_eq!(AssignmentClaimState::parse(expected), Some(variant));
+            assert_eq!(serde_json::to_string(&variant).unwrap(), format!("\"{expected}\""));
+        }
+        for (variant, expected) in [
+            (WorkItemArtifactSourceKind::Artifact, "artifact"),
+            (WorkItemArtifactSourceKind::Collection, "collection"),
+            (WorkItemArtifactSourceKind::Diff, "diff"),
+            (WorkItemArtifactSourceKind::File, "file"),
+        ] {
+            assert_eq!(variant.as_str(), expected);
+            assert_eq!(WorkItemArtifactSourceKind::parse(expected), Some(variant));
+            assert_eq!(serde_json::to_string(&variant).unwrap(), format!("\"{expected}\""));
+        }
+        for (variant, expected) in [
+            (WorkItemArtifactApprovalState::Pending, "pending"),
+            (WorkItemArtifactApprovalState::Approved, "approved"),
+            (WorkItemArtifactApprovalState::ChangesRequested, "changes_requested"),
+        ] {
+            assert_eq!(variant.as_str(), expected);
+            assert_eq!(WorkItemArtifactApprovalState::parse(expected), Some(variant));
             assert_eq!(serde_json::to_string(&variant).unwrap(), format!("\"{expected}\""));
         }
     }
