@@ -65,14 +65,12 @@ describe('onboarding appearance', () => {
     fireEvent.click(screen.getByRole('radio', { name: t('appearanceDark') }));
     await waitFor(() => expect(document.documentElement).toHaveClass('dark'));
 
-    fireEvent.click(screen.getByRole('radio', { name: t('appearanceCanvas') }));
-    expect(getWorkspaceStageStyle()).toBe('canvas');
-    const canvasVideo = document.querySelector(
-      'video.onboarding-demo-video'
-    ) as HTMLVideoElement | null;
-    expect(canvasVideo?.getAttribute('src')).toContain(
-      '/videos/onboarding/infinite-canvas.mp4'
-    );
+    // I5-3/3: the workspace stage-style picker is gone — the Workspace is
+    // permanently Free Tabs and the preview never leaves the tabs video.
+    expect(
+      screen.queryByRole('radio', { name: t('appearanceCanvas') })
+    ).not.toBeInTheDocument();
+    expect(getWorkspaceStageStyle()).toBe('tabs');
 
     fireEvent.click(screen.getByRole('button', { name: t('next') }));
     await waitFor(() => expect(finish).toHaveBeenCalledWith(ThemeMode.DARK));
@@ -145,9 +143,9 @@ describe('onboarding appearance', () => {
     fireEvent.click(replayBtn);
     expect(HTMLMediaElement.prototype.play).toHaveBeenCalled();
 
-    // Switch to canvas and verify graceful fallback when all remote sources fail
-    fireEvent.click(screen.getByRole('radio', { name: t('appearanceCanvas') }));
-    const sources = resolveOnboardingVideoSources('canvas');
+    // I5-3/3: the stage-style picker is gone, so the preview is permanently
+    // in tabs mode; verify graceful fallback when all remote sources fail.
+    const sources = resolveOnboardingVideoSources('tabs');
     for (let index = 0; index < sources.length; index += 1) {
       const currentVideo = document.querySelector(
         'video.onboarding-demo-video'
@@ -158,7 +156,7 @@ describe('onboarding appearance', () => {
 
     expect(screen.getByText(t('previewOfflineBadge'))).toBeVisible();
     expect(
-      screen.getByRole('region', { name: t('appearanceCanvas') })
+      screen.getByRole('region', { name: t('appearanceTabs') })
     ).toBeVisible();
 
     fireEvent.click(

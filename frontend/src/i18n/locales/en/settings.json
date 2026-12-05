@@ -263,10 +263,6 @@
       "canvas": "Infinite canvas"
     },
     "workspaceStageStyle": {
-      "label": "Workspace panel view",
-      "hint": "Switch the workspace main stage between multi-tab Dockview and infinite canvas.",
-      "tabs": "Free tabs",
-      "canvas": "Infinite canvas",
       "dockPosition": {
         "label": "Toolbar position",
         "bottom": "Bottom",

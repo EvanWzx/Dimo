@@ -5,11 +5,9 @@ import {
   ArrowRight,
   Check,
   ChevronRight,
-  Infinity as InfinityIcon,
   Loader2,
   Monitor,
   Moon,
-  PanelsTopLeft,
   Plus,
   Sun,
 } from 'lucide-react';
@@ -40,7 +38,6 @@ import {
 } from '@/lib/uiAccent';
 import { cn } from '@/lib/utils';
 import {
-  setWorkspaceStageStyle,
   useWorkspaceStageStyle,
 } from '@/lib/workspaceStageStyle';
 import { OnboardingLayoutPreview } from './OnboardingLayoutPreview';
@@ -548,57 +545,6 @@ export function OnboardingAppearance({
                 </div>
               </div>
 
-              {/* 4. Workspace Stage Style Cards */}
-              <div className="onboarding-control-group">
-                <div className="onboarding-group-head">
-                  <span className="onboarding-group-label">
-                    {t('dialogs:onboarding.appearanceWorkspace')}
-                  </span>
-                </div>
-                <div
-                  className="onboarding-stage-cards"
-                  role="radiogroup"
-                  aria-label={t('dialogs:onboarding.appearanceWorkspace')}
-                >
-                  {(
-                    [
-                      [
-                        'tabs',
-                        PanelsTopLeft,
-                        'appearanceTabs',
-                        'appearanceTabsDescription',
-                      ],
-                      [
-                        'canvas',
-                        InfinityIcon,
-                        'appearanceCanvas',
-                        'appearanceCanvasDescription',
-                      ],
-                    ] as const
-                  ).map(([value, Icon, label, description]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      role="radio"
-                      className="onboarding-stage-card"
-                      aria-label={t(`dialogs:onboarding.${label}`)}
-                      aria-checked={mode === value}
-                      onClick={() => setWorkspaceStageStyle(value)}
-                    >
-                      <span
-                        className="onboarding-stage-glyph"
-                        aria-hidden="true"
-                      >
-                        <Icon className="size-4" />
-                      </span>
-                      <span className="onboarding-stage-copy">
-                        <strong>{t(`dialogs:onboarding.${label}`)}</strong>
-                        <span>{t(`dialogs:onboarding.${description}`)}</span>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
             </fieldset>
 
             <OnboardingLayoutPreview

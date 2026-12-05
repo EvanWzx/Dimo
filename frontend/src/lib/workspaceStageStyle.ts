@@ -1,7 +1,12 @@
 /**
- * Workspace panel view ('tabs' | 'canvas') and infinite-canvas bar positions.
- * Persisted in localStorage and synced across the settings window via the
- * `storage` event, matching layout arrangement and kanban preferences.
+ * Workspace stage-style preference store and infinite-canvas bar positions.
+ *
+ * I5-3/3: the workspace panel view is locked to Free Tabs ('tabs') because the
+ * infinite canvas stage belongs to Offices; the 'canvas' preference value is
+ * still accepted at write time for compatibility but reads never resolve to it.
+ * The dock/viewport position stores below remain fully live — they configure
+ * the kanban canvas session surface. Preferences persist in localStorage and
+ * sync across the settings window via the `storage` event.
  */
 import { useSyncExternalStore } from 'react';
 
@@ -116,7 +121,12 @@ export interface WorkspaceStageTransition {
 let pendingStageTransition: WorkspaceStageTransition | null = null;
 
 export const isWorkspaceStageStyle = stageStyleStore.isValid;
-export const getWorkspaceStageStyle = stageStyleStore.get;
+// I5-3/3 lock: the infinite canvas stage is owned by the Offices top half,
+// so the Workspace stage is permanently Free Tabs. Reads always resolve to
+// 'tabs' even when an older build persisted 'canvas'; the stored value is
+// left untouched so the lock stays a pure read-time decision.
+export const getWorkspaceStageStyle = (): WorkspaceStageStyle =>
+  DEFAULT_WORKSPACE_STAGE_STYLE;
 export const setWorkspaceStageStyle = (value: WorkspaceStageStyle): void => {
   if (!stageStyleStore.isValid(value)) return;
   const previous = stageStyleStore.get();
@@ -139,7 +149,8 @@ export function consumePendingWorkspaceStageTransition(
   return current;
 }
 export const subscribeWorkspaceStageStyle = stageStyleStore.subscribe;
-export const useWorkspaceStageStyle = stageStyleStore.useValue;
+export const useWorkspaceStageStyle = (): WorkspaceStageStyle =>
+  getWorkspaceStageStyle();
 
 export const CANVAS_DOCK_POSITIONS = ['bottom', 'left', 'right'] as const;
 export type CanvasDockPosition = (typeof CANVAS_DOCK_POSITIONS)[number];

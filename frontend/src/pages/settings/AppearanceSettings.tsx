@@ -43,16 +43,12 @@ import {
 import {
   CANVAS_DOCK_POSITIONS,
   CANVAS_VIEWPORT_POSITIONS,
-  WORKSPACE_STAGE_STYLES,
   setCanvasDockPosition,
   setCanvasViewportPosition,
-  setWorkspaceStageStyle,
   useCanvasDockPosition,
   useCanvasViewportPosition,
-  useWorkspaceStageStyle,
   type CanvasDockPosition,
   type CanvasViewportPosition,
-  type WorkspaceStageStyle,
 } from '@/lib/workspaceStageStyle';
 import {
   getSettingsNavFloat,
@@ -214,7 +210,6 @@ export function AppearanceSettings() {
   const [monoFont, setMonoFontState] = useState<string>(() => getMonoFontId());
   const [kanbanSessionListView, setKanbanSessionListViewState] =
     useState<KanbanSessionListView>(() => getKanbanSessionListView());
-  const workspaceStageStyle = useWorkspaceStageStyle();
   const canvasDockPosition = useCanvasDockPosition();
   const canvasViewportPosition = useCanvasViewportPosition();
   const [settingsNavFloat, setSettingsNavFloatState] = useState<boolean>(() =>
@@ -401,37 +396,11 @@ export function AppearanceSettings() {
           description={t('appearance.kanbanBoardStyle.description')}
         >
           <div className="space-y-4">
-            <div className="settings-row">
-              <div>
-                <Label>{t('appearance.workspaceStageStyle.label')}</Label>
-                <p className="settings-row__description">
-                  {t('appearance.workspaceStageStyle.hint')}
-                </p>
-              </div>
-              <Select
-                value={workspaceStageStyle}
-                onValueChange={(value) => {
-                  setWorkspaceStageStyle(value as WorkspaceStageStyle);
-                }}
-              >
-                <SelectTrigger
-                  className="w-56"
-                  aria-label={t('appearance.workspaceStageStyle.label')}
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent align="start">
-                  {WORKSPACE_STAGE_STYLES.map((style) => (
-                    <SelectItem key={style} value={style}>
-                      {t(`appearance.workspaceStageStyle.${style}`)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            {workspaceStageStyle === 'canvas' ? (
-              <div className="ml-3 space-y-3 border-l-2 border-border pl-4">
+            {/* The dock/viewport positions configure the kanban canvas
+                surface, which exists independently of the removed workspace
+                canvas stage — they stay visible unconditionally. */}
+            {
+              <div className="space-y-3">
                 <div className="settings-row">
                   <div>
                     <Label>
@@ -500,7 +469,7 @@ export function AppearanceSettings() {
                   </Select>
                 </div>
               </div>
-            ) : null}
+            }
 
             <div className="settings-row">
               <div>

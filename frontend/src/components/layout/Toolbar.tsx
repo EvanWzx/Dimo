@@ -26,9 +26,7 @@ import {
   Plus,
   PanelLeft,
   PanelRight,
-  PanelsTopLeft,
   RotateCcw,
-  Infinity as InfinityIcon,
   Building2,
   LayoutDashboard,
   LayoutGrid,
@@ -77,10 +75,6 @@ import {
 import { useKanbanViews } from '@/hooks/useKanbanViews';
 import { usePanelActions } from '@/hooks/usePanelActions';
 import { useKanbanBoardStyle } from '@/lib/kanbanBoardStyle';
-import {
-  setWorkspaceStageStyle,
-  useWorkspaceStageStyle,
-} from '@/lib/workspaceStageStyle';
 import { shouldShowKanbanMonitor } from '@/lib/kanbanZoneVisibility';
 import {
   toggleKanbanCanvasListVisible,
@@ -376,7 +370,6 @@ export function CollaborationLayoutToggles() {
 
 export function WorkspaceLayoutToggles() {
   const { t } = useTranslation('panels');
-  const workspaceStageStyle = useWorkspaceStageStyle();
   const {
     autoArrangeLayout,
     hasRightSidebarPanels,
@@ -386,19 +379,7 @@ export function WorkspaceLayoutToggles() {
   const showRightSidebarToggle = hasRightSidebarPanels();
   const rightSidebarVisible = isRightSidebarVisible();
   const toggleRightSidebarLabel = t('toolbar.toggleRightSidebar', '切换侧边栏');
-  const isCanvasStage = workspaceStageStyle === 'canvas';
-  const stageStyleLabel = isCanvasStage
-    ? t('toolbar.stageStyleCanvas', '无限画布')
-    : t('toolbar.stageStyleTabs', '自由标签');
-  const switchStageStyleTooltip = isCanvasStage
-    ? t('toolbar.switchToTabs', '切换到自由标签')
-    : t('toolbar.switchToCanvas', '切换到无限画布');
   const autoArrangeLabel = t('toolbar.autoArrangeLayout', '自动整理布局');
-  const StageIcon = isCanvasStage ? InfinityIcon : PanelsTopLeft;
-
-  const handleToggleStageStyle = () => {
-    setWorkspaceStageStyle(isCanvasStage ? 'tabs' : 'canvas');
-  };
 
   return (
     <div className="flex items-center gap-0.5">
@@ -422,22 +403,6 @@ export function WorkspaceLayoutToggles() {
           </TooltipContent>
         </Tooltip>
       ) : null}
-
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            variant="ghost"
-            size="sm"
-            data-testid="toolbar-stage-style-toggle"
-            className="workspace-toolbar-button h-7 gap-1.5 px-2 text-xs font-medium"
-            onClick={handleToggleStageStyle}
-          >
-            <StageIcon className="h-3.5 w-3.5 shrink-0" />
-            <span>{stageStyleLabel}</span>
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent side="bottom">{switchStageStyleTooltip}</TooltipContent>
-      </Tooltip>
 
       <Tooltip>
         <TooltipTrigger asChild>

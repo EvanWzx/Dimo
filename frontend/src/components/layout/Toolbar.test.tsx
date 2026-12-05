@@ -10,11 +10,7 @@ import {
   setKanbanBoardStyle,
 } from '@/lib/kanbanBoardStyle';
 import { resetKanbanCanvasListVisible } from '@/lib/kanbanCanvasListVisible';
-import {
-  getWorkspaceStageStyle,
-  resetWorkspaceStageStyle,
-  setWorkspaceStageStyle,
-} from '@/lib/workspaceStageStyle';
+import { resetWorkspaceStageStyle } from '@/lib/workspaceStageStyle';
 import { useLayoutStore } from '@/stores/useLayoutStore';
 import {
   KanbanLayoutToggles,
@@ -136,8 +132,7 @@ describe('WorkspaceLayoutToggles', () => {
     panelActionMocks.isRightSidebarVisible.mockReturnValue(true);
   });
 
-  it('renders a single-click stage style switcher and Auto-arrange layout button instead of New Tab and Reset Layout', async () => {
-    setWorkspaceStageStyle('tabs');
+  it('renders Auto-arrange layout without the removed stage style toggle, New Tab, or Reset Layout', async () => {
     const user = userEvent.setup();
     render(
       <TooltipProvider>
@@ -168,17 +163,13 @@ describe('WorkspaceLayoutToggles', () => {
     ).not.toBeInTheDocument();
     expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
 
-    const stageToggle = screen.getByTestId('toolbar-stage-style-toggle');
-    expect(stageToggle).toHaveTextContent('自由标签');
-    expect(stageToggle.querySelector('svg')).not.toBeNull();
-
-    await user.click(stageToggle);
-    expect(getWorkspaceStageStyle()).toBe('canvas');
-    expect(stageToggle).toHaveTextContent('无限画布');
-
-    await user.click(stageToggle);
-    expect(getWorkspaceStageStyle()).toBe('tabs');
-    expect(stageToggle).toHaveTextContent('自由标签');
+    // I5-3/3 regression: the Free Tabs / Infinite canvas stage-style toggle
+    // is gone for good — the infinite canvas belongs to the Offices top half.
+    expect(
+      screen.queryByTestId('toolbar-stage-style-toggle')
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText('自由标签')).not.toBeInTheDocument();
+    expect(screen.queryByText('无限画布')).not.toBeInTheDocument();
 
     const autoArrangeButton = screen.getByRole('button', {
       name: '自动整理布局',

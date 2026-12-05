@@ -263,10 +263,6 @@
       "canvas": "无限画布"
     },
     "workspaceStageStyle": {
-      "label": "工作区面板视图",
-      "hint": "切换工作区主舞台使用多栏自由标签（Dockview）或无限画布。",
-      "tabs": "自由标签",
-      "canvas": "无限画布",
       "dockPosition": {
         "label": "功能栏位置",
         "bottom": "底部",

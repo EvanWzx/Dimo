@@ -295,25 +295,20 @@ describe('AppearanceSettings', () => {
     });
   });
 
-  it('renames workspace panel view and reveals toolbar/viewport position selectors when infinite canvas is selected', async () => {
+  it('drops the workspace panel view toggle and always shows kanban canvas dock/viewport position selectors', async () => {
     const user = userEvent.setup();
     render(<AppearanceSettings />);
 
-    expect(screen.getByText('工作区面板视图')).toBeInTheDocument();
+    // I5-3/3: the workspace stage-style picker is gone — the Workspace is
+    // permanently Free Tabs. The dock/viewport positions configure the kanban
+    // canvas surface, which still exists, so they stay visible.
+    expect(screen.queryByText('工作区面板视图')).not.toBeInTheDocument();
     expect(
       screen.queryByText('工作区舞台（B 区）展示模式')
     ).not.toBeInTheDocument();
-    expect(screen.queryByText('功能栏位置')).not.toBeInTheDocument();
-    expect(screen.queryByText('视图栏位置')).not.toBeInTheDocument();
-
-    const panelViewTrigger = screen.getByRole('combobox', {
-      name: '工作区面板视图',
-    });
-    expect(panelViewTrigger).toHaveTextContent('自由标签');
-
-    await user.click(panelViewTrigger);
-    await user.click(await screen.findByRole('option', { name: '无限画布' }));
-    expect(getWorkspaceStageStyle()).toBe('canvas');
+    expect(screen.getByText('功能栏位置')).toBeInTheDocument();
+    expect(screen.getByText('视图栏位置')).toBeInTheDocument();
+    expect(getWorkspaceStageStyle()).toBe('tabs');
 
     const dockTrigger = screen.getByRole('combobox', { name: '功能栏位置' });
     const viewportTrigger = screen.getByRole('combobox', {
