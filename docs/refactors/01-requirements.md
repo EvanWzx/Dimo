@@ -32,7 +32,7 @@
 | **L1** | **算力供给层**（Compute & Routing） | 管理原始 `Agent`（本地 CLI/ACP + 只读 `api_advisor`）、多账号额度监控与逻辑档位主备路由（`EngineProfile`） | 扩展现有 `agent_user_definition` 与认证/用量模块 |
 | **L2** | **资产与范式市场**（Flow & Asset Market） | 沉淀并分发零项目耦合、脱敏可复用的 `AssetPackage`：`FlowBlueprint`、`DomainPack`、`Role`、`Skill`、`MCP` 工具包 | 复用现有 `Role`（`collaboration_roles`）、`Skill`、`MCP` 并纳入统一资产表 |
 | **L3** | **项目运行层**（Project Runtime） | 以 `Project` 为经验与数据硬隔离边界；运行 `DeskStage` 流水线、多 `Bot` 并发认领任务；**先保留现有 `Canvas` 无限画板与 `GroupSpace` 群聊作为运行现场** | 复用并增强 `projects`、`collaboration_members`、`collaboration_spaces`、`workflows` |
-| **L4** | **老板总控台**（`OperationsDesk`） | **核心改造现有 `KanbanSessionHub`（Session 四态列表）**：提供面向决策者的项目总览、待审批单队列、任务认领看板、项目内 `Bot` 职能清单、`UsageLedger` 用量账本与产出聚合审阅 | 改造 `frontend/src/components/kanban/`，保留 `Canvas` 独立入口 |
+| **L4** | **办公室总控台**（`Offices` / `OperationsDesk`） | 独立为顶栏一级 Tab **`Offices`（办公室，顺位：`工作区 | 办公室 | 看板`）**：专注呈现工作流范式下多 `Bot` 分工协作、待老板审批单、`Artifact` 交付物合订本、项目 `Bot` 职能清单与 `UsageLedger`，并保留一键下钻 `Canvas` 入口；原 **`Kanban`（看板）** 保持纯粹的计量统计与自动化任务视图 | 顶栏独立一级 Tab（`frontend/src/components/kanban/operations-desk/`），保留 `Canvas` 下钻并保持 `Kanban` 纯净 |
 
 **核心认知边界（防概念漂移）**：
 - `Agent` 是**算力大脑**，不是员工；
@@ -64,7 +64,7 @@
 | :--- | :--- | :--- | :--- |
 | **P0** | **G1. `ProjectContext` 隔离盒与 `Bot` 硬权限 / 分层装备** | 消灭 `persona_prompt` 硬编码项目信息；补齐 `write_access = read_only` 硬锁；明确 `Bot` 归属 `project_id` + `Department` 分组；支持按项目/任务动态挂载 `Skill` 与 `MCP` 子集。 | Phase 1 |
 | **P0** | **G2. L2 强类型 `AssetPackage` 注册表与脱敏导出** | 统一管理 `flow_blueprint`、`domain_pack`、`role`、`skill`、`mcp_pack`；为本地私有范式沉淀与未来 Flow Markets 提供唯一包规范与导出脱敏门禁。 | Phase 1 |
-| **P0** | **G3. `OperationsDesk`（Session 看板改造为老板总控台）** | 将现有 `KanbanSessionHub` 的 `todo/inprogress/inreview/done` 升级为 `WorkItem` 任务与审批总控台：区分 `DeskStage` 泳道、`Bot` 认领态、老板待审批单（`pending_approval`）、项目 `Bot` 职能分组视图与 `Artifact / Collection` 产出聚合审阅。 | Phase 2 |
+| **P0** | **G3. 独立顶栏 `Offices`（办公室总控台）** | 将面向公司运行状态、多 `Bot` 协作分工与产出审批的 `OperationsDesk` 从 `Kanban` 解耦为顶栏独立一级 Tab（**`工作区 | 办公室 | 看板`**）：直观呈现 `DeskStage` 泳道、`Bot` 认领态、老板待审批单（`pending_approval`）、项目 `Bot` 职能清单与 `Artifact / Collection` 产出聚合审阅；原 `Kanban` 保持 `计量统计 / 自动化任务` 纯净不变 | Phase 2 |
 | **P0** | **G4. `Master` 结构化建项与编组确认闭环** | 让 `Master` 通过标准 Host/MCP 工具盘点资产与在岗 `Bot`，输出结构化提案卡片供老板一键确认，告别手工逐项填表配置团队。 | Phase 2 |
 | **P1** | **G5. `DeskStage` 宏观泳道与多 `Bot` 并发编排咬合** | 打通 Dimo 既有 `Workflow`（DAG + `UserGate`）与 `GroupSpace`（群聊），实现阶段间刚性门禁、阶段内多 `Bot` 并发认领与自动独立 `Workspace`（Worktree）。 | Phase 2 |
 | **P1** | **G6. `UsageLedger` 资源与成本消耗账本** | 将 Dimo 现有 `conversation_usage_snapshots` 按 `Project → DeskStage → WorkItem → Bot → Agent` 聚合成透明账本（Token、额度占比、耗时、切备次数）。 | Phase 2–3 |

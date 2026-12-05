@@ -55,7 +55,7 @@
 | **`ProjectContext`** | L3 | 项目专属知识 | Project Context | `ProjectContext` | `project_contexts` / `project_id` | `project.context.*` | 既有 `MEMORY.md` 是动态对话记忆、`Workspace` 是代码目录；本词专指开工前静态挂载且导出必剥离的私有红线与知识入口 | `ProjectMemory`, `GlobalPrompt`, `RepoRules` |
 | **`Department`** | L3 | 职能分组 | Department | `Department` | `collaboration_members.department` | — | 既有 `Team` 与 `ContactGroup` 在旧协作设置中语意重叠；本词明确表达项目内 `Bot` 的职能分类（产品/架构/研发/审查测试/投研等） | `Team`, `ContactGroup`, `Category` |
 | **`DeskStage`** | L3 | 阶段泳道（Desk） | Desk Stage | `DeskStage` / `DeskRun` | `desk_runs` / `desk_stages` | `desk.*` | 既有 `Workflow` 步骤粒度偏技术节点；本词代表面向业务协作的宏观阶段（内部可并发多 `Bot`，出口卡 `UserGate`） | `Lane`, `Phase`, `Column`, `StepGroup` |
-| **`WorkItem`** & **`OperationsDesk`** | L4 | 任务单 / 总控台 | Work Item / Operations Desk | `WorkItem`, `OperationsDesk`, `UsageLedger` | `work_items`, `work_item_assignments`, `usage_ledger_entries` | `ops_desk.*`, `work_item.*`, `ledger.*` | 既有 `KanbanSessionHub` 的卡片是单条技术 `Session`，无法承载“多 Bot 并发协作 + 老板待审批单 + 聚合 `Artifact` 审阅 + 聚合 `UsageLedger`” | `Ticket`, `BossBoard`, `KanbanSession`, `TodoItem`, `ResourceLedger` |
+| **`WorkItem`** & **`Offices`（`OperationsDesk`）** | L4 | 任务单 / 办公室（总控台） | Work Item / Offices (`OperationsDesk`) | `WorkItem`, `OperationsDesk`, `UsageLedger` | `work_items`, `work_item_assignments`, `usage_ledger_entries` | `ops_desk.*`, `work_item.*`, `ledger.*` | 既有 `Kanban` 聚焦 `Usage` 与 `Pulse` 监测，无法承载"公司多 Bot 范式分工协作 + 老板审批介入 + 聚合交付物"的心智模型，因此独立设 **`Offices`（办公室）** 一级入口（内载 `OperationsDesk`） | `Ticket`, `BossBoard`, `KanbanSession`, `TodoItem`, `ResourceLedger` |
 
 ---
 

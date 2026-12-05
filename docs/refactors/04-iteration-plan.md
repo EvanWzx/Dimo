@@ -113,17 +113,17 @@ I0 (基线封板)
 
 ### Phase 2 — `OperationsDesk` 改造与 `Master` 闭环
 
-#### `I4` — `WorkItem` + `Assignment` + `Artifact` 数据层 + `OperationsDesk` 看板骨架（含 App 建单与状态流转体验）
+#### `I4` — `WorkItem` + `Assignment` + `Artifact` 数据层 + 独立 `Offices`（办公室总控台）骨架
 - **前置依赖**：`I2`（可与 `I3` 并行）
-- **本轮唯一主题**：新建 `work_items`、`work_item_assignments`、`work_item_artifacts` 三表与独立后端模块 `operations_desk`，提供 `WorkItemStatus` 状态机、多 `Bot` 认领、产出聚合查询与旧 `SessionStatus` 兼容投影，经 `HostCommandRegistry` + `HostEventBus` 暴露；**同步在 `KanbanSessionHub` 挂载 `OperationsDesk` 首版看板骨架**（展示 5 列 `WorkItemStatus`、置顶高亮 `pending_approval`、兼容显示历史 Session 卡片、支持新建/推进 `WorkItem` 并保留一键切回 `Canvas`）。
-- **涉及模块**：`crates/db/migrations/`、新增 `operations_desk` 领域服务、`crates/application`、`shared/types.ts`、`frontend/src/components/kanban/`（渐进接入 `OperationsDesk` 骨架，保留 `SessionCanvasView`）。
-- **不动什么**：**不动 `SessionCanvasView`（无限画板）与 `GroupSpace`**；本轮暂不画右侧产出合订本抽屉、项目 `Bot` 职能清单 Tab、`DeskStage` 泳道与 `UsageLedger`。
+- **本轮唯一主题**：新建 `work_items`、`work_item_assignments`、`work_item_artifacts` 三表与独立后端模块 `operations_desk`，提供 `WorkItemStatus` 状态机、多 `Bot` 认领、产出聚合查询与旧 `SessionStatus` 兼容投影，经 `HostCommandRegistry` + `HostEventBus` 暴露；**同步在顶栏新增独立一级 Tab `Offices`（办公室，顺位 `工作区 | 办公室 | 看板`）挂载 `OperationsDesk` 首版看板骨架**（展示 5 列 `WorkItemStatus`、置顶高亮 `pending_approval`、兼容显示历史 Session 卡片、支持新建/推进 `WorkItem` 并保留一键下钻 `Canvas`），**同时保持 `Kanban` 原有的 `Usage` 与 `Pulse` 完全纯净不混入总控台**。
+- **涉及模块**：`crates/db/migrations/`、新增 `operations_desk` 领域服务、`crates/application`、`shared/types.ts`、顶栏导航（`Toolbar.tsx` / `IDELayout.tsx` / `hostSurfaceIds.ts`）与 `frontend/src/components/kanban/operations-desk/`（保留 `SessionCanvasView` 与原 `Kanban`）。
+- **不动什么**：**不动 `Kanban`（`Usage / Pulse`）、`SessionCanvasView`（无限画板）与 `GroupSpace`**；本轮暂不画右侧产出合订本抽屉、项目 `Bot` 职能清单 Tab、`DeskStage` 泳道与 `UsageLedger`。
 - **防返工契约**：`work_items.desk_stage_id` 预留为可空外键、`work_item_assignments` 预留 `override_skills_json / override_mcps_json`，看板顶栏预留泳道切换槽位、卡片底部预留用量微标插槽，`I5`/`I6`/`I8` 直接填充零返工。
 - **自动化测试**：
-  - 后端集成测试：`queued → active → pending_approval → changes_requested → active → pending_approval → completed → archived` 完整状态机与非法流转拦截；多 `Bot` 并发认领同一 `WorkItem`；旧 `Session` 兼容投影；
-  - 前端 `vitest`：看板 5 列渲染、`pending_approval` 高亮、新建/流转 `WorkItem` 与 `Canvas` 下钻回归；
-  - `pnpm run generate-types:check`、`eslint --max-warnings 0`。
-- **App 人工验收路径**：打开 App 首页总控台即可看到新版 `WorkItem` 状态看板（旧 Session 自动兼容映射不丢失），亲手新建一条 `WorkItem`、指派 Bot、将其推进到 `pending_approval` 待审批列，并一键下钻回原有无限画板。
+  - 后端集成测试：`queued → active → pending_approval → changes_requested → active → pending_approval → completed → archived` 完整状态机与非法流转拦截；多 `Bot` 并发认领同一 `WorkItem`；旧 `Session` 兼容投影与引导标签脱敏；
+  - 前端 `vitest`：顶栏 `[workspace, offices, kanban]` 顺位、`Offices` 独立 Stage 挂载、`Kanban` 保持纯净、看板 5 列渲染、`pending_approval` 高亮、新建/流转 `WorkItem` 与 `Canvas` 下钻回归；
+  - `pnpm run generate-types:check`、`eslint --max-warnings 0`、实机浏览器点测与截图核对。
+- **App 人工验收路径**：点击顶栏中央 **`工作区 | 办公室 | 看板`** 中的 **`办公室`** 即可直达 `WorkItem` 五列总控台（旧 Session 自动兼容映射不丢失，原 `看板` 仍保持计量统计与自动化任务不变）；亲手新建一条 `WorkItem`、指派 Bot、将其推进到 `pending_approval` 待审批列，并可一键下钻原有无限画板后返回办公室。
 
 #### `I5` — `OperationsDesk` 老板审批抽屉与项目 `Bot` 清单完整版（保留 `Canvas`）
 - **前置依赖**：`I4`

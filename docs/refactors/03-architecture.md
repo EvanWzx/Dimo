@@ -21,9 +21,9 @@ flowchart LR
   end
 
   subgraph L4["L4 交互与总控面 (Frontend / Host Command)"]
-    OpsDesk["OperationsDesk 总控台\n(改造自 KanbanSessionHub)\nWorkItem 看板 / 审批队列 / 产出审阅 / UsageLedger"]
-    Canvas["Canvas 运行现场 (先保留)\n无限画板 / GroupSpace 群聊 / Conversation"]
-    ConfigTabs["配置与资产 Tab\nAgent 配置 / AssetPackage / EngineProfile"]
+    OpsDesk["Offices 办公室总控台 (独立顶栏 Tab)\n(工作区 | 办公室 | 看板)\nWorkItem 看板 / 审批队列 / 产出审阅 / UsageLedger"]
+    Canvas["Canvas 运行现场 (下钻保留)\n无限画板 / GroupSpace 群聊 / Conversation"]
+    ConfigTabs["配置与资产 Tab + Kanban (Usage / Pulse)\nAgent 配置 / AssetPackage / 计量与自动化"]
   end
 
   subgraph L23["L2 资产域 + L3 项目运行编排域 (Rust Host)"]
@@ -67,17 +67,15 @@ flowchart LR
 
 ---
 
-## 2. 双界面职责划分：改造 `Session Hub` vs 保留 `Canvas`
+## 2. 三区域清晰分离：`Offices（办公室）` vs `Kanban（看板）` vs `Canvas`
 
-这是本轮前端改造最关键的范围边界（对应 `U5` 与 `U6`）：
+这是前端入口划分的核心边界（对应 `U5` 与 `U6`）：
 
-### 2.1 核心改造面：`KanbanSessionHub` → `OperationsDesk`（目标态，当前生效为 `frontend/src/components/kanban/KanbanSessionHub.tsx`）
+### 2.1 顶栏一级独立 Tab：`Offices`（办公室总控台，顺位：`工作区 | 办公室 | 看板`）
 
-现有 `KanbanSessionHub` 将单个底层 `Conversation` 按 `todo / inprogress / inreview / done` 列出，导致：
-- `inreview / todo / done` 在视觉上像“老板待审批单”，但卡片里只有技术会话名、单个 `Agent` 图标和聊天入口；
-- 多 `Bot` 协作完成一项业务任务时，会话碎片化散落，无法合单审阅产出、也无法汇总资源消耗。
-
-改造后的 `OperationsDesk` 以 **`Project` 为作用域、以 `WorkItem`（任务单）为核心对象**，包含 5 个清晰区块：
+将 `OperationsDesk` 设为顶栏独立一级 Tab **`Offices`（办公室）**，与代码工作台（`Workspace`）及计量/自动化监控（`Kanban`：`Usage` / `Pulse`）职责彻底解耦，让用户一眼看清“工作流范式下多 Bot 如何分工协作、产生了哪些交付物、何时需要老板介入拍板”：
+- **不混入 `Kanban`**：原 `Kanban` 保留其原有的 `计量统计 (Usage)` 与 `自动化任务 (Pulse)` 纯净布局与默认页；
+- **内部结构**：`Offices` 挂载 `<KanbanSessionHub presentation="operations_desk" />` 呈现 `OperationsDeskBoard`，以 **`Project` 为作用域、以 `WorkItem`（任务单）为核心对象**，包含 5 个清晰区块：
 1. **顶部项目指挥栏**：切换当前 `Project`、显示当前 `DeskStage` 进度条、项目总消耗概览（来自 `UsageLedger`）与“下钻 `Canvas`”入口。
 2. **核心主区 — 老板决策与任务看板（支持双视图切换）**：
    - **审批/状态视图（改造旧 4 列）**：按 `WorkItemStatus` 呈现 `queued`（待启动） / `active`（执行中） / **`pending_approval`（待老板审批，高亮置顶）** / `changes_requested`（已打回） / `completed`（已交付）；
@@ -197,7 +195,7 @@ flowchart LR
 ### Phase 2 — `OperationsDesk` 改造与 `Master` 建项闭环（对应缺口 G3、G4、G5）
 - **改动范围**：
   1. 落地 `desk_runs / desk_stages`、`work_items`、`work_item_assignments`、`work_item_artifacts` 与对应 `HostCommandRegistry` 命令；
-  2. 将现有 `KanbanSessionHub` 改造为 `OperationsDesk`（兼容展示旧 `SessionStatus` 映射，新增 `pending_approval` 审批队列、右侧产出聚合审阅抽屉、本项目 `Bot` 按 `Department` 分组清单，并保留一键下钻 `Canvas`）；
+  2. 将 `OperationsDesk` 作为独立顶栏 Tab **`Offices`（办公室）** 接入（顺位 `工作区 | 办公室 | 看板`，保持 `Kanban` 原有 `Usage / Pulse` 纯净），支持旧 `SessionStatus` 兼容投影、`pending_approval` 审批队列、右侧产出聚合审阅抽屉、本项目 `Bot` 按 `Department` 分组清单，并保留一键下钻 `Canvas`）；
   3. 为 `Master` 开放结构化编排工具与前端提案确认卡（新项目一键实例化 + 项目内热换装/增员）。
 - **验收门禁**：老板全程无需翻底层 `Conversation` 即可在 `OperationsDesk` 完成“建项确认 → 看并发进展 → 审阅产出 → 批准放行下一 `DeskStage`”；既有 `Canvas` 与 `GroupSpace` 零回归。
 
