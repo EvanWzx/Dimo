@@ -1,0 +1,406 @@
+//! Thin domain command adapter for `OperationsDesk` (`ops_desk.*`, Iteration I4).
+
+use api_types::{WorkItemArtifactSourceKind, WorkItemStatus, WriteAccess};
+use application::{ApplicationError, DomainCommand};
+use conversations::operations_desk::{
+    AddWorkItemArtifactRequest, AssignWorkItemBotRequest, CreateWorkItemRequest,
+    OperationsDeskError, OperationsDeskService, TransitionWorkItemRequest,
+    operations_desk_changed_payload,
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::{ServerApplicationDomains, internal_error, parse};
+use crate::host::events::{HostEventBus, OPERATIONS_DESK_CHANGED_EVENT};
+
+pub(crate) fn is_operations_desk_domain_command(command: DomainCommand) -> bool {
+    matches!(
+        command,
+        DomainCommand::OpsDeskSnapshotGet
+            | DomainCommand::OpsDeskWorkItemList
+            | DomainCommand::OpsDeskWorkItemGet
+            | DomainCommand::OpsDeskWorkItemCreate
+            | DomainCommand::OpsDeskWorkItemTransition
+            | DomainCommand::OpsDeskWorkItemAssign
+            | DomainCommand::OpsDeskWorkItemRelease
+            | DomainCommand::OpsDeskArtifactAdd
+    )
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OpsDeskSnapshotGetArgs {
+    #[serde(alias = "project_id")]
+    project_id: String,
+    #[serde(default, alias = "include_archived")]
+    include_archived: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OpsDeskWorkItemListArgs {
+    #[serde(alias = "project_id")]
+    project_id: String,
+    #[serde(default, alias = "status")]
+    status: Option<String>,
+    #[serde(default, alias = "include_archived")]
+    include_archived: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OpsDeskWorkItemGetArgs {
+    #[serde(alias = "work_item_id", alias = "workItemId")]
+    id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OpsDeskWorkItemCreateArgs {
+    #[serde(alias = "project_id")]
+    project_id: String,
+    title: String,
+    #[serde(default)]
+    summary: String,
+    #[serde(default, alias = "desk_stage_id")]
+    desk_stage_id: Option<String>,
+    #[serde(default, alias = "created_by")]
+    created_by: Option<String>,
+    #[serde(default, alias = "initial_member_ids")]
+    initial_member_ids: Vec<String>,
+    #[serde(default, alias = "auto_activate")]
+    auto_activate: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OpsDeskWorkItemTransitionArgs {
+    #[serde(alias = "work_item_id")]
+    work_item_id: String,
+    #[serde(alias = "target_status")]
+    target_status: String,
+    #[serde(default, alias = "approval_note")]
+    approval_note: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OpsDeskWorkItemAssignArgs {
+    #[serde(alias = "work_item_id")]
+    work_item_id: String,
+    #[serde(alias = "member_id")]
+    member_id: String,
+    #[serde(default, alias = "conversation_id")]
+    conversation_id: Option<String>,
+    #[serde(default, alias = "workspace_id")]
+    workspace_id: Option<String>,
+    #[serde(default, alias = "override_skills")]
+    override_skills: Vec<String>,
+    #[serde(default, alias = "override_mcps")]
+    override_mcps: Vec<String>,
+    #[serde(default, alias = "write_access")]
+    write_access: Option<String>,
+    #[serde(default, alias = "auto_activate")]
+    auto_activate: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OpsDeskWorkItemReleaseArgs {
+    #[serde(alias = "work_item_id")]
+    work_item_id: String,
+    #[serde(alias = "member_id")]
+    member_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OpsDeskArtifactAddArgs {
+    #[serde(alias = "work_item_id")]
+    work_item_id: String,
+    #[serde(default, alias = "desk_stage_id")]
+    desk_stage_id: Option<String>,
+    #[serde(alias = "source_kind")]
+    source_kind: String,
+    title: String,
+    #[serde(alias = "relative_path")]
+    relative_path: String,
+    #[serde(default, alias = "source_member_id")]
+    source_member_id: Option<String>,
+}
+
+fn map_ops_desk_err(err: OperationsDeskError) -> ApplicationError {
+    match err.code {
+        "invalid_argument" => ApplicationError::bad_request(err.message),
+        "not_found" => ApplicationError::not_found(err.message),
+        "conflict" => ApplicationError::conflict(err.message),
+        _ => internal_error(err.message),
+    }
+}
+
+fn emit_ops_desk_changed(events: &HostEventBus, project_id: &str, work_item_id: Option<&str>) {
+    events.emit(
+        OPERATIONS_DESK_CHANGED_EVENT,
+        operations_desk_changed_payload(project_id, work_item_id),
+    );
+}
+
+pub(crate) async fn execute_operations_desk_domain_command(
+    service: &OperationsDeskService,
+    events: &HostEventBus,
+    command: DomainCommand,
+    args: Value,
+) -> Result<Value, ApplicationError> {
+    match command {
+        DomainCommand::OpsDeskSnapshotGet => {
+            let parsed: OpsDeskSnapshotGetArgs = parse(args)?;
+            let snapshot = service
+                .get_snapshot(&parsed.project_id, parsed.include_archived)
+                .await
+                .map_err(map_ops_desk_err)?;
+            serde_json::to_value(snapshot).map_err(internal_error)
+        }
+        DomainCommand::OpsDeskWorkItemList => {
+            let parsed: OpsDeskWorkItemListArgs = parse(args)?;
+            let status = match parsed.status.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                Some(raw) => Some(WorkItemStatus::parse(raw).ok_or_else(|| {
+                    ApplicationError::bad_request(format!("unrecognized WorkItemStatus '{raw}'"))
+                })?),
+                None => None,
+            };
+            let items = service
+                .list_work_items(&parsed.project_id, status, parsed.include_archived)
+                .await
+                .map_err(map_ops_desk_err)?;
+            Ok(json!({ "items": items }))
+        }
+        DomainCommand::OpsDeskWorkItemGet => {
+            let parsed: OpsDeskWorkItemGetArgs = parse(args)?;
+            let item = service
+                .get_work_item(&parsed.id)
+                .await
+                .map_err(map_ops_desk_err)?;
+            Ok(json!({ "item": item }))
+        }
+        DomainCommand::OpsDeskWorkItemCreate => {
+            let parsed: OpsDeskWorkItemCreateArgs = parse(args)?;
+            let item = service
+                .create_work_item(CreateWorkItemRequest {
+                    project_id: parsed.project_id,
+                    title: parsed.title,
+                    summary: parsed.summary,
+                    desk_stage_id: parsed.desk_stage_id,
+                    created_by: parsed.created_by,
+                    initial_member_ids: parsed.initial_member_ids,
+                    auto_activate: parsed.auto_activate,
+                })
+                .await
+                .map_err(map_ops_desk_err)?;
+            emit_ops_desk_changed(events, &item.project_id, Some(&item.id));
+            Ok(json!({ "item": item }))
+        }
+        DomainCommand::OpsDeskWorkItemTransition => {
+            let parsed: OpsDeskWorkItemTransitionArgs = parse(args)?;
+            let target_status = WorkItemStatus::parse(&parsed.target_status).ok_or_else(|| {
+                ApplicationError::bad_request(format!(
+                    "unrecognized WorkItemStatus '{}'",
+                    parsed.target_status
+                ))
+            })?;
+            let item = service
+                .transition_work_item(TransitionWorkItemRequest {
+                    work_item_id: parsed.work_item_id,
+                    target_status,
+                    approval_note: parsed.approval_note,
+                })
+                .await
+                .map_err(map_ops_desk_err)?;
+            emit_ops_desk_changed(events, &item.project_id, Some(&item.id));
+            Ok(json!({ "item": item }))
+        }
+        DomainCommand::OpsDeskWorkItemAssign => {
+            let parsed: OpsDeskWorkItemAssignArgs = parse(args)?;
+            let write_access = match parsed
+                .write_access
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                Some(raw) => Some(WriteAccess::parse(raw).ok_or_else(|| {
+                    ApplicationError::bad_request(format!("unrecognized WriteAccess '{raw}'"))
+                })?),
+                None => None,
+            };
+            let item = service
+                .assign_bot(AssignWorkItemBotRequest {
+                    work_item_id: parsed.work_item_id,
+                    member_id: parsed.member_id,
+                    conversation_id: parsed.conversation_id,
+                    workspace_id: parsed.workspace_id,
+                    override_skills: parsed.override_skills,
+                    override_mcps: parsed.override_mcps,
+                    write_access,
+                    auto_activate: parsed.auto_activate,
+                })
+                .await
+                .map_err(map_ops_desk_err)?;
+            emit_ops_desk_changed(events, &item.project_id, Some(&item.id));
+            Ok(json!({ "item": item }))
+        }
+        DomainCommand::OpsDeskWorkItemRelease => {
+            let parsed: OpsDeskWorkItemReleaseArgs = parse(args)?;
+            let item = service
+                .release_bot(&parsed.work_item_id, &parsed.member_id)
+                .await
+                .map_err(map_ops_desk_err)?;
+            emit_ops_desk_changed(events, &item.project_id, Some(&item.id));
+            Ok(json!({ "item": item }))
+        }
+        DomainCommand::OpsDeskArtifactAdd => {
+            let parsed: OpsDeskArtifactAddArgs = parse(args)?;
+            let source_kind =
+                WorkItemArtifactSourceKind::parse(&parsed.source_kind).ok_or_else(|| {
+                    ApplicationError::bad_request(format!(
+                        "unrecognized WorkItemArtifactSourceKind '{}'",
+                        parsed.source_kind
+                    ))
+                })?;
+            let item = service
+                .add_artifact(AddWorkItemArtifactRequest {
+                    work_item_id: parsed.work_item_id,
+                    desk_stage_id: parsed.desk_stage_id,
+                    source_kind,
+                    title: parsed.title,
+                    relative_path: parsed.relative_path,
+                    source_member_id: parsed.source_member_id,
+                })
+                .await
+                .map_err(map_ops_desk_err)?;
+            emit_ops_desk_changed(events, &item.project_id, Some(&item.id));
+            Ok(json!({ "item": item }))
+        }
+        _ => unreachable!("non-ops_desk command routed to execute_operations_desk_domain_command"),
+    }
+}
+
+impl ServerApplicationDomains {
+    pub(crate) async fn execute_operations_desk_command(
+        &self,
+        command: DomainCommand,
+        args: Value,
+    ) -> Result<Value, ApplicationError> {
+        let service = OperationsDeskService::with_pools(
+            self.reader_pool().clone(),
+            self.writer_pool().clone(),
+        );
+        execute_operations_desk_domain_command(&service, &self.events, command, args).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::str::FromStr;
+
+    use sqlx::{
+        SqlitePool,
+        sqlite::{SqliteConnectOptions, SqlitePoolOptions},
+    };
+
+    use super::*;
+
+    async fn setup_test_pool() -> SqlitePool {
+        let options = SqliteConnectOptions::from_str("sqlite::memory:")
+            .expect("sqlite options")
+            .foreign_keys(false);
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(options)
+            .await
+            .expect("connect sqlite");
+        sqlx::migrate!("../db/migrations")
+            .run(&pool)
+            .await
+            .expect("run migrations");
+        sqlx::query(
+            "INSERT INTO collaboration_members (
+                id, name, role_id, agent, model, created_at, project_id, department, write_access
+             ) VALUES ('bot-srv-1', '架构顾问', 'architect', 'codex', NULL, '2026-12-05T00:00:00Z', 'proj-srv', 'architecture', 'read_only')",
+        )
+        .execute(&pool)
+        .await
+        .expect("seed bot");
+        pool
+    }
+
+    #[tokio::test]
+    async fn adapter_dispatches_ops_desk_commands_and_emits_host_events() {
+        let pool = setup_test_pool().await;
+        let service = OperationsDeskService::new(pool);
+        let events = HostEventBus::new();
+        let mut rx = events.subscribe();
+
+        let created = execute_operations_desk_domain_command(
+            &service,
+            &events,
+            DomainCommand::OpsDeskWorkItemCreate,
+            json!({
+                "projectId": "proj-srv",
+                "title": "Server 适配器 dispatch 验证",
+                "summary": "验证命令派发与 HostEventBus 推送"
+            }),
+        )
+        .await
+        .expect("create work item via adapter");
+        let work_item_id = created["item"]["id"]
+            .as_str()
+            .expect("created work item id")
+            .to_string();
+
+        let ev1 = rx.recv().await.expect("event emitted on create");
+        assert_eq!(ev1.channel, OPERATIONS_DESK_CHANGED_EVENT);
+        assert_eq!(ev1.payload["project_id"], "proj-srv");
+        assert_eq!(ev1.payload["work_item_id"], work_item_id);
+
+        // Assign Bot & activate -> emits event
+        let assigned = execute_operations_desk_domain_command(
+            &service,
+            &events,
+            DomainCommand::OpsDeskWorkItemAssign,
+            json!({
+                "workItemId": work_item_id,
+                "memberId": "bot-srv-1",
+                "autoActivate": true
+            }),
+        )
+        .await
+        .expect("assign via adapter");
+        assert_eq!(assigned["item"]["status"], "active");
+        let ev2 = rx.recv().await.expect("event emitted on assign");
+        assert_eq!(ev2.channel, OPERATIONS_DESK_CHANGED_EVENT);
+
+        // Invalid status string rejected with bad request
+        let bad = execute_operations_desk_domain_command(
+            &service,
+            &events,
+            DomainCommand::OpsDeskWorkItemTransition,
+            json!({
+                "workItemId": work_item_id,
+                "targetStatus": "not_a_status"
+            }),
+        )
+        .await;
+        assert!(bad.is_err());
+
+        // Snapshot reflects created item and bot
+        let snap = execute_operations_desk_domain_command(
+            &service,
+            &events,
+            DomainCommand::OpsDeskSnapshotGet,
+            json!({ "projectId": "proj-srv" }),
+        )
+        .await
+        .expect("snapshot via adapter");
+        assert_eq!(snap["total_count"], 1);
+        assert_eq!(snap["available_bots"][0]["id"], "bot-srv-1");
+    }
+}

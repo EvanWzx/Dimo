@@ -25,6 +25,7 @@ pub mod jsonl_history;
 pub mod live_coalescer;
 pub mod live_pipeline;
 pub mod member_memory;
+pub mod operations_desk;
 pub mod projection;
 pub mod relation;
 pub mod runtime_events;

@@ -2,6 +2,8 @@
 mod asset_packages;
 #[path = "domains/automation_and_projects.rs"]
 mod automation_and_projects;
+#[path = "domains/operations_desk.rs"]
+mod operations_desk;
 #[path = "domains/plugins_catalog.rs"]
 mod plugins_catalog;
 #[path = "domains/plugins_marketplace.rs"]
@@ -746,6 +748,13 @@ impl ApplicationDomainPort for ServerApplicationDomains {
             return crate::host::events::bind_host_events(
                 self.events.clone(),
                 Box::pin(self.execute_asset_package_command(command, args)),
+            )
+            .await;
+        }
+        if operations_desk::is_operations_desk_domain_command(command) {
+            return crate::host::events::bind_host_events(
+                self.events.clone(),
+                Box::pin(self.execute_operations_desk_command(command, args)),
             )
             .await;
         }

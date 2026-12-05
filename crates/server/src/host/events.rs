@@ -58,6 +58,7 @@ pub const COLLABORATION_SPACE_CHANGED_EVENT: &str = "dimo://collaboration-space-
 /// Three-state delivery receipts of a space message changed.
 pub const COLLABORATION_RECEIPTS_CHANGED_EVENT: &str = "dimo://collaboration-receipts-changed";
 pub const LOCAL_APP_DATA_CLEARED_EVENT: &str = "dimo://local-app-data-cleared";
+pub const OPERATIONS_DESK_CHANGED_EVENT: &str = "dimo://operations-desk-changed";
 
 /// Catalog of Host push channels. Prefix match is longest-first.
 pub const HOST_EVENT_CHANNELS: &[HostEventChannel] = &[
@@ -195,6 +196,11 @@ pub const HOST_EVENT_CHANNELS: &[HostEventChannel] = &[
         prefix: COLLABORATION_RECEIPTS_CHANGED_EVENT,
         durability: EventDurability::Invalidation,
         required_scope: "application.call",
+    },
+    HostEventChannel {
+        prefix: OPERATIONS_DESK_CHANGED_EVENT,
+        durability: EventDurability::Invalidation,
+        required_scope: "conversation.read",
     },
     HostEventChannel {
         prefix: "theme-changed",
@@ -855,6 +861,7 @@ mod tests {
             "projects-stream",
             "theme-changed",
             "dimo://collaboration-space-changed",
+            "dimo://operations-desk-changed",
             "agent-management-snapshot-invalidated",
             "agent-events",
             "slash-commands-stream:codex:default:none:none",
