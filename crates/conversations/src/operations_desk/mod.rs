@@ -11,9 +11,15 @@ use serde_json::{Value, json};
 use sqlx::{FromRow, Sqlite, SqlitePool, Transaction};
 use uuid::Uuid;
 
+mod desk_run;
 mod queries;
 #[cfg(test)]
 mod tests;
+mod topology;
+#[cfg(test)]
+mod topology_tests;
+
+pub use desk_run::CreateDeskRunRequest;
 
 pub(super) const LEGACY_SESSION_WORK_ITEM_PREFIX: &str = "legacy-session:";
 
@@ -259,6 +265,23 @@ impl OperationsDeskService {
         queries::load_snapshot(&self.read_pool, project_id, include_archived).await
     }
 
+    /// Loads the `Offices` topology snapshot (canvas stages + edges + multi-run Gantt).
+    pub async fn get_topology(
+        &self,
+        project_id: &str,
+    ) -> Result<api_types::OfficeTopologySnapshot, OperationsDeskError> {
+        topology::load_topology_snapshot(&self.read_pool, project_id).await
+    }
+
+    /// Creates one business `DeskRun` instance and initializes the project's
+    /// `DeskStage` topology from a `FlowBlueprint` in a single transaction.
+    pub async fn create_desk_run(
+        &self,
+        req: CreateDeskRunRequest,
+    ) -> Result<api_types::DeskRunCreateResult, OperationsDeskError> {
+        desk_run::create_desk_run(&self.read_pool, &self.write_pool, req).await
+    }
+
     /// Lists `WorkItem`s for a project with optional status filter.
     pub async fn list_work_items(
         &self,
@@ -311,11 +334,19 @@ impl OperationsDeskService {
         let now = now_utc_iso();
         let mut tx = self.write_pool.begin().await.map_err(db_err)?;
 
+        // A work item born `active` has by definition already started.
+        let started_at = if status == WorkItemStatus::Active {
+            Some(now.clone())
+        } else {
+            None
+        };
+
         sqlx::query(
             "INSERT INTO work_items (
                 id, project_id, desk_stage_id, title, summary, status,
-                legacy_session_id, approval_note, created_by, created_at, updated_at
-             ) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?)",
+                legacy_session_id, approval_note, created_by, created_at, updated_at,
+                started_at
+             ) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?)",
         )
         .bind(&work_item_id)
         .bind(&project_id)
@@ -326,6 +357,7 @@ impl OperationsDeskService {
         .bind(&created_by)
         .bind(&now)
         .bind(&now)
+        .bind(&started_at)
         .execute(&mut *tx)
         .await
         .map_err(db_err)?;
@@ -418,6 +450,31 @@ impl OperationsDeskService {
             .map_err(db_err)?;
         }
 
+        // Gantt timing hooks: `started_at` freezes the first activation and
+        // `completed_at` tracks the latest delivery (cleared again when the boss
+        // sends the item back for changes).
+        if req.target_status == WorkItemStatus::Active {
+            sqlx::query("UPDATE work_items SET started_at = COALESCE(started_at, ?) WHERE id = ?")
+                .bind(&now)
+                .bind(&work_item_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(db_err)?;
+        } else if req.target_status == WorkItemStatus::Completed {
+            sqlx::query("UPDATE work_items SET completed_at = ? WHERE id = ?")
+                .bind(&now)
+                .bind(&work_item_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(db_err)?;
+        } else if req.target_status == WorkItemStatus::ChangesRequested {
+            sqlx::query("UPDATE work_items SET completed_at = NULL WHERE id = ?")
+                .bind(&work_item_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(db_err)?;
+        }
+
         if req.target_status == WorkItemStatus::PendingApproval {
             sqlx::query(
                 "UPDATE work_item_artifacts
@@ -495,9 +552,10 @@ impl OperationsDeskService {
         if req.auto_activate {
             sqlx::query(
                 "UPDATE work_items
-                 SET status = 'active', updated_at = ?
+                 SET status = 'active', started_at = COALESCE(started_at, ?), updated_at = ?
                  WHERE id = ? AND status = 'queued'",
             )
+            .bind(&now)
             .bind(&now)
             .bind(&work_item_id)
             .execute(&mut *tx)

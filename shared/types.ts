@@ -2669,3 +2669,27 @@ export type WorkItemArtifactView = { id: string, work_item_id: string, desk_stag
 export type WorkItemAssignmentView = { id: string, work_item_id: string, member_id: string, member_name: string, member_avatar?: string | null, department: Department, conversation_id?: string | null, workspace_id?: string | null, override_skills: Array<string>, override_mcps: Array<string>, write_access: WriteAccess, claim_state: AssignmentClaimState, created_at: string, updated_at: string, };
 
 export type WorkItemView = { id: string, project_id: string, desk_stage_id?: string | null, title: string, summary: string, status: WorkItemStatus, legacy_session_id?: string | null, is_legacy_projected: boolean, approval_note?: string | null, created_by: string, created_at: string, updated_at: string, assignments: Array<WorkItemAssignmentView>, artifact_summary: WorkItemArtifactSummary, artifacts: Array<WorkItemArtifactView>, };
+
+export type DeskRunCreateResult = { run_id: string, topology: OfficeTopologySnapshot, };
+
+export type DeskRunGanttRow = { id: string, run_label: string, status: WorkItemStatus, created_at: string, bars: Array<GanttBar>, };
+
+export type DeskStageEdge = { id: string, source_stage_key: string, target_stage_key: string, edge_kind: DeskStageEdgeKind, deliverable_label: string, requires_approval: boolean, };
+
+export type DeskStageEdgeKind = "flow" | "loop";
+
+export type DeskStageEdgeSpec = { target_stage_key: string, edge_kind: DeskStageEdgeKind, deliverable_label: string, requires_approval: boolean, };
+
+export type DeskStagePosition = { x: number, y: number, };
+
+export type DeskStageSummary = { id: string, stage_key: string, name: string, status: DeskStageStatus, group_space_id?: string | null, member_ids: Array<string>, position: DeskStagePosition,
+/**
+ * Free-form exit contract copied verbatim from the `FlowBlueprint` stage declaration.
+ */
+exit_contract: JsonValue, pending_artifact_count: number, };
+
+export type GanttBar = { work_item_id: string, desk_stage_id: string, title: string, status: WorkItemStatus, planned_start_at?: string | null, planned_end_at?: string | null, started_at?: string | null, completed_at?: string | null, claimed_member_ids: Array<GanttBarClaimedMember>, pending_artifact_count: number, };
+
+export type GanttBarClaimedMember = { member_id: string, claim_state: AssignmentClaimState, };
+
+export type OfficeTopologySnapshot = { project_id: string, flow_blueprint_ref?: string | null, stages: Array<DeskStageSummary>, edges: Array<DeskStageEdge>, runs: Array<DeskRunGanttRow>, };

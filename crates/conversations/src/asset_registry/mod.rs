@@ -19,15 +19,26 @@ use crate::collaboration::{
 };
 
 pub mod bundle_zip;
+pub mod flow_blueprint;
 pub mod sanitizer;
 pub use sanitizer::{AssetPackageId, ExportSanitizer, ParsedAssetMetadata, parse_manifest_metadata};
 
 const MAX_MANIFEST_BYTES: u64 = 512 * 1024;
 
+/// Embedded manifest of the canonical `quant-analysis` 3-Desk sample `FlowBlueprint`
+/// (single source of truth lives in `assets/firm-packages/`; included once here).
+pub(crate) const QUANT_ANALYSIS_FLOW_BLUEPRINT_MANIFEST: &str =
+    include_str!("../../../../assets/firm-packages/flow-blueprints/quant-analysis/asset.json");
+
 /// Builtin sanitized `quant-analysis` sample L2 packages embedded at compile time
 /// so packaged desktop apps always have working 5-kind samples even without
 /// pointing at the source checkout.
 const BUILTIN_SAMPLE_PACKAGES: &[(&str, &str, Option<&str>)] = &[
+    (
+        "builtin://firm-packages/flow-blueprints/quant-analysis/asset.json",
+        QUANT_ANALYSIS_FLOW_BLUEPRINT_MANIFEST,
+        None,
+    ),
     (
         "builtin://firm-packages/flow-blueprints/quant-multi-model-dev/asset.json",
         include_str!("../../../../assets/firm-packages/flow-blueprints/quant-multi-model-dev/asset.json"),

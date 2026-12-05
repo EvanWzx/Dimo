@@ -1,0 +1,74 @@
+{
+  "schema_version": "1.0",
+  "id": "local/flow_blueprint/quant-analysis@1.0.0",
+  "kind": "flow_blueprint",
+  "title": "量化分析三 Desk 协作范式",
+  "summary": "数据收集、宏微观分析、持仓建议三 Desk 流水线，含风控数据缺口反馈回环与人工审批门。",
+  "trigger_hint": "适用于标的公司量化分析：多数据源采集、多分析师研讨收敛裁决报告、风控与交易员产出持仓建议的场景。",
+  "engine_tier": "orchestrator_standard",
+  "domain_pack_refs": [
+    "local/domain_pack/quant-risk-guard@1.0.0"
+  ],
+  "stages": [
+    {
+      "stage_key": "data_collection",
+      "name": "数据收集组",
+      "department": "research",
+      "position": { "x": 0, "y": 0 },
+      "exit_contract": {
+        "deliverables": [
+          "原始数据文件夹"
+        ],
+        "requires_user_gate": false
+      },
+      "edges": [
+        {
+          "target_stage_key": "macro_micro_analysis",
+          "edge_kind": "flow",
+          "deliverable_label": "数据文件夹",
+          "requires_approval": false
+        }
+      ]
+    },
+    {
+      "stage_key": "macro_micro_analysis",
+      "name": "宏微观分析组",
+      "department": "research",
+      "position": { "x": 360, "y": 0 },
+      "exit_contract": {
+        "deliverables": [
+          "裁决报告"
+        ],
+        "requires_user_gate": false
+      },
+      "edges": [
+        {
+          "target_stage_key": "position_advice",
+          "edge_kind": "flow",
+          "deliverable_label": "裁决报告",
+          "requires_approval": false
+        }
+      ]
+    },
+    {
+      "stage_key": "position_advice",
+      "name": "持仓建议组",
+      "department": "management",
+      "position": { "x": 720, "y": 0 },
+      "exit_contract": {
+        "deliverables": [
+          "买卖与仓位建议报告"
+        ],
+        "requires_user_gate": true
+      },
+      "edges": [
+        {
+          "target_stage_key": "data_collection",
+          "edge_kind": "loop",
+          "deliverable_label": "数据缺口反馈",
+          "requires_approval": false
+        }
+      ]
+    }
+  ]
+}

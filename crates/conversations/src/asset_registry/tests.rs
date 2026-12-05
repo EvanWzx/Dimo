@@ -715,3 +715,168 @@ async fn export_zip_and_import_zip_round_trip_and_block_dirty_or_traversal_archi
         .expect_err("zip slip must fail");
     assert_eq!(slip_err.code, "invalid_argument");
 }
+
+#[test]
+fn quant_analysis_embedded_blueprint_parses_three_desks_with_loop_edge() {
+    use crate::asset_registry::flow_blueprint::{
+        DEFAULT_QUANT_ANALYSIS_FLOW_BLUEPRINT_REF, parse_flow_blueprint_topology,
+    };
+
+    let topology = parse_flow_blueprint_topology(super::QUANT_ANALYSIS_FLOW_BLUEPRINT_MANIFEST)
+        .expect("embedded quant-analysis blueprint parses");
+    assert_eq!(topology.stages.len(), 3);
+    let keys: Vec<&str> = topology
+        .stages
+        .iter()
+        .map(|stage| stage.stage_key.as_str())
+        .collect();
+    assert_eq!(
+        keys,
+        ["data_collection", "macro_micro_analysis", "position_advice"]
+    );
+    assert_eq!(
+        topology.stages[0].department,
+        Some(api_types::Department::Research)
+    );
+    assert_eq!(
+        topology.stages[2].department,
+        Some(api_types::Department::Management)
+    );
+
+    let loop_edges: Vec<_> = topology
+        .stages
+        .iter()
+        .flat_map(|stage| stage.edges.iter())
+        .filter(|edge| edge.edge_kind == api_types::DeskStageEdgeKind::Loop)
+        .collect();
+    assert_eq!(loop_edges.len(), 1);
+    assert_eq!(loop_edges[0].target_stage_key, "data_collection");
+
+    assert_eq!(
+        DEFAULT_QUANT_ANALYSIS_FLOW_BLUEPRINT_REF,
+        "local/flow_blueprint/quant-analysis@1.0.0"
+    );
+}
+
+#[test]
+fn flow_blueprint_parser_normalizes_exit_contracts_and_skips_malformed_entries() {
+    use crate::asset_registry::flow_blueprint::parse_flow_blueprint_topology;
+
+    let manifest = serde_json::to_string(&json!({
+        "id": "local/flow_blueprint/mixed@1.0.0",
+        "kind": "flow_blueprint",
+        "title": "mixed",
+        "summary": "mixed shapes",
+        "stages": [
+            {
+                "stage_key": "legacy_array_contract",
+                "name": "旧数组契约",
+                "requires_user_gate": true,
+                "exit_contract": ["01-decision.md"],
+                "edges": [
+                    {"target_stage_key": "", "edge_kind": "flow"},
+                    {"target_stage_key": "next", "edge_kind": "teleport"},
+                    {"target_stage_key": "next", "edge_kind": "flow", "requires_approval": true}
+                ]
+            },
+            {"stage_key": "next", "name": "下一站"},
+            {"name": "缺 stage_key 的坏行"}
+        ]
+    }))
+    .expect("serialize manifest");
+
+    let topology = parse_flow_blueprint_topology(&manifest).expect("parse mixed blueprint");
+    assert_eq!(
+        topology.stages.len(),
+        2,
+        "stage rows without stage_key are skipped"
+    );
+
+    let first = &topology.stages[0];
+    // Array-shaped exit contracts normalize into the object shape and inherit the gate flag.
+    assert_eq!(
+        first.exit_contract["deliverables"],
+        json!(["01-decision.md"])
+    );
+    assert_eq!(first.exit_contract["requires_user_gate"], json!(true));
+
+    // Malformed edges are skipped entry-by-entry while valid ones survive.
+    assert_eq!(first.edges.len(), 1);
+    assert_eq!(first.edges[0].target_stage_key, "next");
+    assert!(first.edges[0].requires_approval);
+
+    // The second stage declared no edges, but at least one edge exists overall,
+    // so no sequential synthesis kicks in.
+    assert!(topology.stages[1].edges.is_empty());
+
+    // Blueprints without any usable stages are rejected.
+    let empty = parse_flow_blueprint_topology(r#"{"stages": []}"#);
+    assert!(empty.is_err());
+    let missing = parse_flow_blueprint_topology(r#"{"no_stages": true}"#);
+    assert!(missing.is_err());
+}
+
+#[tokio::test]
+async fn quant_analysis_builtin_syncs_and_default_ref_resolves_without_sync() {
+    use crate::asset_registry::flow_blueprint::{
+        DEFAULT_QUANT_ANALYSIS_FLOW_BLUEPRINT_REF, resolve_flow_blueprint_topology,
+    };
+
+    let db = db::DBService::new_in_memory_for_tests()
+        .await
+        .expect("in-memory db");
+
+    // The default ref resolves even before any asset sync ran (embedded fallback).
+    let topology =
+        resolve_flow_blueprint_topology(&db.pool, DEFAULT_QUANT_ANALYSIS_FLOW_BLUEPRINT_REF)
+            .await
+            .expect("resolve default")
+            .expect("embedded fallback yields topology");
+    assert_eq!(topology.stages.len(), 3);
+
+    // Unknown refs honestly resolve to None.
+    let missing = resolve_flow_blueprint_topology(&db.pool, "local/flow_blueprint/nope@1.0.0")
+        .await
+        .expect("resolve missing");
+    assert!(missing.is_none());
+
+    // After sync the quant-analysis package is a first-class registered asset.
+    let service = AssetRegistryService::new(db.pool.clone());
+    let summary = service
+        .sync_local_roots(&[], true)
+        .await
+        .expect("sync builtins");
+    assert!(
+        summary
+            .packages
+            .iter()
+            .any(|pkg| pkg.id == DEFAULT_QUANT_ANALYSIS_FLOW_BLUEPRINT_REF),
+        "quant-analysis builtin must sync into asset_packages"
+    );
+
+    // A DB-registered override of the same ref wins over the embedded fallback.
+    let override_manifest = json!({
+        "schema_version": "1.0",
+        "id": DEFAULT_QUANT_ANALYSIS_FLOW_BLUEPRINT_REF,
+        "kind": "flow_blueprint",
+        "title": "本地覆盖版",
+        "summary": "本地覆盖版",
+        "stages": [{"stage_key": "only", "name": "唯一阶段"}]
+    });
+    sqlx::query("UPDATE asset_packages SET manifest_json = ? WHERE id = ?")
+        .bind(serde_json::to_string(&override_manifest).expect("serialize override"))
+        .bind(DEFAULT_QUANT_ANALYSIS_FLOW_BLUEPRINT_REF)
+        .execute(&db.pool)
+        .await
+        .expect("override manifest");
+    let resolved =
+        resolve_flow_blueprint_topology(&db.pool, DEFAULT_QUANT_ANALYSIS_FLOW_BLUEPRINT_REF)
+            .await
+            .expect("resolve overridden")
+            .expect("override yields topology");
+    assert_eq!(
+        resolved.stages.len(),
+        1,
+        "registered rows win over the embedded fallback"
+    );
+}

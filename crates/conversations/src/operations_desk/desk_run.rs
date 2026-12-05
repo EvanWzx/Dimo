@@ -1,0 +1,253 @@
+//! Write path for `ops_desk.run.create` (Iteration I5): idempotently instantiates
+//! the project's `DeskStage` topology from a `FlowBlueprint` and opens one new
+//! business `DeskRun` with one initial queued `WorkItem` per stage — atomically.
+
+use api_types::{DeskRunCreateResult, WorkItemStatus};
+use sqlx::SqlitePool;
+use uuid::Uuid;
+
+use super::{
+    OperationsDeskError, db_err, normalize_non_empty, normalize_project_id, now_utc_iso, topology,
+};
+use crate::asset_registry::flow_blueprint::{
+    DEFAULT_QUANT_ANALYSIS_FLOW_BLUEPRINT_REF, FlowBlueprintTopology,
+    resolve_flow_blueprint_topology,
+};
+
+/// Request payload for creating one business run instance (`ops_desk.run.create`).
+#[derive(Debug, Clone, Default)]
+pub struct CreateDeskRunRequest {
+    pub project_id: String,
+    pub run_label: String,
+    pub flow_blueprint_ref: Option<String>,
+}
+
+/// Creates one `DeskRun` business instance for the project.
+///
+/// Atomic transaction contents:
+/// 1. idempotent upsert of the project's `desk_stages` by `(project_id, stage_key)`
+///    (repeat runs never duplicate stages or edges; runtime columns `status` and
+///    `group_space_id` are deliberately not overwritten);
+/// 2. exactly one new `desk_runs` row for this business instance;
+/// 3. exactly one initial `queued` `WorkItem` per stage, linked to both the run
+///    and the stage, titled `"<stage name> · <run label>"`.
+///
+/// `planned_start_at` / `planned_end_at` stay NULL because the blueprint declares
+/// no concrete durations — schedule data is never fabricated.
+pub(super) async fn create_desk_run(
+    read_pool: &SqlitePool,
+    write_pool: &SqlitePool,
+    req: CreateDeskRunRequest,
+) -> Result<DeskRunCreateResult, OperationsDeskError> {
+    let project_id = normalize_project_id(&req.project_id)?;
+    let run_label = normalize_non_empty(&req.run_label, "run_label")?;
+    ensure_project_exists(read_pool, &project_id).await?;
+
+    let blueprint_ref =
+        resolve_blueprint_ref(read_pool, &project_id, req.flow_blueprint_ref.as_deref()).await?;
+    let topology = resolve_flow_blueprint_topology(read_pool, &blueprint_ref)
+        .await
+        .map_err(|err| {
+            OperationsDeskError::internal(format!("resolve flow blueprint: {}", err.message))
+        })?
+        .ok_or_else(|| {
+            OperationsDeskError::not_found(format!(
+                "flow blueprint '{blueprint_ref}' is not registered in the local asset registry"
+            ))
+        })?;
+
+    let now = now_utc_iso();
+    let run_id = Uuid::new_v4().to_string();
+    let mut tx = write_pool.begin().await.map_err(db_err)?;
+
+    upsert_desk_stages(&mut tx, &project_id, &topology, &now).await?;
+
+    sqlx::query(
+        "INSERT INTO desk_runs (id, project_id, run_label, flow_blueprint_ref, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&run_id)
+    .bind(&project_id)
+    .bind(&run_label)
+    .bind(&blueprint_ref)
+    .bind(&now)
+    .bind(&now)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_err)?;
+
+    let stage_ids = load_stage_ids_in_tx(&mut tx, &project_id).await?;
+    insert_initial_work_items(
+        &mut tx,
+        &project_id,
+        &run_id,
+        &run_label,
+        &topology,
+        &stage_ids,
+        &now,
+    )
+    .await?;
+
+    tx.commit().await.map_err(db_err)?;
+
+    let topology_snapshot = topology::load_topology_snapshot(read_pool, &project_id).await?;
+    Ok(DeskRunCreateResult {
+        run_id,
+        topology: topology_snapshot,
+    })
+}
+
+async fn ensure_project_exists(
+    read_pool: &SqlitePool,
+    project_id: &str,
+) -> Result<(), OperationsDeskError> {
+    // `projects.id` is a UUID blob, so non-UUID project identifiers can never match
+    // a real project row and are rejected as unknown.
+    let uuid = Uuid::parse_str(project_id)
+        .map_err(|_| OperationsDeskError::not_found(format!("project '{project_id}' not found")))?;
+    let exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM projects WHERE id = ? LIMIT 1")
+        .bind(uuid)
+        .fetch_optional(read_pool)
+        .await
+        .map_err(db_err)?;
+    if exists.is_none() {
+        return Err(OperationsDeskError::not_found(format!(
+            "project '{project_id}' not found"
+        )));
+    }
+    Ok(())
+}
+
+/// Blueprint ref resolution order: explicit command argument, then the project's
+/// declared `ProjectContext` binding, then the canonical `quant-analysis` default.
+async fn resolve_blueprint_ref(
+    read_pool: &SqlitePool,
+    project_id: &str,
+    explicit: Option<&str>,
+) -> Result<String, OperationsDeskError> {
+    if let Some(reference) = explicit.map(str::trim).filter(|s| !s.is_empty()) {
+        return Ok(reference.to_string());
+    }
+    let context_ref: Option<String> = sqlx::query_scalar(
+        "SELECT flow_blueprint_ref FROM project_contexts WHERE project_id = ? LIMIT 1",
+    )
+    .bind(project_id)
+    .fetch_optional(read_pool)
+    .await
+    .map_err(db_err)?
+    .flatten();
+    if let Some(reference) = context_ref
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+    {
+        return Ok(reference);
+    }
+    Ok(DEFAULT_QUANT_ANALYSIS_FLOW_BLUEPRINT_REF.to_string())
+}
+
+async fn upsert_desk_stages(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    project_id: &str,
+    topology: &FlowBlueprintTopology,
+    now: &str,
+) -> Result<(), OperationsDeskError> {
+    for stage in &topology.stages {
+        let edges_json = serde_json::to_string(&stage.edges).map_err(|err| {
+            OperationsDeskError::internal(format!(
+                "serialize edges for stage '{}': {err}",
+                stage.stage_key
+            ))
+        })?;
+        let position_json = serde_json::to_string(&stage.position).map_err(|err| {
+            OperationsDeskError::internal(format!(
+                "serialize position for stage '{}': {err}",
+                stage.stage_key
+            ))
+        })?;
+        let exit_contract_json = serde_json::to_string(&stage.exit_contract).map_err(|err| {
+            OperationsDeskError::internal(format!(
+                "serialize exit contract for stage '{}': {err}",
+                stage.stage_key
+            ))
+        })?;
+        sqlx::query(
+            "INSERT INTO desk_stages (
+                id, project_id, stage_key, name, status, group_space_id,
+                edges_json, position_json, exit_contract_json, sort_order,
+                created_at, updated_at
+             ) VALUES (?, ?, ?, ?, 'pending', NULL, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT (project_id, stage_key) DO UPDATE SET
+                name = excluded.name,
+                edges_json = excluded.edges_json,
+                position_json = excluded.position_json,
+                exit_contract_json = excluded.exit_contract_json,
+                sort_order = excluded.sort_order,
+                updated_at = excluded.updated_at",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(project_id)
+        .bind(&stage.stage_key)
+        .bind(&stage.name)
+        .bind(&edges_json)
+        .bind(&position_json)
+        .bind(&exit_contract_json)
+        .bind(stage.sort_order)
+        .bind(now)
+        .bind(now)
+        .execute(&mut **tx)
+        .await
+        .map_err(db_err)?;
+    }
+    Ok(())
+}
+
+async fn load_stage_ids_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    project_id: &str,
+) -> Result<std::collections::HashMap<String, String>, OperationsDeskError> {
+    let rows: Vec<(String, String)> =
+        sqlx::query_as("SELECT stage_key, id FROM desk_stages WHERE project_id = ?")
+            .bind(project_id)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(db_err)?;
+    Ok(rows.into_iter().collect())
+}
+
+async fn insert_initial_work_items(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    project_id: &str,
+    run_id: &str,
+    run_label: &str,
+    topology: &FlowBlueprintTopology,
+    stage_ids: &std::collections::HashMap<String, String>,
+    now: &str,
+) -> Result<(), OperationsDeskError> {
+    for stage in &topology.stages {
+        let Some(stage_id) = stage_ids.get(&stage.stage_key) else {
+            return Err(OperationsDeskError::internal(format!(
+                "desk stage '{}' missing after topology upsert",
+                stage.stage_key
+            )));
+        };
+        let title = format!("{} · {}", stage.name, run_label);
+        sqlx::query(
+            "INSERT INTO work_items (
+                id, project_id, desk_stage_id, desk_run_id, title, summary, status,
+                legacy_session_id, approval_note, created_by, created_at, updated_at
+             ) VALUES (?, ?, ?, ?, ?, '', ?, NULL, NULL, 'user', ?, ?)",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(project_id)
+        .bind(stage_id)
+        .bind(run_id)
+        .bind(&title)
+        .bind(WorkItemStatus::Queued.as_str())
+        .bind(now)
+        .bind(now)
+        .execute(&mut **tx)
+        .await
+        .map_err(db_err)?;
+    }
+    Ok(())
+}

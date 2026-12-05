@@ -643,6 +643,158 @@ pub struct OperationsDeskSnapshot {
     pub available_bots: Vec<OperationsDeskBotSummary>,
 }
 
+/// Directed edge kind between two `DeskStage`s: forward pipeline handoff (`flow`)
+/// or downstream-to-upstream feedback iteration (`loop`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum DeskStageEdgeKind {
+    #[default]
+    Flow,
+    Loop,
+}
+
+impl DeskStageEdgeKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Flow => "flow",
+            Self::Loop => "loop",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "flow" => Some(Self::Flow),
+            "loop" => Some(Self::Loop),
+            _ => None,
+        }
+    }
+}
+
+/// Canvas coordinates of a `DeskStage` node inside the `Offices` infinite canvas.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DeskStagePosition {
+    pub x: f64,
+    pub y: f64,
+}
+
+/// One outgoing edge entry as persisted in `desk_stages.edges_json` and declared
+/// inside a `FlowBlueprint` stage. This is exactly the shape the I8 canvas editor writes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DeskStageEdgeSpec {
+    pub target_stage_key: String,
+    pub edge_kind: DeskStageEdgeKind,
+    #[serde(default)]
+    pub deliverable_label: String,
+    #[serde(default)]
+    pub requires_approval: bool,
+}
+
+/// Flattened directed edge projected into `OfficeTopologySnapshot`
+/// (`source_stage_key` is the owning stage of the originating `edges_json` entry).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DeskStageEdge {
+    pub id: String,
+    pub source_stage_key: String,
+    pub target_stage_key: String,
+    pub edge_kind: DeskStageEdgeKind,
+    #[serde(default)]
+    pub deliverable_label: String,
+    #[serde(default)]
+    pub requires_approval: bool,
+}
+
+/// Read-model summary of one `DeskStage` node on the `Offices` canvas.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DeskStageSummary {
+    pub id: String,
+    pub stage_key: String,
+    pub name: String,
+    pub status: DeskStageStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_space_id: Option<String>,
+    #[serde(default)]
+    pub member_ids: Vec<String>,
+    pub position: DeskStagePosition,
+    /// Free-form exit contract copied verbatim from the `FlowBlueprint` stage declaration.
+    pub exit_contract: serde_json::Value,
+    #[serde(default)]
+    pub pending_artifact_count: u32,
+}
+
+/// `Bot` claim on a Gantt bar (`work_item_assignments` row), carrying the queue-compatible claim state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct GanttBarClaimedMember {
+    pub member_id: String,
+    pub claim_state: AssignmentClaimState,
+}
+
+/// One Gantt bar = one `WorkItem` belonging to a `DeskRun`, grouped under its `desk_stage_id`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct GanttBar {
+    pub work_item_id: String,
+    pub desk_stage_id: String,
+    pub title: String,
+    pub status: WorkItemStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub planned_start_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub planned_end_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub completed_at: Option<String>,
+    #[serde(default)]
+    pub claimed_member_ids: Vec<GanttBarClaimedMember>,
+    #[serde(default)]
+    pub pending_artifact_count: u32,
+}
+
+/// One business run instance (one Gantt row, e.g. "公司 A 量化分析").
+///
+/// `status` is derived from the run's `WorkItem` statuses with no new enum:
+/// any `pending_approval` yields `pending_approval`; else any `active` yields `active`;
+/// else at least one item and all `completed`/`archived` yields `completed`; else `queued`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DeskRunGanttRow {
+    pub id: String,
+    pub run_label: String,
+    pub status: WorkItemStatus,
+    pub created_at: String,
+    #[serde(default)]
+    pub bars: Vec<GanttBar>,
+}
+
+/// Full `Offices` topology snapshot: canvas stages + edges above, multi-run Gantt below.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct OfficeTopologySnapshot {
+    pub project_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow_blueprint_ref: Option<String>,
+    #[serde(default)]
+    pub stages: Vec<DeskStageSummary>,
+    #[serde(default)]
+    pub edges: Vec<DeskStageEdge>,
+    #[serde(default)]
+    pub runs: Vec<DeskRunGanttRow>,
+}
+
+/// Result of `ops_desk.run.create`: the new business run id plus the refreshed topology snapshot.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DeskRunCreateResult {
+    pub run_id: String,
+    pub topology: OfficeTopologySnapshot,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -772,6 +924,22 @@ mod tests {
             assert_eq!(PromotionScope::parse(expected), Some(variant));
             assert_eq!(serde_json::to_string(&variant).unwrap(), format!("\"{expected}\""));
         }
+    }
+
+    #[test]
+    fn desk_stage_edge_kind_round_trips_exact_snake_case() {
+        for (variant, expected) in [
+            (DeskStageEdgeKind::Flow, "flow"),
+            (DeskStageEdgeKind::Loop, "loop"),
+        ] {
+            assert_eq!(variant.as_str(), expected);
+            assert_eq!(DeskStageEdgeKind::parse(expected), Some(variant));
+            assert_eq!(serde_json::to_string(&variant).unwrap(), format!("\"{expected}\""));
+            let decoded: DeskStageEdgeKind =
+                serde_json::from_str(&format!("\"{expected}\"")).unwrap();
+            assert_eq!(decoded, variant);
+        }
+        assert_eq!(DeskStageEdgeKind::parse("bogus"), None);
     }
 
     #[test]

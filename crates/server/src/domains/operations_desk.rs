@@ -3,8 +3,8 @@
 use api_types::{WorkItemArtifactSourceKind, WorkItemStatus, WriteAccess};
 use application::{ApplicationError, DomainCommand};
 use conversations::operations_desk::{
-    AddWorkItemArtifactRequest, AssignWorkItemBotRequest, CreateWorkItemRequest,
-    OperationsDeskError, OperationsDeskService, TransitionWorkItemRequest,
+    AddWorkItemArtifactRequest, AssignWorkItemBotRequest, CreateDeskRunRequest,
+    CreateWorkItemRequest, OperationsDeskError, OperationsDeskService, TransitionWorkItemRequest,
     operations_desk_changed_payload,
 };
 use serde::Deserialize;
@@ -24,6 +24,8 @@ pub(crate) fn is_operations_desk_domain_command(command: DomainCommand) -> bool 
             | DomainCommand::OpsDeskWorkItemAssign
             | DomainCommand::OpsDeskWorkItemRelease
             | DomainCommand::OpsDeskArtifactAdd
+            | DomainCommand::OpsDeskTopologyGet
+            | DomainCommand::OpsDeskRunCreate
     )
 }
 
@@ -111,6 +113,24 @@ struct OpsDeskWorkItemReleaseArgs {
     work_item_id: String,
     #[serde(alias = "member_id")]
     member_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OpsDeskTopologyGetArgs {
+    #[serde(alias = "project_id")]
+    project_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OpsDeskRunCreateArgs {
+    #[serde(alias = "project_id")]
+    project_id: String,
+    #[serde(alias = "run_label")]
+    run_label: String,
+    #[serde(default, alias = "flow_blueprint_ref")]
+    flow_blueprint_ref: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -279,6 +299,28 @@ pub(crate) async fn execute_operations_desk_domain_command(
             emit_ops_desk_changed(events, &item.project_id, Some(&item.id));
             Ok(json!({ "item": item }))
         }
+        DomainCommand::OpsDeskTopologyGet => {
+            let parsed: OpsDeskTopologyGetArgs = parse(args)?;
+            let topology = service
+                .get_topology(&parsed.project_id)
+                .await
+                .map_err(map_ops_desk_err)?;
+            serde_json::to_value(topology).map_err(internal_error)
+        }
+        DomainCommand::OpsDeskRunCreate => {
+            let parsed: OpsDeskRunCreateArgs = parse(args)?;
+            let project_id = parsed.project_id.clone();
+            let result = service
+                .create_desk_run(CreateDeskRunRequest {
+                    project_id: parsed.project_id,
+                    run_label: parsed.run_label,
+                    flow_blueprint_ref: parsed.flow_blueprint_ref,
+                })
+                .await
+                .map_err(map_ops_desk_err)?;
+            emit_ops_desk_changed(events, &project_id, None);
+            serde_json::to_value(result).map_err(internal_error)
+        }
         _ => unreachable!("non-ops_desk command routed to execute_operations_desk_domain_command"),
     }
 }
@@ -402,5 +444,105 @@ mod tests {
         .expect("snapshot via adapter");
         assert_eq!(snap["total_count"], 1);
         assert_eq!(snap["available_bots"][0]["id"], "bot-srv-1");
+    }
+
+    #[tokio::test]
+    async fn adapter_dispatches_topology_get_and_run_create_with_snake_and_camel_args() {
+        let pool = setup_test_pool().await;
+        let project_uuid = uuid::Uuid::new_v4();
+        sqlx::query("INSERT INTO projects (id, name) VALUES (?, ?)")
+            .bind(project_uuid)
+            .bind("quant-analysis")
+            .execute(&pool)
+            .await
+            .expect("seed project");
+        let project_id = project_uuid.to_string();
+        let service = OperationsDeskService::new(pool);
+        let events = HostEventBus::new();
+        let mut rx = events.subscribe();
+
+        // run.create accepts snake_case args and emits the invalidation event.
+        let created = execute_operations_desk_domain_command(
+            &service,
+            &events,
+            DomainCommand::OpsDeskRunCreate,
+            json!({
+                "project_id": project_id,
+                "run_label": "公司 A 量化分析"
+            }),
+        )
+        .await
+        .expect("run.create via adapter");
+        assert!(created["run_id"].is_string());
+        assert_eq!(
+            created["topology"]["stages"].as_array().map(Vec::len),
+            Some(3)
+        );
+        assert_eq!(
+            created["topology"]["runs"][0]["run_label"],
+            "公司 A 量化分析"
+        );
+        assert_eq!(
+            created["topology"]["flow_blueprint_ref"],
+            "local/flow_blueprint/quant-analysis@1.0.0"
+        );
+        let loop_edge_count = created["topology"]["edges"]
+            .as_array()
+            .expect("edges array")
+            .iter()
+            .filter(|edge| edge["edge_kind"] == "loop")
+            .count();
+        assert_eq!(loop_edge_count, 1);
+
+        let ev = rx.recv().await.expect("event emitted on run.create");
+        assert_eq!(ev.channel, OPERATIONS_DESK_CHANGED_EVENT);
+        assert_eq!(ev.payload["project_id"], project_id);
+
+        // topology.get accepts camelCase args and returns the same snapshot shape.
+        let topology = execute_operations_desk_domain_command(
+            &service,
+            &events,
+            DomainCommand::OpsDeskTopologyGet,
+            json!({ "projectId": project_id }),
+        )
+        .await
+        .expect("topology.get via adapter");
+        assert_eq!(topology["project_id"], project_id);
+        assert_eq!(topology["stages"].as_array().map(Vec::len), Some(3));
+        assert_eq!(topology["runs"].as_array().map(Vec::len), Some(1));
+        assert_eq!(
+            topology["stages"][0]["status"], "pending",
+            "stage status serializes to the locked snake_case values"
+        );
+        assert_eq!(
+            topology["runs"][0]["bars"][0]["status"], "queued",
+            "work item status serializes to the locked snake_case values"
+        );
+
+        // Unknown projects are rejected with a clear error through the adapter.
+        let unknown = execute_operations_desk_domain_command(
+            &service,
+            &events,
+            DomainCommand::OpsDeskRunCreate,
+            json!({
+                "projectId": uuid::Uuid::new_v4().to_string(),
+                "runLabel": "公司 B"
+            }),
+        )
+        .await;
+        assert!(unknown.is_err());
+
+        // Blank run labels are rejected before any row is written.
+        let blank = execute_operations_desk_domain_command(
+            &service,
+            &events,
+            DomainCommand::OpsDeskRunCreate,
+            json!({
+                "projectId": project_id,
+                "runLabel": "  "
+            }),
+        )
+        .await;
+        assert!(blank.is_err());
     }
 }

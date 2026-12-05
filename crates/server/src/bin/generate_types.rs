@@ -91,11 +91,14 @@ use api_types::{
     firm_domain::{
         AssembledContextPreview, AssetBundleExportItem, AssetBundleExportResult,
         AssetBundleImportResult, AssetKind, AssetPackageSyncSummary, AssetPackageView,
-        AssignmentClaimState, ContextLayerPreview, Department, DeskStageStatus,
-        ExportSanitizeReport, ExportSanitizeSeverity, ExportSanitizeViolation, MemberProfileView,
-        OperationsDeskBotSummary, OperationsDeskSnapshot, ProjectContextView, PromotionScope,
-        WorkItemArtifactApprovalState, WorkItemArtifactSourceKind, WorkItemArtifactSummary,
-        WorkItemArtifactView, WorkItemAssignmentView, WorkItemStatus, WorkItemView, WriteAccess,
+        AssignmentClaimState, ContextLayerPreview, Department, DeskRunCreateResult,
+        DeskRunGanttRow, DeskStageEdge, DeskStageEdgeKind, DeskStageEdgeSpec, DeskStagePosition,
+        DeskStageStatus, DeskStageSummary, ExportSanitizeReport, ExportSanitizeSeverity,
+        ExportSanitizeViolation, GanttBar, GanttBarClaimedMember, MemberProfileView,
+        OfficeTopologySnapshot, OperationsDeskBotSummary, OperationsDeskSnapshot,
+        ProjectContextView, PromotionScope, WorkItemArtifactApprovalState,
+        WorkItemArtifactSourceKind, WorkItemArtifactSummary, WorkItemArtifactView,
+        WorkItemAssignmentView, WorkItemStatus, WorkItemView, WriteAccess,
     },
     pulse::{
         ApprovalOptionSpec, BotConversationScope, BotMailboxPolicy, EventActor, EventEnvelope,
@@ -776,6 +779,16 @@ fn replacement_declarations() -> BTreeMap<String, String> {
     insert_declaration::<OperationsDeskBotSummary>(&mut decls);
     insert_declaration::<WorkItemView>(&mut decls);
     insert_declaration::<OperationsDeskSnapshot>(&mut decls);
+    insert_declaration::<DeskStageEdgeKind>(&mut decls);
+    insert_declaration::<DeskStagePosition>(&mut decls);
+    insert_declaration::<DeskStageEdgeSpec>(&mut decls);
+    insert_declaration::<DeskStageEdge>(&mut decls);
+    insert_declaration::<DeskStageSummary>(&mut decls);
+    insert_declaration::<GanttBarClaimedMember>(&mut decls);
+    insert_declaration::<GanttBar>(&mut decls);
+    insert_declaration::<DeskRunGanttRow>(&mut decls);
+    insert_declaration::<OfficeTopologySnapshot>(&mut decls);
+    insert_declaration::<DeskRunCreateResult>(&mut decls);
 
     insert_declaration::<Workspace>(&mut decls);
     insert_declaration::<WorkspaceWithStatus>(&mut decls);
