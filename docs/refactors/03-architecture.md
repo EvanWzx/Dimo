@@ -6,53 +6,65 @@
 
 ## 1. 架构全景图（用户场景左列闭环）
 
-> 图中最左侧 `U1..U7` 与 [`01-requirements.md`](01-requirements.md) 第 3 节及本文契约编号严格一一对应。
+> 图中最左侧 `U1..U9` 与 [`00-vision.md`](00-vision.md) 第 5 节及 [`01-requirements.md`](01-requirements.md) 第 3 节编号严格一一对应。
 
 ```mermaid
 flowchart LR
-  subgraph U["用户使用场景 (人工触点 U1..U7)"]
-    U1["U1 Agent 与 EngineProfile 配置\n(CLI / ACP / api_advisor / 额度路由)"]
-    U2["U2 L2 AssetPackage 市场管理\n(FlowBlueprint / DomainPack / Role / Skill / MCP)"]
-    U3["U3 Master 对话建项目与组队\n(选范式 + 挂 ProjectContext + 审批确认)"]
-    U4["U4 项目内 Bot 盘点与换装\n(Department 分组 / 热加装装备 / 增员)"]
-    U5["U5 OperationsDesk 审阅与审批\n(待审批单 / Artifact 合订本 / UsageLedger)"]
-    U6["U6 下钻 Canvas 运行现场\n(保留无限画板 / GroupSpace @ 干预 / 排错)"]
-    U7["U7 结案双通道复盘回流\n(project_private / market_candidate 审批)"]
+  subgraph U["用户使用场景 (人工触点 U1..U9)"]
+    U1["U1 Agent / 隔离队列 / EngineProfile\n与 L2 AssetPackage 配置"]
+    U2["U2 任意界面唤起/收回悬浮 Master\n对话建项目组队或随时提问"]
+    U3["U3 Workspace 审跨项目待审批与归档\n并一键跳 Offices 看上下文"]
+    U4["U4 Offices 左选项目巡检全息沙盘\n上无限画布 + 下可收起甘特图"]
+    U5["U5 点击 Desk 弹多 Bot 群聊浮窗\n问 Master 或 @Bot 实时干预"]
+    U6["U6 点击交付物审阅窗\n联动 Master 查证后 Approve"]
+    U7["U7 画布在线编辑工作流 / 增删 Bot\n与就地轻量浮动设定窗"]
+    U8["U8 Kanban 审计跨项目成本\n与 Agent 使用风险"]
+    U9["U9 结案双通道复盘\n私密留项目 / 脱敏审批回流 L2"]
   end
 
-  subgraph L4["L4 交互与总控面 (Frontend / Host Command)"]
-    OpsDesk["Offices 办公室总控台 (独立顶栏 Tab)\n(工作区 | 办公室 | 看板)\nWorkItem 看板 / 审批队列 / 产出审阅 / UsageLedger"]
-    Canvas["Canvas 运行现场 (下钻保留)\n无限画板 / GroupSpace 群聊 / Conversation"]
-    ConfigTabs["配置与资产 Tab + Kanban (Usage / Pulse)\nAgent 配置 / AssetPackage / 计量与自动化"]
+  subgraph L4["L4 三大工作面 + 全局悬浮 Master (Frontend)"]
+    WorkspaceUI["Workspace (面向人 · 纯 Free Tabs)\n跨项目待审批与归档台 / 配置 Tabs / 代码与终端"]
+    OfficesUI["Offices (面向公司管理 · 按项目)\n左项目导航 | 上无限画布(DAG+Loop) | 下可收起甘特图\n可缩小/收起浮动窗 (Desk群聊 / 交付物审阅 / 轻量设定)"]
+    MasterOrb["全局悬浮 Master (任意界面可拖拽图标)\n沿用 MemberBotAvatar / 自定义 Logo\n点击展开聊天窗 / 再点收回 / 接收页面上下文"]
+    KanbanUI["Kanban (面向成本与风险审计)\nUsageLedger 成本审计 / Agent 风险审计"]
   end
 
   subgraph L23["L2 资产域 + L3 项目运行编排域 (Rust Host)"]
     AssetReg["AssetRegistry 资产注册表\nFlowBlueprint / DomainPack / Role\nSkill / mcp_pack + ExportSanitizer"]
-    OpsSvc["OperationsDesk 编排服务\nProjectContext 隔离盒 / DeskRun / WorkItem\nAssignment / UsageLedger"]
+    OpsSvc["OperationsDesk 编排服务\nProjectContext 隔离盒 / DeskRun / DeskStage\nWorkItem / Assignment / UsageLedger"]
     CtxAsm["5-Layer Context Assembler\nRole + Desk + Skills + ProjectContext + Memory"]
-    MasterTools["Master (is_supervisor=1) MCP 工具面\n提案确认卡 / 一键建项 / 热换装"]
+    MasterTools["Master (is_supervisor=1) MCP 工具面\n提案确认卡 / 一键建项 / 交付物只读溯源"]
   end
 
   subgraph L1["L1 执行与持久底座 (复用 Dimo 内核)"]
-    Router["EngineProfile 路由器\n分时段主备 / 额度切备 / read_only 门禁"]
+    Router["隔离任务队列 + EngineProfile 路由\n分时段主备 / 额度切备 / read_only 门禁"]
     CoreExec["Dimo 现有核心底座\ncrates/agents + crates/conversations\ncrates/workflows + UserGate + Workspace"]
     Store["SQLite 单权威 + 隔离存储\nWritePool(1) / ReadPool(4)\nspaces/MEMORY.md + Collection"]
   end
 
-  U1 --> ConfigTabs
-  U2 --> ConfigTabs
-  U3 --> OpsDesk
-  U4 --> OpsDesk
-  U5 --> OpsDesk
-  U6 --> Canvas
-  U7 --> OpsDesk
+  U1 --> WorkspaceUI
+  U2 --> MasterOrb
+  U3 --> WorkspaceUI
+  U4 --> OfficesUI
+  U5 --> OfficesUI
+  U6 --> OfficesUI
+  U7 --> OfficesUI
+  U8 --> KanbanUI
+  U9 --> WorkspaceUI
+  U9 --> OfficesUI
 
-  ConfigTabs --> AssetReg
-  ConfigTabs --> Router
-  OpsDesk --> OpsSvc
-  OpsDesk --> MasterTools
-  OpsDesk -. "任务卡下钻排错" .-> Canvas
-  Canvas --> CoreExec
+  WorkspaceUI -. "单据跳转项目上下文" .-> OfficesUI
+  OfficesUI -. "带 Desk / 交付物上下文提问" .-> MasterOrb
+  WorkspaceUI -. "带单据上下文提问" .-> MasterOrb
+  WorkspaceUI --> AssetReg
+  WorkspaceUI --> Router
+  WorkspaceUI --> OpsSvc
+  OfficesUI --> OpsSvc
+  OfficesUI --> CoreExec
+  MasterOrb --> MasterTools
+  MasterOrb --> OpsSvc
+  KanbanUI --> Router
+  KanbanUI --> OpsSvc
 
   MasterTools --> AssetReg
   MasterTools --> OpsSvc
@@ -67,35 +79,41 @@ flowchart LR
 
 ---
 
-## 2. 三区域清晰分离：`Offices（办公室）` vs `Kanban（看板）` vs `Canvas`
+## 2. 三大工作面 + 全局悬浮 `Master` 架构边界
 
-这是前端入口划分的核心边界（对应 `U5` 与 `U6`）：
+完整产品心智模型见 [`00-vision.md`](00-vision.md)，前端架构严格遵循「**三工作面解耦 + 单组件双容器 + 全局悬浮管家**」：
 
-### 2.1 顶栏一级独立 Tab：`Offices`（办公室总控台，顺位：`工作区 | 办公室 | 看板`）
+### 2.1 `Offices`（办公室 · 面向公司管理）
+1. **左侧多项目导航栏**：按项目切换右侧公司沙盘，展示各项目待审批与运行状态角标；
+2. **右上弹性分区 — 无限画布（`@xyflow/react`）**：作为无限画布的唯一主承载面，展示 `DeskStage` 节点（含组内 `Bot`）、交付物节点（文件夹/报告/Diff/审批状态）、从左到右流水线边与反馈 Loop 边，支持在线编辑流程与新建/拉入 `Bot`；
+3. **右下弹性分区 — 多实例行级甘特图**：按业务实例（`DeskRun`）分行展示规划任务、负责 `Bot`、队列/执行/待审批状态，上下分屏支持拖拽调比例及一键收起/展开；
+4. **浮动窗口容器（`OfficeFloatingWindowHost`）**：点击 Desk 节点打开多 `Bot` 群聊窗（复用 `GroupSpace`）、点击交付物打开审阅与审批窗、点设定打开 Bot/Agent/Skill/MCP 轻量浮窗——所有浮窗均支持打开、拖拽、缩小（最小化停靠底条）与收起。
 
-将 `OperationsDesk` 设为顶栏独立一级 Tab **`Offices`（办公室）**，与代码工作台（`Workspace`）及计量/自动化监控（`Kanban`：`Usage` / `Pulse`）职责彻底解耦，让用户一眼看清“工作流范式下多 Bot 如何分工协作、产生了哪些交付物、何时需要老板介入拍板”：
-- **不混入 `Kanban`**：原 `Kanban` 保留其原有的 `计量统计 (Usage)` 与 `自动化任务 (Pulse)` 纯净布局与默认页；
-- **内部结构**：`Offices` 挂载 `<KanbanSessionHub presentation="operations_desk" />` 呈现 `OperationsDeskBoard`，以 **`Project` 为作用域、以 `WorkItem`（任务单）为核心对象**，包含 5 个清晰区块：
-1. **顶部项目指挥栏**：切换当前 `Project`、显示当前 `DeskStage` 进度条、项目总消耗概览（来自 `UsageLedger`）与“下钻 `Canvas`”入口。
-2. **核心主区 — 老板决策与任务看板（支持双视图切换）**：
-   - **审批/状态视图（改造旧 4 列）**：按 `WorkItemStatus` 呈现 `queued`（待启动） / `active`（执行中） / **`pending_approval`（待老板审批，高亮置顶）** / `changes_requested`（已打回） / `completed`（已交付）；
-   - **Desk 泳道视图**：按当前项目的 `DeskStage`（如 `调研 → 架构圆桌 → 开发实现 → 独立审查`）分列，清晰看到 `UserGate` 卡点。
-3. **任务单卡片（`WorkItemCard`）**：每张卡直接聚合展示：
-   - 所属 `DeskStage` 与认领该任务的 `Bot` 头像组（支持多 `Bot` 并发）；
-   - 实时状态与单点控停按钮（暂停 / 打回 / 跳转 `Canvas` 或 `GroupSpace`）；
-   - **用量微标**：本任务累计 Token、主/备 `Agent` 占比与耗时；
-   - **产出计数徽章**：聚合关联的 `Collection` 文档与 `Artifact`（如“2 份报告 · 1 份 ADR · 6 个文件 Diff”）。
-4. **右侧抽屉 — 产出合订本与审批台**：
-   - 点击任意 `WorkItem`（尤其是 `pending_approval`），右侧直接聚合呈现该任务关联的 `Collection`、`docs/arch/` ADR、`Artifact` 与 Git Diff 摘要；
-   - 底部常驻老板审批操作条：**批准放行（Approve）** / **附意见打回（Request Changes）** / **触发结案复盘**。
-5. **侧边/切换 Tab — 本项目 `Bot` 清单**：
-   - 按 `Department`（产品 / 架构 / 研发 / 审查测试 / 投研等）分组展示当前项目在岗 `Bot`；
-   - 查看每个 `Bot` 源自哪个 `Role`、`WriteAccess` 硬权限标徽（如只读锁）、绑定的 `EngineProfile`、以及已挂载的 `DomainPack / Skill / MCP`，支持通过 `Master` 或界面热调整本项目装备。
+### 2.2 `Workspace`（工作区 · 面向人）
+- 专注 **Free Tabs（Dockview 自由标签）**，收回旧顶栏竞争性的无限画布模式开关；
+- 提供跨全部项目的 **「待审批与待归档工作台」** Free Tab（支持点击任意单子一键跳转至 `Offices` 对应项目并高亮所属 Desk 与甘特行），并通过左侧配置区以 Free Tabs 形态复用同一套 `Agent / Bot / Skill / MCP / AssetPackage` 设定组件。
 
-### 2.2 明确保留面：`Canvas` 与 `GroupSpace`（当前已生效，保持稳定）
+### 2.3 `Kanban`（看板 · 面向成本与风险审计）与全局悬浮 `Master`
+- **`Kanban`**：保持独立，暂保留 `Usage` 与 `Pulse`，后续演进为跨项目成本审计与 Agent 权限/切备风险审计台；
+- **全局悬浮 `Master`**：任意界面均可拖拽悬浮的机器人图标（沿用现有 `MemberBotAvatar` / `MemberBotAvatarConfig` 自定义机器人图标与 `resolveAppLogo` 回退能力），点击展开聊天窗、再点收回；可接收当前项目/Desk/交付物上下文，并经只读溯源工具后台调阅产出记录后回答老板。
 
-- 现有 `Canvas`（`SessionCanvasView` 无限画板）、多窗口并发监控与 `GroupSpace` 群聊交互**保持原样可用**，不推倒重写；
-- 定位明确收口为**“运行态协作与排错现场”**：老板在 `OperationsDesk` 发现某张 `WorkItem` 跑偏或需要深度圆桌讨论时，一键下钻到对应 `GroupSpace` / `Canvas` 进行 `@Bot` 干预，处理完回到 `OperationsDesk` 审阅产出并拍板。
+### 2.4 `I5`–`I6` 核心接口与前端承载契约（实施前设计锁定）
+
+为确保 `I5`（全息分屏 + `Workspace` 收口）与 `I6`（全局悬浮 `Master` + 浮动窗口系统）之间接口零返工，以下契约在动码前锁定：
+
+1. **`I5` 拓扑与甘特单接缝命令（注册在 `crates/application` → `shared/hostCommands.ts`）**：
+   - `ops_desk.topology.get`（输入 `{ project_id }`）：一次返回 `OfficeTopologySnapshot` = `{ project_id, flow_blueprint_ref, stages: DeskStageSummary[], edges: DeskStageEdge[], runs: DeskRunGanttRow[] }`；
+     - `DeskStageSummary` 含 `id, stage_key, name, status (DeskStageStatus), group_space_id, member_ids, position: { x, y }, exit_contract, pending_artifact_count`；
+     - `DeskStageEdge` 含 `id, source_stage_key, target_stage_key, edge_kind: 'flow' | 'loop', deliverable_label, requires_approval`（`I8` 画布编辑器直接复用同一边模型）；
+     - `DeskRunGanttRow` 代表单个业务实例（如「公司 A 量化分析」「公司 B 量化分析」），含 `id, run_label, status, created_at` 及该实例下按 `desk_stage_id` 归组的 `WorkItem` 甘特条（`planned_start_at / planned_end_at / started_at / completed_at`、认领 `Bot`、审批状态与交付物角标）；
+   - `ops_desk.run.create`（输入 `{ project_id, run_label, flow_blueprint_ref? }`）：从已登记 `FlowBlueprint`（或默认 3-Desk 拓扑）幂等初始化项目 `desk_stages` 并新建一条 `desk_runs` 业务实例与初始 `work_items`，使新项目无需手工拼表即可在 `Offices` 立刻看到完整画布与甘特行；
+   - **`Offices` 弹性上下分屏状态**：提供 `splitRatio`（默认 `0.55`，支持拖拽分割条在 `0.25..0.80` 调节）与 `paneMode: 'split' | 'canvas_only' | 'gantt_only'`（一键收起甘特、收起画布或恢复双屏），并维护 `selectedStageKey` / `selectedRunId` 双向联动高亮；
+   - **`Workspace` 收口（`I5` 同期完成）**：在 `frontend/src/components/layout/Toolbar.tsx` 的 `WorkspaceLayoutToggles` 中移除顶栏「自由标签 / 无限画布」切换按钮并锁定 `Workspace` 舞台模式为 `tabs`（Free Tabs），**严禁删除 `@xyflow/react` 依赖与既有画布基础能力**，以便 `Offices` 上半区稳定复用。
+2. **`I6` 全局悬浮 `Master` 与 `OfficeFloatingWindowHost` 契约**：
+   - **全局悬浮 `Master`（`FloatingMasterWidget`）**：挂载于应用根布局层（`Workspace` / `Offices` / `Kanban` 切换时不卸载、不丢失对话）；图标优先渲染 `Master`（`is_supervisor = true`）的 `MemberBotAvatar`（复用 `frontend/src/features/collaboration/MemberBotAvatar.tsx` 自定义机器人头像/配色/配件配置，无配置时回退 `frontend/src/lib/appIcon.ts -> resolveAppLogo`）；支持任意坐标拖拽（自动吸附视口安全边界并持久化至本地偏好），点击图标展开聊天浮窗、再点图标或收起按钮收回；
+   - **统一上下文锚点（`MasterContextAnchor`）**：支持从任意工作面注入 `{ kind: 'project' | 'desk' | 'deliverable' | 'work_item', project_id, ref_id, title }`，聊天窗顶部显示当前上下文芯片（可一键清除），并作为结构化上下文随消息传给 `Master`；
+   - **交付物后台只读溯源工具（`ops_desk_trace_artifact`）**：在 `crates/server/src/product_mcp.rs` 为 `Master` 暴露只读工具，按 `artifact_id` + `project_id` 校验项目边界后，返回该交付物关联的 `WorkItem`、对应 `Desk` 群聊近期摘要及产出 `Bot` 会话轨迹片段，供 `Master` 有据可查地回答老板提问；
+   - **`OfficeFloatingWindowHost`（单组件双容器）**：在 `Offices` 视口内维护窗口列表 `{ id, kind: 'desk_chat' | 'deliverable_review' | 'config_panel', title, targetId, bounds, minimized, zIndex }`，支持拖拽、置顶、最小化至底部停靠条与关闭；窗口内部零重复实现，分别直接挂载既有 `GroupSpace` 群聊组件、`DeliverableReviewWindow` 与 `I2/I3` 的 `Bot / Agent / Skill / MCP` 设定组件。
 
 ---
 
@@ -106,14 +124,14 @@ flowchart LR
 - **SQLite Single-Authority**：底层对话事件与时间线继续由 `conversation_events` / `conversation_timeline_rows` 唯一权威维护；`WorkItem` 仅通过 `work_item_assignments.conversation_id` 关联底层 `Conversation`，不复制会话流。
 - **Plugin Zero-Privilege**：L2 `AssetPackage` 不引入特权插件后门。
 
-### 仅需动 Dimo 既有内核的 3 处最小外科切口（目标态）
+### 仅需动 Dimo 既有内核的 3 处最小外科切口（均已于 `I1`–`I3` 落地封板）
 
-1. **切口 1：`WriteAccess::ReadOnly` 硬权限锁**
-   - 演进 `collaboration_members.write_access` 的 SQLite `CHECK` 约束为 `('read_only', 'write_isolated', 'write_serialized')`；
+1. **切口 1：`WriteAccess::ReadOnly` 硬权限锁（✅ 已落地 `I1`）**
+   - 已演进 `collaboration_members.write_access` 的 SQLite `CHECK` 约束为 `('read_only', 'write_isolated', 'write_serialized')`；
    - 运行时在会话启动与工具边界强制执行：`read_only` 禁止分配写 Worktree、锁定只读 `api_advisor` 或 ACP `ask/plan` 模式，并在 MCP 注入层过滤非只读工具。
-2. **切口 2：5 层确定性上下文装配器（升级 `crates/conversations/src/collaboration/prompt.rs`）**
-   - 废除将通用人设与项目红线混写的单段 `persona_prompt`，改为确定性分层装配（见第 4 节）。
-3. **切口 3：按 `Bot` 与 `work_item_assignments` 透传 `Skill` / `MCP` 子集**
+2. **切口 2：5 层确定性上下文装配器（✅ 已落地 `I2`，`I3` 补齐 `DomainPack` L0/L1 渐进披露）**
+   - 已升级 `crates/conversations/src/collaboration/prompt.rs`，以物理分源的 5 层确定性装配取代单段混写（预留 `desk_context: Option<&DeskStageContext>` 供 `I6` 直接填值）。
+3. **切口 3：按 `Bot` 与 `work_item_assignments` 透传 `Skill` / `MCP` 子集（✅ `Bot` 常驻装备已落地 `I2`，任务级覆盖已在 `I4` 表预留）**
    - 会话创建与热刷新时，按当前 `Bot` 常驻装备 ∪ 本次任务临时装备解析 `Skill` 与 `MCP` 白名单并注入该 `Conversation`。
 
 ---
@@ -132,7 +150,7 @@ flowchart LR
 | **Layer 4** | **项目私有上下文（`ProjectContext`）** | `project_contexts`（本项目代码仓路径、必读 `AGENTS.md` / `docs/arch/` 指针、私有红线） | **严禁导出（物理剥离）** |
 | **Layer 5** | **项目动态记忆（`GroupSpace` Memory）** | 本项目隔离的 `~/.dimo/spaces/<space_id>/MEMORY.md`、`topics/`、`Collection` | **严禁导出（物理隔离）** |
 
-### 4.2 导出脱敏门禁（`ExportSanitizer`）与结案双通道复盘（对应 `U7`）
+### 4.2 导出脱敏门禁（`ExportSanitizer`）与结案双通道复盘（对应 `U9`）
 
 - **导出保护**：从现有 `Project` 导出 `FlowBlueprint` / `DomainPack` / `Role` 时，**仅读取 Layer 1–3**，并强制经过静态扫描——检测到本机绝对路径（`/mnt/d/`、`/home/`、`C:\`）、具体仓库名、未脱敏业务专有名词或密钥模式（复用 `member_memory::contains_secret_or_credential`）即阻断导出。
 - **双通道复盘（Promote with `UserGate`）**：
@@ -141,21 +159,21 @@ flowchart LR
 
 ---
 
-## 5. 数据模型与 SQLite 演进设计（目标态）
+## 5. 数据模型与 SQLite 演进设计（现状与目标态对照）
 
 最大限度复用既有表（`projects`、`collaboration_roles`、`collaboration_members`、`collaboration_spaces`、`workflow_runs`、`conversation_usage_snapshots`），仅增量新增确有必要的新表：
 
-| 表名 | 类型 | 核心字段与职责 |
+| 表名 | 状态与归属层 | 核心字段与职责 |
 | :--- | :--- | :--- |
-| `engine_profiles` | 新增（L1） | `id`, `name`, `tier`, `routing_policy_json`（时段主备链、额度切备、回退 `api_advisor`）, `default_write_access` |
-| `asset_packages` | 新增（L2） | `id`（四段式资产 ID）, `kind`（`AssetKind`）, `namespace`, `slug`, `version`, `source_uri`, `manifest_json`, `enabled`, `digest` |
-| `project_contexts` | 新增（L3） | `project_id`（PK → `projects.id`）, `flow_blueprint_ref`, `mounted_domain_packs_json`, `constitution_paths_json`, `private_rules_md`, `isolated_memory_root` |
-| `collaboration_members` | 演进（L3 `Bot`） | 保留既有列；扩展 `project_id`（`Master` 即 `is_supervisor=1` 时可空）, `department`（`Department`）, `engine_profile_id`, `mounted_skills_json`, `mounted_mcps_json`；`write_access` 放开 `read_only` |
-| `desk_runs` / `desk_stages` | 新增（L3） | 桥接 `projects` 与 `workflow_runs`；记录 `stage_key`, `name`, `status`（`DeskStageStatus`）, `group_space_id`, `gate_approval_id`, `exit_contract_json` |
-| `work_items` | 新增（L4） | `id`, `project_id`, `desk_stage_id`, `title`, `summary`, `status`（`WorkItemStatus`）, `legacy_session_id`（兼容迁移旧 Session 卡片）, `created_by`, `updated_at` |
-| `work_item_assignments` | 新增（L3/L4 桥梁） | `id`, `work_item_id`, `member_id`（→ `collaboration_members.id`）, `conversation_id`（关联底层 `Conversation`）, `workspace_id`（独立 Worktree）, `override_skills_json`, `override_mcps_json`, `write_access`, `claim_state` |
-| `work_item_artifacts` | 新增（L4 关联表） | `id`, `work_item_id`, `desk_stage_id`, `source_kind`（`artifact` / `collection` / `diff` / `file`）, `title`, `relative_path`, `source_member_id`, `approval_state` |
-| `usage_ledger_entries` | 新增（L4 聚合） | `id`, `project_id`, `desk_stage_id`, `work_item_id`, `member_id`, `conversation_id`, `agent_kind`, `model_id`, `input_tokens`, `output_tokens`, `cached_tokens`, `duration_ms`, `failover_count`, `recorded_at` |
+| `engine_profiles` | **目标态新增（`I9` · L1）** | `id`, `name`, `tier`, `routing_policy_json`（时段主备链、并发上限、额度切备、回退 `api_advisor`）, `default_write_access` |
+| `asset_packages` | **已落地（`I3` · L2）** | `id`（四段式资产 ID）, `kind`（`AssetKind`）, `namespace`, `slug`, `version`, `source_uri`, `manifest_json`, `enabled`, `digest` |
+| `project_contexts` | **已落地（`I2` · L3）** | `project_id`（PK → `projects.id`）, `flow_blueprint_ref`, `mounted_domain_packs_json`, `constitution_paths_json`, `private_rules_md`, `isolated_memory_root` |
+| `collaboration_members` | **已演进（`I1`–`I3` · L3 `Bot`）** | 保留既有列；已扩展 `project_id`（`Master` 即 `is_supervisor=1` 时可空）, `department`（`Department`）, `engine_profile_id`, `mounted_skills_json`, `mounted_mcps_json`, `mounted_domain_packs_json`, `memory_enabled`；`write_access` 已放开 `read_only` |
+| `desk_runs` / `desk_stages` | **目标态新增（`I5` · L3）** | 桥接 `projects` 与 `workflow_runs`；`desk_runs` 记录多实例甘特行（`id`, `project_id`, `run_label`, `flow_blueprint_ref`, `status`, `created_at`）；`desk_stages` 记录工作组拓扑（`id`, `project_id`, `stage_key`, `name`, `status` (`DeskStageStatus`), `group_space_id`, `edges_json` 含 `flow`/`loop` 边, `position_json`, `gate_approval_id`, `exit_contract_json`） |
+| `work_items` | **已落地（`I4`，`I5` 增量加列）** | `id`, `project_id`, `desk_stage_id`, `title`, `summary`, `status`（`WorkItemStatus`）, `legacy_session_id`, `approval_note`, `created_by`, `created_at`, `updated_at`；`I5` 增量加可空 `desk_run_id`, `planned_start_at`, `planned_end_at`, `started_at`, `completed_at` 支撑甘特图 |
+| `work_item_assignments` | **已落地（`I4` · L3/L4 桥梁）** | `id`, `work_item_id`, `member_id`（→ `collaboration_members.id`）, `conversation_id`（关联底层 `Conversation`）, `workspace_id`（独立 Worktree）, `override_skills_json`, `override_mcps_json`, `write_access`, `claim_state`（`I9` 扩展队列排队态） |
+| `work_item_artifacts` | **已落地（`I4` · L4 关联表）** | `id`, `work_item_id`, `desk_stage_id`, `source_kind`（`artifact` / `collection` / `diff` / `file`）, `title`, `relative_path`, `source_member_id`, `approval_state` |
+| `usage_ledger_entries` | **目标态新增（`I9` · L4 审计）** | `id`, `project_id`, `desk_run_id`, `desk_stage_id`, `work_item_id`, `member_id`, `conversation_id`, `agent_kind`, `model_id`, `input_tokens`, `output_tokens`, `cached_tokens`, `duration_ms`, `failover_count`, `recorded_at` |
 
 ---
 
@@ -192,16 +210,16 @@ flowchart LR
   4. 将本机 `quant-analysis` 现有 4 个 `Bot` 迁移为首个样板：`FlowBlueprint` + `DomainPack` + `quant-analysis ProjectContext`。
 - **验收门禁**：`read_only` `Bot` 无法触发文件写工具；导出 `FlowBlueprint` 零泄漏 `quant-analysis` 路径与红线；新开第二个 `Project` 可复用同一模板实例化且记忆完全隔离。
 
-### Phase 2 — `OperationsDesk` 改造与 `Master` 建项闭环（对应缺口 G3、G4、G5）
+### Phase 2 — `Offices` 全息沙盘、全局悬浮 `Master` 与 `Workspace` 审批台闭环（对应缺口 G3、G4、G5）
 - **改动范围**：
-  1. 落地 `desk_runs / desk_stages`、`work_items`、`work_item_assignments`、`work_item_artifacts` 与对应 `HostCommandRegistry` 命令；
-  2. 将 `OperationsDesk` 作为独立顶栏 Tab **`Offices`（办公室）** 接入（顺位 `工作区 | 办公室 | 看板`，保持 `Kanban` 原有 `Usage / Pulse` 纯净），支持旧 `SessionStatus` 兼容投影、`pending_approval` 审批队列、右侧产出聚合审阅抽屉、本项目 `Bot` 按 `Department` 分组清单，并保留一键下钻 `Canvas`）；
-  3. 为 `Master` 开放结构化编排工具与前端提案确认卡（新项目一键实例化 + 项目内热换装/增员）。
-- **验收门禁**：老板全程无需翻底层 `Conversation` 即可在 `OperationsDesk` 完成“建项确认 → 看并发进展 → 审阅产出 → 批准放行下一 `DeskStage`”；既有 `Canvas` 与 `GroupSpace` 零回归。
+  1. `I4`（已封板）：落地 `work_items`、`work_item_assignments`、`work_item_artifacts`、独立 `Offices` 顶栏一级入口与纯净 `Kanban`；
+  2. `I5`：落地 `desk_runs / desk_stages` 拓扑表（含 Loop 回环边与甘特时间列），升级 `Offices` 为「左项目导航 + 右上无限画布 + 右下可调/可收起甘特图」，并同步将 `Workspace` 收口为纯粹 Free Tabs（移除旧画布模式切换冲突）；
+  3. `I6`：落地全局可拖拽悬浮 `Master` 机器人图标与展开/收回聊天窗（沿用自定义 Logo），以及 `Offices` 统一浮动窗口容器（Desk 群聊窗 + 交付物审阅与 `Master` 后台查证联动 + 就地 Bot/Agent/Skill/MCP 轻量设定浮窗）；
+  4. `I7`–`I8`：在 `Workspace` 落地跨项目待审批与待归档收件箱（一键跳去 `Offices` 看项目上下文），并在 `Offices` 无限画布开放工作流在线编辑、新建/拉入 `Bot` 与 `Master` 结构化提案建项。
+- **验收门禁**：老板在 `Workspace` 审单缺上下文一键跳 `Offices`，在 `Offices` 看清画布拓扑与甘特排期，随时点悬浮 `Master` 查证证据并拍板，点 Desk 进群 `@Bot` 干预。
 
-### Phase 3 — `UsageLedger`、算力路由与市场复盘闭环（对应缺口 G6、G7）
+### Phase 3 — 隔离任务队列、算力路由、`Kanban` 审计台与市场复盘闭环（对应缺口 G6、G7）
 - **改动范围**：
-  1. 落地 `usage_ledger_entries` 聚合管道与 `OperationsDesk` 用量消耗视图（按 `Project / DeskStage / WorkItem / Agent` 钻取）；
-  2. 落地 `engine_profiles`（分时段主备 + 额度切备）并接入 `Role` 槽位解析；
-  3. 落地结案双通道复盘节点与 `UserGate` 脱敏回流（`project_private` vs `market_candidate`），打通本地私有库到 Flow Markets 的导出发布。
-- **验收门禁**：每个 `WorkItem` 精确展示各 `Agent` 消耗；主用模型撞额度后自动按 `EngineProfile` 切备并记入账本；复盘回流经脱敏扫描与人工审批后生成新 SemVer `AssetPackage`。
+  1. `I9`：落地 `usage_ledger_entries`、`engine_profiles`（分时段主备 + 额度切备）与 Host 侧 **Agent/Bot 串并行隔离任务队列调度**；将 `Kanban` 升级为跨项目成本审计与 Agent 使用风险审计台；
+  2. `I10`：落地结案双通道复盘节点与 `UserGate` 脱敏回流（`project_private` vs `market_candidate`），打通本地私有库到 Flow Markets 的导出发布。
+- **验收门禁**：受限引擎下多 Bot 有序隔离排队不互相踩踏；主用撞额度自动切备并记入成本与风险审计；复盘回流经脱敏扫描与人工审批后递增 SemVer 生成新 `AssetPackage`。

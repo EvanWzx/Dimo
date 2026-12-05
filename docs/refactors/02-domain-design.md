@@ -27,7 +27,7 @@
 | **`Agent`**（`AgentKind` / `AgentProfile`） | Agent | `crates/agents`、`agent_user_definition`、`agent_membership` | **L1 原始算力引擎**（CLI/ACP 与只读 `api_advisor`） | `AgentEngine`, `Employee`, `Worker`, `Staff` |
 | **`Role`** | 岗位原型 / 角色 | 复用现有 `collaboration_roles`（可被 L2 资产包引用） | **可复用的静态岗位模板（Class）**：职能、通用人设、权限上限、算力档位需求 | `RoleBlueprint`, `BotTemplate`, `StaffProfile`, `PersonaPreset` |
 | **`Bot`**（代码标识 `member`） | 助手 / Bot | 演进现有 `collaboration_members`（扩展 `project_id`, `department`, `engine_profile_id`, 挂载装备） | **L3 项目内在岗运行实例（Instance）**，归属特定 `Project` | `ProjectBot`, `GlobalStaff`, `VirtualEmployee`, `Teammate` |
-| **`Master`** | 总管（Master） | 复用 `collaboration_members (is_supervisor = 1)` | **全局唯一跨项目常驻总管**，帮老板建项目、盘点组队与汇报 | `SupervisorBot`, `AdminBot`, `RootBot`, `ManagerAgent` |
+| **`Master`** | 总管（Master） | 复用 `collaboration_members (is_supervisor = 1)` | **全局唯一跨项目常驻总管家**，通过全界面可拖拽悬浮机器人图标（沿用自定义 Logo）随时展开/收回对话，负责建项组队、后台查证交付物来源与进度汇报 | `SupervisorBot`, `AdminBot`, `RootBot`, `ManagerAgent` |
 | **`WriteAccess`** | 写权限 | 演进 `collaboration_members.write_access` | 扩展现有枚举：新增 `read_only`，保留 `write_isolated`、`write_serialized` | `is_readonly`, `readonly_mode`, `permission_level` |
 | **`Skill`** | 技能 | 现有 `SKILL.md` 体系 | 单兵方法论与规则包，可按 `Bot` / 任务动态挂载 | `PromptFile`, `RulePack` |
 | **`MCP`** | MCP | 现有 MCP 服务配置 | 外部手脚与只读/读写工具能力 | `ToolPlugin`, `Connector` |
@@ -35,7 +35,7 @@
 | **`Workspace`** | 工作区 | 复用 `workspaces`（`use_worktree`） | Git 仓库目录或独立 Worktree 执行隔离单元 | 与 `Project` 混用 |
 | **`Conversation` / `Turn`** | 会话 / 回合 | 复用 `conversations` / `conversation_turns` | 单个 `Bot` 执行任务时的底层对话权威 | 与 `WorkItem` 混用 |
 | **`GroupSpace` / `BotSpace`** | 群组 / 私聊 | 复用 `collaboration_spaces` | 实时群聊/私聊房间与动态记忆载体（`MEMORY.md` / `topics/`） | `ChatRoom`, `TeamChannel` |
-| **`Canvas`** | 无限画板 | 复用现有 `SessionCanvasView` | **本轮保留的 Bot 运行态并发画板与排错现场** | `BotCanvas`, `InfiniteBoard` |
+| **`Canvas`** | 无限画板 | 复用 `@xyflow/react` 与现有画布内核 | **`Offices`（办公室）上半区核心流程沙盘**：呈现单线与 Loop 回环的 `Desk` 拓扑、交付物节点与在线流程编辑 | `BotCanvas`, `InfiniteBoard` |
 | **`Workflow` / `UserGate`** | 工作流 / 人工审批门 | 复用 `crates/workflows`、`*.dimo-workflow.json` | 底层 DAG 执行引擎与关键节点人类硬审批闸门 | `ApprovalNode`, `StageEngine` |
 | **`Artifact` / `Collection`** | 产物 / 群收藏 | 复用 `crates/artifacts`、`collaboration_space_collection_items` | 单个文件产出与空间共享文档目录；总控台直接聚合呈现 | `OutputFile`, `ResultDoc` |
 | **`Usage`** | 用量 | 复用 `conversation_usage_snapshots` | 单会话原始 Token 与耗时快照（上层聚合为 `UsageLedger`） | `TokenStats`, `BillingLog` |
