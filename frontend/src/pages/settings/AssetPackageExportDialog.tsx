@@ -7,7 +7,7 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type {
   AssetBundleExportResult,
   AssetKind,
@@ -164,6 +164,7 @@ export function AssetPackageExportDialog({
   const [result, setResult] = useState<AssetBundleExportResult | null>(null);
   const [savedLocation, setSavedLocation] = useState('');
 
+  const checklistIdPrefix = useId();
   const submitSeqRef = useRef(0);
   const shell = useMemo(() => {
     try {
@@ -474,36 +475,41 @@ export function AssetPackageExportDialog({
                   className="max-h-52 space-y-1.5 overflow-y-auto rounded-[var(--radius)] border border-[var(--border-subtle)] bg-background/60 p-2"
                   data-testid="asset-export-checklist"
                 >
-                  {candidates.map((item) => {
+                  {candidates.map((item, index) => {
                     const checked = selectedSet.has(item.id);
                     const isRoot = item.id === rootPackage.id;
+                    const checkboxId = `${checklistIdPrefix}-item-${index}`;
                     return (
-                      <button
+                      <label
                         key={item.id}
-                        type="button"
-                        role="checkbox"
-                        aria-checked={checked}
-                        disabled={submitting}
-                        data-testid={`asset-export-item-${item.slug}`}
-                        onClick={() => toggleAsset(item.id)}
+                        htmlFor={checkboxId}
+                        data-testid={`asset-export-row-${item.slug}`}
                         className={cn(
-                          'flex w-full items-start gap-2.5 rounded-[var(--radius-inner)] border px-2.5 py-2 text-left transition-colors',
+                          'flex w-full cursor-pointer items-start gap-2.5 rounded-[var(--radius-inner)] border px-2.5 py-2 text-left transition-colors',
+                          submitting && 'cursor-not-allowed opacity-60',
                           checked
-                            ? 'border-primary/35 bg-primary/5 text-foreground'
-                            : 'border-transparent bg-transparent text-muted-foreground hover:bg-accent/40'
+                            ? 'border-[var(--border-subtle)] bg-background text-foreground hover:bg-accent/40'
+                            : 'border-[var(--border-subtle)] bg-transparent text-muted-foreground hover:bg-accent/40'
                         )}
                       >
-                        <span
+                        <button
+                          id={checkboxId}
+                          type="button"
+                          role="checkbox"
+                          aria-checked={checked}
+                          aria-label={item.title}
+                          disabled={submitting}
+                          data-testid={`asset-export-item-${item.slug}`}
+                          onClick={() => toggleAsset(item.id)}
                           className={cn(
-                            'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-[3px] border',
+                            'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-[3px] border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                             checked
                               ? 'border-primary bg-primary text-primary-foreground'
-                              : 'border-muted-foreground/40 bg-background'
+                              : 'border-muted-foreground/40 bg-background text-transparent'
                           )}
-                          aria-hidden="true"
                         >
                           {checked ? <Check className="h-3 w-3" /> : null}
-                        </span>
+                        </button>
                         <span className="min-w-0 flex-1">
                           <span className="flex flex-wrap items-center gap-1.5">
                             <span className="truncate text-xs font-medium">
@@ -522,7 +528,7 @@ export function AssetPackageExportDialog({
                             {item.summary}
                           </span>
                         </span>
-                      </button>
+                      </label>
                     );
                   })}
                 </div>

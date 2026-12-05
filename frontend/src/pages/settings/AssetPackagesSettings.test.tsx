@@ -141,6 +141,12 @@ describe('AssetPackagesSettings', () => {
     await user.click(screen.getByTestId('open-export-dialog-btn'));
     expect(await screen.findByTestId('asset-export-dialog')).toBeInTheDocument();
 
+    // Row wrapper must NOT carry role="checkbox" (which .settings-page styles solid black when checked).
+    const rootRow = screen.getByTestId('asset-export-row-quant-multi-model-dev');
+    expect(rootRow.tagName).toBe('LABEL');
+    expect(rootRow).not.toHaveAttribute('role', 'checkbox');
+    expect(rootRow.className).toContain('bg-background');
+
     // Both root FlowBlueprint and referenced DomainPack appear checked by default.
     expect(
       screen.getByTestId('asset-export-item-quant-multi-model-dev')
@@ -149,7 +155,15 @@ describe('AssetPackagesSettings', () => {
       screen.getByTestId('asset-export-item-quant-risk-guard')
     ).toHaveAttribute('aria-checked', 'true');
 
-    // Uncheck the referenced DomainPack so only the root blueprint is exported.
+    // Clicking the row label or checkbox button toggles once without double-firing.
+    await user.click(screen.getByTestId('asset-export-row-quant-risk-guard'));
+    expect(
+      screen.getByTestId('asset-export-item-quant-risk-guard')
+    ).toHaveAttribute('aria-checked', 'false');
+    await user.click(screen.getByTestId('asset-export-item-quant-risk-guard'));
+    expect(
+      screen.getByTestId('asset-export-item-quant-risk-guard')
+    ).toHaveAttribute('aria-checked', 'true');
     await user.click(screen.getByTestId('asset-export-item-quant-risk-guard'));
     expect(
       screen.getByTestId('asset-export-item-quant-risk-guard')
