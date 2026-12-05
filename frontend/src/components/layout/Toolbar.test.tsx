@@ -396,4 +396,16 @@ describe('Toolbar chrome layout', () => {
       /<div className="contents" data-no-drag>\s*<Slot name="toolbar\.actions" \/>\s*<\/div>/
     );
   });
+
+  it('orders built-in topbar tabs as workspace, offices, and kanban while keeping KanbanLayoutToggles gated to kanban', () => {
+    const source = readFileSync(resolve(__dirname, './Toolbar.tsx'), 'utf8');
+    const wsIndex = source.indexOf("key: 'workspace'");
+    const officesIndex = source.indexOf('key: OFFICES_WORKSPACE_TAB');
+    const kanbanIndex = source.indexOf("key: 'kanban'");
+    expect(wsIndex).toBeGreaterThan(-1);
+    expect(officesIndex).toBeGreaterThan(wsIndex);
+    expect(kanbanIndex).toBeGreaterThan(officesIndex);
+    expect(source).toContain('isKanbanTab ?');
+    expect(source).toContain('<KanbanLayoutToggles />');
+  });
 });

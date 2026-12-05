@@ -29,6 +29,7 @@ import {
   PanelsTopLeft,
   RotateCcw,
   Infinity as InfinityIcon,
+  Building2,
   LayoutDashboard,
   LayoutGrid,
   List,
@@ -64,6 +65,7 @@ import { useWindowProjectsStore } from '@/stores/useWindowProjectsStore';
 import type { WorkspaceTab } from '@/stores/useLayoutStore';
 import {
   COLLABORATION_WORKSPACE_TAB,
+  OFFICES_WORKSPACE_TAB,
   effectiveWorkspaceTab,
   fallbackWorkspaceTab,
 } from '@/lib/hostSurfaceIds';
@@ -109,6 +111,7 @@ import { MoreHorizontal } from 'lucide-react';
 /** Built-in toolbar tab keys; plugin tab views with these ids are not shown separately. */
 const BUILTIN_TOOLBAR_TAB_KEYS: readonly string[] = [
   'kanban',
+  OFFICES_WORKSPACE_TAB,
   'workspace',
   COLLABORATION_WORKSPACE_TAB,
 ];
@@ -600,6 +603,11 @@ export function WorkspaceTabSwitcher() {
         label: t('toolbar.workspace'),
         icon: Monitor,
       },
+      {
+        key: OFFICES_WORKSPACE_TAB as WorkspaceTab,
+        label: t('toolbar.offices'),
+        icon: Building2,
+      },
       ...(kanbanViews.length > 0
         ? [
             {
@@ -869,7 +877,7 @@ export function WorkspaceTabSwitcher() {
       className="shrink-0"
       value={effectiveActiveTab}
       onChange={(nextValue) => handleTabSelect(nextValue as WorkspaceTab)}
-      label={`${t('toolbar.workspace')} / ${t('toolbar.kanban')}`}
+      label={`${t('toolbar.workspace')} / ${t('toolbar.offices')} / ${t('toolbar.kanban')}`}
       size="sm"
       layout="hug"
     >
@@ -882,9 +890,11 @@ export function WorkspaceTabSwitcher() {
           data-basic-guide={
             tab.key === 'kanban'
               ? 'toolbar-kanban'
-              : tab.key === 'workspace'
-                ? 'toolbar-workspace'
-                : undefined
+              : tab.key === OFFICES_WORKSPACE_TAB
+                ? 'toolbar-offices'
+                : tab.key === 'workspace'
+                  ? 'toolbar-workspace'
+                  : undefined
           }
         />
       ))}
@@ -911,13 +921,14 @@ export function Toolbar() {
     collaborationEnabled: Boolean(config?.multi_agent_enabled),
   });
   const isWorkspaceTab = effectiveActiveTab === 'workspace';
+  const isKanbanTab = effectiveActiveTab === 'kanban';
   const isCollaborationTab = effectiveActiveTab === COLLABORATION_WORKSPACE_TAB;
   const boardStyle = useKanbanBoardStyle();
   const hasProject = Boolean(projectId);
   const hasLeadingControls = true;
   const showLayoutToggles =
     isCollaborationTab ||
-    (hasProject && (isWorkspaceTab || boardStyle !== 'canvas'));
+    (hasProject && (isWorkspaceTab || (isKanbanTab && boardStyle !== 'canvas')));
   const logoLeads = logoLeadsWindowChrome();
 
   const toolbarItems = usePluginHostContributions('toolbar');
@@ -1014,9 +1025,9 @@ export function Toolbar() {
             ) : hasProject ? (
               isWorkspaceTab ? (
                 <WorkspaceLayoutToggles />
-              ) : (
+              ) : isKanbanTab ? (
                 <KanbanLayoutToggles />
-              )
+              ) : null
             ) : null}
             {showLayoutToggles ? <ToolbarDivider /> : null}
             <div className="contents" data-no-drag>

@@ -35,30 +35,23 @@ const views = [
 ];
 
 describe('kanbanViews', () => {
-  it('registers operations_desk first alongside usage and pulse built-in Kanban pages', () => {
-    expect(BUILTIN_KANBAN_VIEW_IDS).toEqual([
-      'builtin:operations_desk',
-      'builtin:usage',
-      'builtin:pulse',
-    ]);
+  it('registers only usage and pulse built-in Kanban pages without standalone workflows or operations_desk entries', () => {
+    expect(BUILTIN_KANBAN_VIEW_IDS).toEqual(['builtin:usage', 'builtin:pulse']);
     expect(BUILTIN_KANBAN_VIEWS.map((view) => view.id)).toEqual([
-      'builtin:operations_desk',
       'builtin:usage',
       'builtin:pulse',
     ]);
   });
 
-  it('migrates legacy kanban views to builtin:operations_desk while preserving usageDashboard and workflows', () => {
-    expect(migrateKanbanViewId('board')).toBe('builtin:operations_desk');
-    expect(migrateKanbanViewId('sessionHub')).toBe('builtin:operations_desk');
-    expect(migrateKanbanViewId('sessionHub', 'fixed')).toBe(
-      'builtin:operations_desk'
-    );
+  it('migrates legacy kanban views to builtin:usage and migrates builtin:workflows to builtin:pulse', () => {
+    expect(migrateKanbanViewId('board')).toBe('builtin:usage');
+    expect(migrateKanbanViewId('sessionHub')).toBe('builtin:usage');
+    expect(migrateKanbanViewId('sessionHub', 'fixed')).toBe('builtin:usage');
     expect(migrateKanbanViewId('usageDashboard')).toBe('builtin:usage');
     expect(migrateKanbanViewId('builtin:usage')).toBe('builtin:usage');
     expect(migrateKanbanViewId('builtin:pulse')).toBe('builtin:pulse');
     expect(migrateKanbanViewId('builtin:operations_desk')).toBe(
-      'builtin:operations_desk'
+      'builtin:usage'
     );
     expect(migrateKanbanViewId('builtin:workflows')).toBe('builtin:pulse');
     expect(migrateKanbanViewId('plugin:sample/view')).toBe(

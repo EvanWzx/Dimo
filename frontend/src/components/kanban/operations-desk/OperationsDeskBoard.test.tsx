@@ -262,13 +262,13 @@ describe('OperationsDeskBoard', () => {
       renderBoard();
 
       await waitFor(() => {
-        expect(screen.getByText('Operations Desk')).toBeInTheDocument();
+        expect(screen.getByText('Offices · Operations Desk')).toBeInTheDocument();
         expect(
           screen.getByTestId('work-item-card-wi-pending-1')
         ).toBeInTheDocument();
       });
       expect(screen.getByText('Status View')).toBeInTheDocument();
-      expect(screen.getByText('Switch to Canvas')).toBeInTheDocument();
+      expect(screen.getByText('Drill Down to Canvas')).toBeInTheDocument();
       expect(screen.getAllByText('Usage ledger')).toHaveLength(3);
     } finally {
       await act(async () => {

@@ -1,13 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BUILTIN_WORKSPACE_TABS,
+  OFFICES_WORKSPACE_TAB,
   effectiveWorkspaceTab,
   fallbackWorkspaceTab,
+  isBuiltinWorkspaceTab,
   parsePluginSurfaceId,
   pluginSurfaceId,
   shouldOpenContributedPanel,
 } from './hostSurfaceIds';
 
 describe('hostSurfaceIds', () => {
+  it('registers workspace, offices, and kanban as built-in top-level tabs', () => {
+    expect(BUILTIN_WORKSPACE_TABS).toEqual(['workspace', 'offices', 'kanban']);
+    expect(isBuiltinWorkspaceTab('workspace')).toBe(true);
+    expect(isBuiltinWorkspaceTab(OFFICES_WORKSPACE_TAB)).toBe(true);
+    expect(isBuiltinWorkspaceTab('kanban')).toBe(true);
+    expect(isBuiltinWorkspaceTab('plugin:acme/tab')).toBe(false);
+  });
   it('namespaces plugin surfaces', () => {
     expect(pluginSurfaceId('dimo.host-surface', 'sample-tab')).toBe(
       'plugin:dimo.host-surface/sample-tab'

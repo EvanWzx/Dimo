@@ -17,7 +17,10 @@ import { useWorkspaceStageCreationHost } from '@/components/layout/workspaceStag
 import { KanbanSessionConversationView } from '@/components/kanban/KanbanSessionConversationView';
 import { useUserSystem } from '@/components/ConfigProvider';
 import { useOptionalCollaborationSpaceStore } from '@/features/collaboration/space/SpaceStoreContext';
-import { effectiveWorkspaceTab } from '@/lib/hostSurfaceIds';
+import {
+  OFFICES_WORKSPACE_TAB,
+  effectiveWorkspaceTab,
+} from '@/lib/hostSurfaceIds';
 import { useKanbanSessionContext } from '@/contexts/KanbanSessionContext';
 import { kanbanBindsExecutionConversation } from '@/lib/kanbanViews';
 import {
@@ -297,10 +300,12 @@ export function RightPanelContent() {
     workspaceId ?? scopedRightSession?.workspaceId;
   const workspaceExecutionSessionId =
     sessionId ?? scopedRightSession?.sessionId;
-  const bindExecutionConversation = kanbanBindsExecutionConversation(
-    activeViewId,
-    executionConversationSurface(workspaceId, sessionId, effectiveActiveTab)
-  );
+  const bindExecutionConversation =
+    effectiveActiveTab !== OFFICES_WORKSPACE_TAB &&
+    kanbanBindsExecutionConversation(
+      activeViewId,
+      executionConversationSurface(workspaceId, sessionId, effectiveActiveTab)
+    );
   const showEmptyCreateForm = shouldRenderExecutionCreateSessionForm({
     bindsExecutionConversation: bindExecutionConversation,
     isSessionPending: isRightSessionPending,

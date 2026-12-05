@@ -38,11 +38,19 @@ export function isPluginSurfaceId(value: string): boolean {
   return parsePluginSurfaceId(value) !== null;
 }
 
-export const BUILTIN_WORKSPACE_TABS = ['workspace', 'kanban'] as const;
+export const OFFICES_WORKSPACE_TAB = 'offices';
+
+export const BUILTIN_WORKSPACE_TABS = [
+  'workspace',
+  OFFICES_WORKSPACE_TAB,
+  'kanban',
+] as const;
 export type BuiltinWorkspaceTab = (typeof BUILTIN_WORKSPACE_TABS)[number];
 
 export function isBuiltinWorkspaceTab(tab: string): tab is BuiltinWorkspaceTab {
-  return tab === 'workspace' || tab === 'kanban';
+  return (
+    tab === 'workspace' || tab === OFFICES_WORKSPACE_TAB || tab === 'kanban'
+  );
 }
 
 export const COLLABORATION_WORKSPACE_TAB = 'collaboration';

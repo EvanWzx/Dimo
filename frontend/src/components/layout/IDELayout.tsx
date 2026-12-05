@@ -38,6 +38,7 @@ import { useAutoOpenCreatedFilePreviews } from '@/hooks/useAutoOpenCreatedFilePr
 import { useAutoOpenCreatedPreviews } from '@/lib/autoOpenCreatedPreviews';
 import { usePluginHostContributions } from '@/hooks/usePluginHostContributions';
 import {
+  OFFICES_WORKSPACE_TAB,
   effectiveWorkspaceTab,
   parsePluginSurfaceId,
 } from '@/lib/hostSurfaceIds';
@@ -1124,6 +1125,32 @@ export function IDELayout({
               serializedLayout={serializedLayout}
               hostRef={setStageCreationHostNode}
             />
+          ) : null}
+
+          {hasProject ? (
+            <KeepAliveSurface
+              active={effectiveActiveTab === OFFICES_WORKSPACE_TAB}
+              evictAfterMs={KANBAN_INACTIVE_EVICT_MS}
+              className="kanban-overlay absolute inset-0 z-10"
+            >
+              <div data-testid="offices-stage" className="h-full w-full">
+                <Suspense
+                  fallback={
+                    <div className="kanban-loading-state flex h-full w-full items-center justify-center p-6 text-sm">
+                      <div className="workspace-loading-panel flex items-center gap-3 px-4 py-3">
+                        <div className="h-4 w-4 animate-spin rounded-full border border-primary border-t-transparent" />
+                        <span>Loading Offices...</span>
+                      </div>
+                    </div>
+                  }
+                >
+                  <LazyWorkspaceCanvasStage
+                    presentation="operations_desk"
+                    zoneOrder={['list', 'monitor', 'session']}
+                  />
+                </Suspense>
+              </div>
+            </KeepAliveSurface>
           ) : null}
 
           {hasProject ? (
