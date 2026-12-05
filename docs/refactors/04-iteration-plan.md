@@ -15,7 +15,8 @@
    - 后端改动：`cargo test`（定向 crate）+ `cargo check -p server --bin dimo-server`
    - 涉及跨端类型或 SQL：`pnpm run generate-types:check` + `pnpm run prepare-db`
    - **涉及新增或修改 `DomainCommand` / `HostCommand`**：必须同步跑通 Electron 壳层 IPC 契约全量测试与打包：`pnpm --dir electron exec vitest run src/main/ipc.test.ts`（强制校验 `shared/hostCommands.ts` 中每一条命令均通过 `isValidHostCommandName` 与白名单）+ `pnpm --dir electron run check` + `pnpm --dir electron run build`
-   - 前端改动：`eslint --max-warnings 0` + 对应 `vitest` 单测 + `tsc --noEmit`
+   - 前端改动：`eslint --max-warnings 0` + 对应 `vitest` 单测 + `tsc --noEmit` + `pnpm run frontend:build`
+   - **实机 UI 渲染与截图复核（凡涉及前端页面 / 入口 / 交互改动的迭代强制增加）**：单元与集成测试全部通过后、交付人工验收前，**必须使用最新编译的 `dimo-server` 与 `frontend/dist` 启动隔离实机实例并用真实浏览器 / Desktop App 打开界面**，实际点击走通本轮核心功能并检查控制台零报错，然后**截图并逐张视觉核对**：① 新功能入口在默认主流程下清晰可见、不被折叠或藏在无标签窄栏角落；② 文案无内部标签/系统提示词/技术术语泄漏；③ 布局无截断、错位或对比度异常。随后再整理带具体入口路径与操作步骤的详细验收指引。
    - 全轮通用：`pnpm run arch:check` 0 违规 + 保留面（`Canvas` / `GroupSpace`）零回归。
 
 ---
@@ -200,6 +201,7 @@ I0 (基线封板)
 每开启一轮迭代（如 `I1`），固定按 5 步收口后再进入下一轮：
 1. **核对前置**：确认上一轮已 Commit 且工作区干净；复读 [`02-domain-design.md`](02-domain-design.md) 锁定本轮标识符。
 2. **仅改本轮边界**：严格遵守本轮「不动什么」，若发现跨轮需求记入待办、不顺手改。
-3. **跑齐本轮自动化测试与底线门禁**（含 `arch:check` / `generate-types:check`）。
-4. **过本轮人工验收标准**（涉及桌面 UI/运行态的必须实测确认）。
-5. **独立 Commit 封板**：按一轮一提交入本地 Git，写清本轮改动与实测结果，再开下一轮。
+3. **跑齐本轮自动化测试与底线门禁**（含 `arch:check` / `generate-types:check` / `frontend:build` / Sidecar Binary 重编）。
+4. **实机启动与截图复核（UI 改动必做）**：在隔离或真实本地运行态打开最新构建产物，实际点通本轮功能并查看截图确认入口明显、交互和视觉无误后，再给出带精确入口位置与每步预期结果的详细人工验收指引。
+5. **过本轮人工验收标准**（用户实机确认符合预期）。
+6. **独立 Commit 封板**：按一轮原子提交入本地 Git，写清本轮改动与实测结果，再开下一轮。
