@@ -242,7 +242,7 @@ describe('WorkspaceActivityRail', () => {
           .getAllByRole('button')
           .filter((button) => button.getAttribute('aria-label'))
           .map((button) => button.getAttribute('aria-label'))
-      ).toEqual(['计量统计', '自动化任务', '总控台']);
+      ).toEqual(['总控台', '计量统计', '自动化任务']);
       expect(
         screen.queryByTestId('kanban-rail-builtin:workflows')
       ).not.toBeInTheDocument();
@@ -263,7 +263,7 @@ describe('WorkspaceActivityRail', () => {
           .getAllByRole('button')
           .filter((button) => button.getAttribute('aria-label'))
           .map((button) => button.getAttribute('aria-label'))
-      ).toEqual(['Usage', 'Automation Tasks', 'Operations Desk']);
+      ).toEqual(['Operations Desk', 'Usage', 'Automation Tasks']);
     } finally {
       await act(async () => {
         await i18n.changeLanguage('zh-CN');

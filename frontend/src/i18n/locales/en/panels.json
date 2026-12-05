@@ -824,7 +824,8 @@
     "usage": "Usage",
     "pulse": "Automation Tasks",
     "operationsDesk": "Operations Desk",
-    "workflows": "Workflow Studio"
+    "workflows": "Workflow Studio",
+    "switcherAria": "Kanban view switcher"
   },
   "surface": {
     "placeholder": {

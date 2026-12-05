@@ -1,7 +1,7 @@
 export const BUILTIN_KANBAN_VIEW_IDS = [
+  'builtin:operations_desk',
   'builtin:usage',
   'builtin:pulse',
-  'builtin:operations_desk',
 ] as const;
 
 export type BuiltinKanbanViewId = (typeof BUILTIN_KANBAN_VIEW_IDS)[number];
@@ -20,6 +20,12 @@ export type KanbanViewDescriptor = {
 
 export const BUILTIN_KANBAN_VIEWS: KanbanViewDescriptor[] = [
   {
+    id: 'builtin:operations_desk',
+    titleKey: 'kanbanViews.operationsDesk',
+    hidesBottomDock: true,
+    builtin: true,
+  },
+  {
     id: 'builtin:usage',
     titleKey: 'kanbanViews.usage',
     hidesBottomDock: true,
@@ -31,15 +37,10 @@ export const BUILTIN_KANBAN_VIEWS: KanbanViewDescriptor[] = [
     hidesBottomDock: true,
     builtin: true,
   },
-  {
-    id: 'builtin:operations_desk',
-    titleKey: 'kanbanViews.operationsDesk',
-    hidesBottomDock: true,
-    builtin: true,
-  },
 ];
 
-export const DEFAULT_KANBAN_VIEW_ID: BuiltinKanbanViewId = 'builtin:usage';
+export const DEFAULT_KANBAN_VIEW_ID: BuiltinKanbanViewId =
+  'builtin:operations_desk';
 
 export function migrateKanbanViewId(
   panelView?: LegacyKanbanPanelView | string | null,
@@ -49,10 +50,13 @@ export function migrateKanbanViewId(
     if (panelView === 'builtin:workflows') {
       return 'builtin:pulse';
     }
+    if (panelView === 'usageDashboard') {
+      return 'builtin:usage';
+    }
     if (
+      panelView === 'builtin:operations_desk' ||
       panelView === 'builtin:usage' ||
       panelView === 'builtin:pulse' ||
-      panelView === 'builtin:operations_desk' ||
       panelView.startsWith('plugin:')
     ) {
       return panelView;

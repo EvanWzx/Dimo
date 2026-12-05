@@ -824,7 +824,8 @@
     "usage": "计量统计",
     "pulse": "自动化任务",
     "operationsDesk": "总控台",
-    "workflows": "Workflow 编辑器"
+    "workflows": "Workflow 编辑器",
+    "switcherAria": "看板视图切换"
   },
   "surface": {
     "placeholder": {

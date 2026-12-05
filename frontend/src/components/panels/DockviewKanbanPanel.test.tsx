@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { kanbanViewRegistry } from '@dimoai/plugin-sdk';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { KanbanBoard } from './DockviewKanbanPanel';
@@ -156,6 +156,10 @@ describe('DockviewKanbanPanel / KanbanBoard', () => {
       rerender(<KanbanBoard />);
       const hub = screen.getByTestId('mock-session-hub');
       expect(hub).toHaveAttribute('data-presentation', 'operations_desk');
+
+      expect(screen.getByTestId('kanban-view-topbar')).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('kanban-topbar-builtin:usage'));
+      expect(mocks.setActiveViewId).toHaveBeenCalledWith('builtin:usage');
     } finally {
       disposePluginView();
     }

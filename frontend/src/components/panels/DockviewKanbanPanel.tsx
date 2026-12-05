@@ -8,14 +8,20 @@ import {
   type LazyExoticComponent,
   type ReactNode,
 } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useKanbanSessionContext } from '@/contexts/KanbanSessionContext';
 import { useKanbanViewContributions } from '@dimoai/plugin-sdk';
+import {
+  resolveKanbanViewFallbackTitle,
+  resolveKanbanViewIcon,
+} from '@/components/kanban/kanbanViewPresentation';
 import { useKanbanViews } from '@/hooks/useKanbanViews';
 import { useKanbanBoardStyle } from '@/lib/kanbanBoardStyle';
 import {
   kanbanViewHidesSessionSlot,
   resolveKanbanViewId,
 } from '@/lib/kanbanViews';
+import { cn } from '@/lib/utils';
 import { PluginRemoteView } from '@/components/plugins/PluginRemoteView';
 import { PluginSurfacePlaceholder } from '@/components/plugins/PluginSurfacePlaceholder';
 import { usePluginHostContributions } from '@/hooks/usePluginHostContributions';
@@ -110,6 +116,7 @@ function isActiveVisibleSurface(element: HTMLElement | null): boolean {
 }
 
 export function KanbanBoard() {
+  const { t } = useTranslation('panels');
   const optionalProject = useOptionalProject();
   const { activeViewId, setActiveViewId } = useKanbanSessionContext();
   const rootPanelRef = useRef<HTMLDivElement | null>(null);
@@ -209,6 +216,41 @@ export function KanbanBoard() {
       className="relative flex h-full w-full flex-col"
       data-panel="kanban"
     >
+      {views.length > 0 ? (
+        <nav
+          aria-label={t('kanbanViews.switcherAria', {
+            defaultValue: '看板视图切换',
+          })}
+          data-testid="kanban-view-topbar"
+          className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border bg-muted/20 px-3 py-1.5"
+        >
+          {views.map((view) => {
+            const label = t(view.titleKey, {
+              defaultValue: resolveKanbanViewFallbackTitle(view),
+            });
+            const isActive = currentViewId === view.id;
+            const Icon = resolveKanbanViewIcon(view);
+            return (
+              <button
+                key={view.id}
+                type="button"
+                data-testid={`kanban-topbar-${view.id}`}
+                aria-pressed={isActive}
+                onClick={() => setActiveViewId(view.id)}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                  isActive
+                    ? 'bg-background text-foreground shadow-xs ring-1 ring-border'
+                    : 'text-muted-foreground hover:bg-background/60 hover:text-foreground'
+                )}
+              >
+                <Icon className="h-3.5 w-3.5 shrink-0" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      ) : null}
       <div className="relative flex min-h-0 flex-1 w-full">
         {!hideSessionSlot && outerSessionSide === 'left' && (
           <KanbanSessionSlot side="left" active={outerSessionActive} />

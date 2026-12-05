@@ -581,3 +581,44 @@ async fn snapshot_projects_legacy_sessions_and_materializes_on_transition() {
         .expect("read legacy session status");
     assert_eq!(raw_status, "inreview");
 }
+
+#[tokio::test]
+async fn legacy_projection_hides_private_bootstrap_prompts() {
+    let pool = setup_pool().await;
+    let service = OperationsDeskService::new(pool.clone());
+    let project_uuid = Uuid::new_v4();
+    let workspace_id = Uuid::new_v4();
+    let session_id = Uuid::new_v4();
+
+    seed_project_workspace_session(
+        &pool,
+        project_uuid,
+        workspace_id,
+        session_id,
+        "User → Master",
+        "inreview",
+    )
+    .await;
+
+    sqlx::query("UPDATE sessions SET initial_prompt = ? WHERE id = ?")
+        .bind("<dimo-private-bootstrap>\n你刚被设为用户的总管 Bot。\n</dimo-private-bootstrap>")
+        .bind(session_id)
+        .execute(&pool)
+        .await
+        .expect("update initial_prompt");
+
+    let snap = service
+        .get_snapshot(&project_uuid.to_string(), false)
+        .await
+        .expect("load snapshot");
+    assert_eq!(snap.items.len(), 1);
+    assert_eq!(snap.items[0].summary, "");
+    assert!(!snap.items[0].summary.contains("dimo-private-bootstrap"));
+    assert_eq!(
+        legacy_display_summary(
+            Some("<dimo-private-bootstrap>\n引导提示词\n</dimo-private-bootstrap>"),
+            Some("项目任务描述回退摘要")
+        ),
+        "项目任务描述回退摘要"
+    );
+}

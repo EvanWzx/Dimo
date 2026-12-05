@@ -20,30 +20,31 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import {
-  Activity,
-  BarChart3,
   BookOpenText,
   Bot,
   Code2,
-  Columns3,
   Combine,
   FolderOpen,
   GitBranch,
-  LayoutGrid,
   MessagesSquare,
   Package,
   PlugZap,
-  Puzzle,
   Search,
   type LucideIcon,
 } from 'lucide-react';
 
-import { contributionIconComponent } from '@/components/plugins/contributionIcon';
+import {
+  resolveKanbanViewFallbackTitle,
+  resolveKanbanViewIcon,
+} from '@/components/kanban/kanbanViewPresentation';
 import { useOptionalKanbanSessionContext } from '@/contexts/KanbanSessionContext';
 import { usePanelActionsContext } from '@/contexts/PanelActionsContext';
 import { useKanbanViews } from '@/hooks/useKanbanViews';
 import { useKanbanBoardStyle } from '@/lib/kanbanBoardStyle';
-import { resolveKanbanViewId } from '@/lib/kanbanViews';
+import {
+  DEFAULT_KANBAN_VIEW_ID,
+  resolveKanbanViewId,
+} from '@/lib/kanbanViews';
 import { cn } from '@/lib/utils';
 import {
   type ActivityRailItemId,
@@ -73,24 +74,6 @@ const RAIL_ICONS: Record<ActivityRailItemId, LucideIcon> = {
   [PANEL_IDS.BOTS]: Bot,
 };
 
-const BUILTIN_KANBAN_RAIL_ICONS: Record<string, LucideIcon> = {
-  'builtin:usage': BarChart3,
-  'builtin:pulse': Activity,
-  'builtin:operations_desk': Columns3,
-  'builtin:sessions': MessagesSquare,
-  'builtin:canvas': LayoutGrid,
-  'builtin:columns': Columns3,
-};
-
-const BUILTIN_KANBAN_RAIL_FALLBACKS: Record<string, string> = {
-  'builtin:usage': '计量统计',
-  'builtin:pulse': '自动化任务',
-  'builtin:operations_desk': '总控台',
-  'builtin:sessions': '会话',
-  'builtin:canvas': '画布',
-  'builtin:columns': '任务面板',
-};
-
 export function WorkspaceActivityRail({
   isEditorAreaVisible,
   onToggleEditorArea,
@@ -114,7 +97,7 @@ export function WorkspaceActivityRail({
 function KanbanActivityRail() {
   const { t } = useTranslation('panels');
   const kanbanContext = useOptionalKanbanSessionContext();
-  const activeViewId = kanbanContext?.activeViewId ?? 'builtin:usage';
+  const activeViewId = kanbanContext?.activeViewId ?? DEFAULT_KANBAN_VIEW_ID;
   const setActiveViewId = kanbanContext?.setActiveViewId;
   const views = useKanbanViews();
   const boardStyle = useKanbanBoardStyle();
@@ -129,12 +112,10 @@ function KanbanActivityRail() {
     >
       {views.map((view) => {
         const label = t(view.titleKey, {
-          defaultValue: BUILTIN_KANBAN_RAIL_FALLBACKS[view.id] ?? view.titleKey,
+          defaultValue: resolveKanbanViewFallbackTitle(view),
         });
         const isActive = currentViewId === view.id;
-        const Icon =
-          BUILTIN_KANBAN_RAIL_ICONS[view.id] ??
-          contributionIconComponent(view.icon, Puzzle);
+        const Icon = resolveKanbanViewIcon(view);
         return (
           <button
             key={view.id}

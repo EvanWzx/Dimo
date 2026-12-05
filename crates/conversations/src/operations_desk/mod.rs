@@ -945,16 +945,27 @@ pub(super) fn legacy_display_title(
         .unwrap_or_else(|| format!("历史会话 {}", &legacy_uuid[..8.min(legacy_uuid.len())]))
 }
 
+pub(super) fn sanitize_legacy_prompt_preview(raw: Option<&str>) -> Option<String> {
+    let trimmed = raw?.trim();
+    if trimmed.is_empty()
+        || crate::session_info::is_host_history_prompt(trimmed)
+        || trimmed.contains(crate::collaboration::PRIVATE_BOOTSTRAP_OPEN_TAG)
+        || trimmed.contains(crate::collaboration::PRIVATE_BOOTSTRAP_CLOSE_TAG)
+        || trimmed.contains("[协作空间")
+        || trimmed.contains("[Space 身份与协作规则]")
+    {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
+
 pub(super) fn legacy_display_summary(
     initial_prompt: Option<&str>,
     task_description: Option<&str>,
 ) -> String {
-    initial_prompt
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .or_else(|| task_description.map(str::trim).filter(|s| !s.is_empty()))
-        .unwrap_or("")
-        .to_string()
+    sanitize_legacy_prompt_preview(initial_prompt)
+        .or_else(|| sanitize_legacy_prompt_preview(task_description))
+        .unwrap_or_default()
 }
 
 /// Builds a canonical invalidation event payload for `dimo://operations-desk-changed`.
