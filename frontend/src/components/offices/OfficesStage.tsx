@@ -1,0 +1,368 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import {
+  AlertCircle,
+  Building2,
+  ChartGantt,
+  PanelBottomClose,
+  PanelTopClose,
+  Plus,
+  Rows2,
+} from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
+import { useProject } from '@/contexts/ProjectContext';
+import { useProjects } from '@/hooks/useProjects';
+import {
+  useOfficeMemberNames,
+  useOfficeProjectBadges,
+  useOfficeTopology,
+} from '@/hooks/useOfficeTopology';
+import { getErrorMessage } from '@/lib/modals';
+import { cn } from '@/lib/utils';
+import { CreateDeskRunDialog } from './CreateDeskRunDialog';
+import { OfficeCanvas } from './OfficeCanvas';
+import { OfficeGantt } from './OfficeGantt';
+import { OfficeProjectNav } from './OfficeProjectNav';
+import { OfficeSplitHandle } from './OfficeSplitHandle';
+import {
+  clampSplitRatio,
+  OFFICE_SPLIT_RATIO_DEFAULT,
+  type OfficePaneMode,
+} from './officeSplit';
+
+/**
+ * Offices split-screen sandbox: left project navigation, read-only topology
+ * canvas on top, multi-run Gantt on the bottom, with a draggable split ratio
+ * and linked stage/run highlighting across the two panes.
+ */
+export function OfficesStage() {
+  const { t } = useTranslation('panels');
+  const { projectId: routeProjectId } = useProject();
+  const { projects, isLoading: projectsLoading } = useProjects();
+
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(
+    routeProjectId ?? null
+  );
+  useEffect(() => {
+    if (routeProjectId) setSelectedProjectId(routeProjectId);
+  }, [routeProjectId]);
+  // No routed project (the Offices tab is global): land on the first project
+  // so the sandbox is never a dead end.
+  useEffect(() => {
+    if (!routeProjectId && !selectedProjectId && projects.length > 0) {
+      setSelectedProjectId(projects[0].id);
+    }
+  }, [routeProjectId, selectedProjectId, projects]);
+
+  const [splitRatio, setSplitRatio] = useState(OFFICE_SPLIT_RATIO_DEFAULT);
+  const [paneMode, setPaneMode] = useState<OfficePaneMode>('split');
+  const [selectedStageKey, setSelectedStageKey] = useState<string | null>(null);
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const splitContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const projectIds = useMemo(() => projects.map((project) => project.id), [projects]);
+  const badges = useOfficeProjectBadges(projectIds);
+  const memberNames = useOfficeMemberNames(selectedProjectId);
+  const {
+    topology,
+    isLoading: topologyLoading,
+    error: topologyError,
+    refetch,
+    createRun,
+  } = useOfficeTopology(selectedProjectId);
+
+  const selectedProject = useMemo(
+    () => projects.find((project) => project.id === selectedProjectId) ?? null,
+    [projects, selectedProjectId]
+  );
+
+  const handleSelectProject = useCallback((projectId: string) => {
+    setSelectedProjectId(projectId);
+    setSelectedStageKey(null);
+    setSelectedRunId(null);
+  }, []);
+
+  const handleSelectStageFromCanvas = useCallback(
+    (stageKey: string) => {
+      if (selectedStageKey === stageKey) {
+        setSelectedStageKey(null);
+        setSelectedRunId(null);
+      } else {
+        setSelectedStageKey(stageKey);
+        setSelectedRunId(null);
+      }
+    },
+    [selectedStageKey]
+  );
+
+  const handleSelectBar = useCallback(
+    (stageKey: string, runId: string) => {
+      if (selectedStageKey === stageKey && selectedRunId === runId) {
+        setSelectedStageKey(null);
+        setSelectedRunId(null);
+      } else {
+        setSelectedStageKey(stageKey);
+        setSelectedRunId(runId);
+      }
+    },
+    [selectedStageKey, selectedRunId]
+  );
+
+  const handleRatioChange = useCallback((next: number) => {
+    setSplitRatio(clampSplitRatio(next));
+  }, []);
+
+  const handleCreateSubmit = useCallback(
+    async (payload: { runLabel: string }): Promise<boolean> => {
+      if (!selectedProjectId) return false;
+      setCreateError(null);
+      try {
+        await createRun.mutateAsync({
+          projectId: selectedProjectId,
+          runLabel: payload.runLabel,
+        });
+        setCreateOpen(false);
+        return true;
+      } catch (err) {
+        setCreateError(
+          getErrorMessage(err, t('offices.createDialog.errorFallback'))
+        );
+        return false;
+      }
+    },
+    [createRun, selectedProjectId, t]
+  );
+
+  if (!projectsLoading && projects.length === 0) {
+    return (
+      <div className="flex h-full w-full items-center justify-center bg-background">
+        <EmptyState
+          icon={<Building2 />}
+          title={t('offices.empty.noProjectsTitle')}
+          description={t('offices.empty.noProjectsHint')}
+        />
+      </div>
+    );
+  }
+
+  const hasRuns = (topology?.runs.length ?? 0) > 0;
+  const showCanvas = paneMode !== 'gantt_only';
+  const showGantt = paneMode !== 'canvas_only';
+
+  return (
+    <div
+      data-testid="offices-stage-root"
+      className="flex h-full min-h-0 w-full bg-background"
+    >
+      <OfficeProjectNav
+        projects={projects}
+        selectedProjectId={selectedProjectId}
+        badges={badges}
+        onSelectProject={handleSelectProject}
+      />
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-1.5">
+          <div className="flex min-w-0 items-center gap-2">
+            <h1 className="truncate text-sm font-semibold text-foreground">
+              {selectedProject?.name ?? t('offices.header.noSelection')}
+            </h1>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <div
+              role="group"
+              aria-label={t('offices.header.paneControlsAria')}
+              className="flex items-center gap-0.5"
+            >
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className={cn(
+                  'h-7 w-7',
+                  paneMode === 'gantt_only' && 'bg-accent text-foreground'
+                )}
+                aria-pressed={paneMode === 'gantt_only'}
+                aria-label={t('offices.header.collapseCanvas')}
+                title={t('offices.header.collapseCanvas')}
+                data-testid="office-collapse-canvas"
+                onClick={() => setPaneMode('gantt_only')}
+              >
+                <PanelTopClose className="h-3.5 w-3.5" />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className={cn(
+                  'h-7 w-7',
+                  paneMode === 'canvas_only' && 'bg-accent text-foreground'
+                )}
+                aria-pressed={paneMode === 'canvas_only'}
+                aria-label={t('offices.header.collapseGantt')}
+                title={t('offices.header.collapseGantt')}
+                data-testid="office-collapse-gantt"
+                onClick={() => setPaneMode('canvas_only')}
+              >
+                <PanelBottomClose className="h-3.5 w-3.5" />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className={cn(
+                  'h-7 w-7',
+                  paneMode === 'split' && 'bg-accent text-foreground'
+                )}
+                aria-pressed={paneMode === 'split'}
+                aria-label={t('offices.header.restoreSplit')}
+                title={t('offices.header.restoreSplit')}
+                data-testid="office-restore-split"
+                onClick={() => setPaneMode('split')}
+              >
+                <Rows2 className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              className="h-7 gap-1 px-2.5 text-xs"
+              data-testid="office-create-run-btn"
+              disabled={!selectedProjectId}
+              onClick={() => {
+                setCreateError(null);
+                setCreateOpen(true);
+              }}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              {t('offices.createRun')}
+            </Button>
+          </div>
+        </header>
+
+        {topologyError ? (
+          <div className="flex min-h-0 flex-1 items-center justify-center p-6">
+            <EmptyState
+              icon={<AlertCircle />}
+              title={t('offices.error.title')}
+              description={getErrorMessage(
+                topologyError,
+                t('offices.error.title')
+              )}
+              action={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-testid="office-topology-retry"
+                  onClick={() => void refetch()}
+                >
+                  {t('offices.error.retry')}
+                </Button>
+              }
+            />
+          </div>
+        ) : topologyLoading && !topology ? (
+          <div
+            data-testid="office-topology-loading"
+            className="flex min-h-0 flex-1 items-center justify-center text-sm text-muted-foreground"
+          >
+            {t('offices.loading')}
+          </div>
+        ) : !hasRuns ? (
+          <div className="flex min-h-0 flex-1 items-center justify-center p-6">
+            <EmptyState
+              icon={<ChartGantt />}
+              title={t('offices.empty.noRunsTitle')}
+              description={t('offices.empty.noRunsHint')}
+              action={
+                <Button
+                  type="button"
+                  size="sm"
+                  className="gap-1"
+                  data-testid="office-empty-create-run"
+                  onClick={() => {
+                    setCreateError(null);
+                    setCreateOpen(true);
+                  }}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  {t('offices.createRun')}
+                </Button>
+              }
+            />
+          </div>
+        ) : (
+          <div
+            ref={splitContainerRef}
+            data-testid="office-split-container"
+            data-pane-mode={paneMode}
+            className="flex min-h-0 flex-1 flex-col"
+          >
+            {showCanvas ? (
+              <div
+                data-testid="office-canvas-pane"
+                className="min-h-0 shrink-0 overflow-hidden"
+                style={
+                  paneMode === 'split'
+                    ? { height: `${splitRatio * 100}%` }
+                    : { height: '100%' }
+                }
+              >
+                {topology ? (
+                  <OfficeCanvas
+                    projectId={topology.project_id}
+                    stages={topology.stages}
+                    edges={topology.edges}
+                    selectedStageKey={selectedStageKey}
+                    onSelectStage={handleSelectStageFromCanvas}
+                  />
+                ) : null}
+              </div>
+            ) : null}
+
+            {paneMode === 'split' ? (
+              <OfficeSplitHandle
+                ratio={splitRatio}
+                onRatioChange={handleRatioChange}
+                containerRef={splitContainerRef}
+              />
+            ) : null}
+
+            {showGantt ? (
+              <div
+                data-testid="office-gantt-pane"
+                className="min-h-0 flex-1 overflow-hidden"
+              >
+                {topology ? (
+                  <OfficeGantt
+                    runs={topology.runs}
+                    stages={topology.stages}
+                    selectedStageKey={selectedStageKey}
+                    selectedRunId={selectedRunId}
+                    onSelectBar={handleSelectBar}
+                    memberNames={memberNames}
+                  />
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        )}
+      </div>
+
+      <CreateDeskRunDialog
+        open={createOpen}
+        isSubmitting={createRun.isPending}
+        errorMessage={createError}
+        onClose={() => setCreateOpen(false)}
+        onSubmit={handleCreateSubmit}
+      />
+    </div>
+  );
+}
+
+// Re-exported for tests and future I6 floating-window wiring.
+export type { OfficePaneMode };

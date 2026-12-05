@@ -2025,9 +2025,7 @@
   },
   "operationsDesk": {
     "title": "Offices · Operations Desk",
-    "switchToDesk": "Back to Offices",
     "switchToCanvas": "Drill Down to Canvas",
-    "backFromPulse": "Back to Offices",
     "noProject": "Open or select a project to inspect Bot collaboration and deliverables in Offices.",
     "totalCount": "{{count}} total",
     "pendingCount": "{{count}} pending approval",
@@ -2125,6 +2123,75 @@
       "activateImmediately": "Start immediately in Active status",
       "creating": "Creating...",
       "submit": "Create Work Item"
+    }
+  },
+  "offices": {
+    "createRun": "New Business Run",
+    "loading": "Loading project topology...",
+    "nav": {
+      "ariaLabel": "Project navigation",
+      "header": "Projects",
+      "pendingApprovals": "{{count}} awaiting approval",
+      "activeItems": "{{count}} active work items"
+    },
+    "header": {
+      "noSelection": "Select a project",
+      "paneControlsAria": "Split pane controls",
+      "collapseCanvas": "Hide canvas, show Gantt full screen",
+      "collapseGantt": "Hide Gantt chart, show canvas full screen",
+      "restoreSplit": "Restore split view"
+    },
+    "canvas": {
+      "ariaLabel": "Workflow topology canvas",
+      "emptyTitle": "No workflow topology yet",
+      "emptyHint": "Create a business run to initialize this project's workflow topology.",
+      "pendingArtifacts": "{{count}} deliverables awaiting approval",
+      "approvalGate": "Requires approval"
+    },
+    "gantt": {
+      "ariaLabel": "Business run Gantt chart",
+      "emptyRun": "No work items in this run yet",
+      "unscheduledTrack": "Unscheduled",
+      "pendingArtifacts": "{{count}} deliverables awaiting approval"
+    },
+    "stageStatus": {
+      "pending": "Pending",
+      "active": "Active",
+      "waiting_gate": "Waiting at gate",
+      "completed": "Completed",
+      "blocked": "Blocked"
+    },
+    "workItemStatus": {
+      "queued": "Queued",
+      "active": "Active",
+      "pending_approval": "Pending approval",
+      "changes_requested": "Changes requested",
+      "completed": "Completed",
+      "archived": "Archived"
+    },
+    "splitter": {
+      "ariaLabel": "Resize canvas and Gantt panes"
+    },
+    "empty": {
+      "noProjectsTitle": "No projects yet",
+      "noProjectsHint": "Create or import a project in the Workspace first, then inspect its workflow here.",
+      "noRunsTitle": "No business runs in this project yet",
+      "noRunsHint": "Create the first business run to initialize the workflow topology and start tracking work."
+    },
+    "error": {
+      "title": "Failed to load project topology",
+      "retry": "Retry"
+    },
+    "createDialog": {
+      "title": "New Business Run",
+      "subtitle": "Starts a business run for this project; the first run also initializes the workflow topology.",
+      "labelLabel": "Run label",
+      "labelPlaceholder": "e.g. Company A quant analysis",
+      "labelRequired": "Enter a run label to continue.",
+      "cancel": "Cancel",
+      "submit": "Create Run",
+      "submitting": "Creating...",
+      "errorFallback": "Failed to create the business run"
     }
   }
 }

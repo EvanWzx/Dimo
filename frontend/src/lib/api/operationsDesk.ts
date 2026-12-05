@@ -1,4 +1,6 @@
 import type {
+  DeskRunCreateResult,
+  OfficeTopologySnapshot,
   OperationsDeskSnapshot,
   WorkItemArtifactSourceKind,
   WorkItemStatus,
@@ -47,6 +49,12 @@ export interface OpsDeskAddArtifactParams {
   title: string;
   relativePath: string;
   sourceMemberId?: string | null;
+}
+
+export interface OpsDeskCreateDeskRunParams {
+  projectId: string;
+  runLabel: string;
+  flowBlueprintRef?: string | null;
 }
 
 export const operationsDeskApi = {
@@ -165,5 +173,25 @@ export const operationsDeskApi = {
         : {}),
     })) as { item: WorkItemView };
     return res.item;
+  },
+
+  async getOfficeTopology(
+    projectId: string
+  ): Promise<OfficeTopologySnapshot> {
+    return (await getBackendTransport().call('ops_desk.topology.get', {
+      projectId,
+    })) as OfficeTopologySnapshot;
+  },
+
+  async createDeskRun(
+    params: OpsDeskCreateDeskRunParams
+  ): Promise<DeskRunCreateResult> {
+    return (await getBackendTransport().call('ops_desk.run.create', {
+      projectId: params.projectId,
+      runLabel: params.runLabel,
+      ...(params.flowBlueprintRef
+        ? { flowBlueprintRef: params.flowBlueprintRef }
+        : {}),
+    })) as DeskRunCreateResult;
   },
 };

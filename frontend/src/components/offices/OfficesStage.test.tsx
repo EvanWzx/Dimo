@@ -1,0 +1,602 @@
+import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { HotkeysProvider } from 'react-hotkeys-hook';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type {
+  DeskRunGanttRow,
+  DeskStageEdge,
+  DeskStageSummary,
+  OfficeTopologySnapshot,
+  OperationsDeskSnapshot,
+  Project,
+} from 'shared/types';
+import { OPERATIONS_DESK_CHANGED_EVENT } from '@/hooks/useOperationsDesk';
+import { OfficesStage } from './OfficesStage';
+
+const { pushListeners, mockApi, mockBackendListen, mockUseProject, mockUseProjects } =
+  vi.hoisted(() => ({
+    pushListeners: new Map<string, Set<(payload: unknown) => void>>(),
+    mockApi: {
+      getOfficeTopology: vi.fn(),
+      createDeskRun: vi.fn(),
+      getSnapshot: vi.fn(),
+    },
+    mockBackendListen: vi.fn(),
+    mockUseProject: vi.fn(),
+    mockUseProjects: vi.fn(),
+  }));
+
+vi.mock('@/lib/api/operationsDesk', () => ({
+  operationsDeskApi: mockApi,
+}));
+
+vi.mock('@/lib/backendTransport', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/lib/backendTransport')>();
+  return {
+    ...actual,
+    backendListen: (event: string, cb: (payload: unknown) => void) =>
+      mockBackendListen(event, cb),
+  };
+});
+
+vi.mock('@/contexts/ProjectContext', () => ({
+  useProject: () => mockUseProject(),
+}));
+
+vi.mock('@/hooks/useProjects', () => ({
+  useProjects: () => mockUseProjects(),
+}));
+
+vi.mock('@xyflow/react', () => ({
+  ReactFlow: ({
+    nodes,
+    edges,
+  }: {
+    nodes: Array<{
+      id: string;
+      data: {
+        stage: { name: string };
+        selected: boolean;
+        onSelect?: (stageKey: string) => void;
+      };
+    }>;
+    edges: Array<{
+      id: string;
+      data?: {
+        edgeKind: string;
+        deliverableLabel: string;
+        highlighted?: boolean;
+      };
+    }>;
+  }) => (
+    <div data-testid="react-flow-mock">
+      {nodes.map((node) => (
+        <button
+          key={node.id}
+          type="button"
+          data-testid={`rf-node-${node.id}`}
+          data-selected={node.data.selected ? 'true' : 'false'}
+          onClick={() => node.data.onSelect?.(node.id)}
+        >
+          {node.data.stage.name}
+        </button>
+      ))}
+      {edges.map((edge) => (
+        <div
+          key={edge.id}
+          data-testid={`rf-edge-${edge.id}`}
+          data-edge-kind={edge.data?.edgeKind ?? ''}
+          data-highlighted={edge.data?.highlighted ? 'true' : 'false'}
+        >
+          {edge.data?.deliverableLabel ?? ''}
+        </div>
+      ))}
+    </div>
+  ),
+  MarkerType: { ArrowClosed: 'arrowclosed' },
+  Handle: () => null,
+  Position: { Left: 'left', Right: 'right' },
+  BaseEdge: () => null,
+  EdgeLabelRenderer: ({ children }: { children: ReactNode }) => children,
+  getBezierPath: () => ['', 0, 0],
+  getSmoothStepPath: () => ['', 0, 0],
+  useStoreApi: () => ({
+    getState: () => ({ transform: [0, 0, 1] }),
+    subscribe: () => () => {},
+  }),
+}));
+
+function makeStage(overrides: Partial<DeskStageSummary>): DeskStageSummary {
+  return {
+    id: 'stage-x',
+    stage_key: 'x',
+    name: 'X',
+    status: 'pending',
+    group_space_id: null,
+    member_ids: [],
+    position: { x: 0, y: 0 },
+    exit_contract: null,
+    pending_artifact_count: 0,
+    ...overrides,
+  };
+}
+
+function makeEdge(overrides: Partial<DeskStageEdge>): DeskStageEdge {
+  return {
+    id: 'edge-x',
+    source_stage_key: 'a',
+    target_stage_key: 'b',
+    edge_kind: 'flow',
+    deliverable_label: '',
+    requires_approval: false,
+    ...overrides,
+  };
+}
+
+function makeRun(overrides: Partial<DeskRunGanttRow>): DeskRunGanttRow {
+  return {
+    id: 'run-x',
+    run_label: 'Run X',
+    status: 'active',
+    created_at: '2026-01-09T08:00:00Z',
+    bars: [],
+    ...overrides,
+  };
+}
+
+function buildTopology(projectId: string): OfficeTopologySnapshot {
+  return {
+    project_id: projectId,
+    flow_blueprint_ref: 'bp-quant',
+    stages: [
+      makeStage({
+        id: 'stage-intake',
+        stage_key: 'intake',
+        name: '需求台',
+        status: 'active',
+        member_ids: ['bot-a', 'bot-b'],
+        position: { x: 0, y: 0 },
+      }),
+      makeStage({
+        id: 'stage-analysis',
+        stage_key: 'analysis',
+        name: '分析台',
+        status: 'waiting_gate',
+        member_ids: ['bot-c'],
+        position: { x: 260, y: 0 },
+        pending_artifact_count: 2,
+      }),
+      makeStage({
+        id: 'stage-review',
+        stage_key: 'review',
+        name: '审查台',
+        status: 'pending',
+        position: { x: 520, y: 0 },
+      }),
+    ],
+    edges: [
+      makeEdge({
+        id: 'edge-flow-1',
+        source_stage_key: 'intake',
+        target_stage_key: 'analysis',
+        edge_kind: 'flow',
+        deliverable_label: '因子清单',
+        requires_approval: true,
+      }),
+      makeEdge({
+        id: 'edge-loop-1',
+        source_stage_key: 'analysis',
+        target_stage_key: 'intake',
+        edge_kind: 'loop',
+        deliverable_label: '打回修订',
+      }),
+    ],
+    runs: [
+      makeRun({
+        id: 'run-1',
+        run_label: '公司 A 量化分析',
+        status: 'active',
+        bars: [
+          {
+            work_item_id: 'wi-1',
+            desk_stage_id: 'stage-intake',
+            title: '收集财报数据',
+            status: 'completed',
+            planned_start_at: null,
+            planned_end_at: null,
+            started_at: '2026-01-10T09:00:00Z',
+            completed_at: '2026-01-12T09:00:00Z',
+            claimed_member_ids: [{ member_id: 'bot-a', claim_state: 'completed' }],
+            pending_artifact_count: 0,
+          },
+          {
+            work_item_id: 'wi-2',
+            desk_stage_id: 'stage-analysis',
+            title: '构建多因子模型',
+            status: 'active',
+            planned_start_at: '2026-01-13T09:00:00Z',
+            planned_end_at: '2026-01-15T09:00:00Z',
+            started_at: null,
+            completed_at: null,
+            claimed_member_ids: [{ member_id: 'bot-c', claim_state: 'running' }],
+            pending_artifact_count: 2,
+          },
+          {
+            work_item_id: 'wi-3',
+            desk_stage_id: 'stage-review',
+            title: '合规终审',
+            status: 'queued',
+            planned_start_at: null,
+            planned_end_at: null,
+            started_at: null,
+            completed_at: null,
+            claimed_member_ids: [],
+            pending_artifact_count: 0,
+          },
+        ],
+      }),
+      makeRun({
+        id: 'run-2',
+        run_label: '公司 B 回测',
+        status: 'queued',
+      }),
+    ],
+  };
+}
+
+function buildSnapshot(projectId: string): OperationsDeskSnapshot {
+  return {
+    project_id: projectId,
+    pending_approval_count: 2,
+    total_count: 3,
+    legacy_session_count: 0,
+    items: [
+      {
+        id: 'wi-2',
+        project_id: projectId,
+        desk_stage_id: 'stage-analysis',
+        title: '构建多因子模型',
+        summary: '',
+        status: 'active',
+        legacy_session_id: null,
+        is_legacy_projected: false,
+        approval_note: null,
+        created_by: 'user',
+        created_at: '2026-01-13T09:00:00Z',
+        updated_at: '2026-01-13T09:00:00Z',
+        assignments: [],
+        artifact_summary: {
+          total_count: 0,
+          artifact_count: 0,
+          collection_count: 0,
+          diff_count: 0,
+          file_count: 0,
+          pending_count: 0,
+          approved_count: 0,
+        },
+        artifacts: [],
+      },
+    ],
+    available_bots: [
+      {
+        id: 'bot-a',
+        name: '数据员小北',
+        avatar: null,
+        role_id: null,
+        department: 'research',
+        write_access: 'read_only',
+      },
+      {
+        id: 'bot-c',
+        name: '分析师小量',
+        avatar: null,
+        role_id: null,
+        department: 'research',
+        write_access: 'write_isolated',
+      },
+    ],
+  };
+}
+
+const PROJECTS: Project[] = [
+  { id: 'proj-a', name: 'quant-system' } as Project,
+  { id: 'proj-b', name: 'alpha-lab' } as Project,
+];
+
+function renderStage() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <HotkeysProvider initiallyActiveScopes={['dialog', 'kanban', 'projects']}>
+        <OfficesStage />
+      </HotkeysProvider>
+    </QueryClientProvider>
+  );
+}
+
+describe('OfficesStage', () => {
+  beforeEach(() => {
+    pushListeners.clear();
+    vi.clearAllMocks();
+    mockBackendListen.mockImplementation(
+      async (event: string, cb: (payload: unknown) => void) => {
+        const set = pushListeners.get(event) ?? new Set();
+        set.add(cb);
+        pushListeners.set(event, set);
+        return () => {
+          set.delete(cb);
+        };
+      }
+    );
+    mockUseProject.mockReturnValue({ projectId: 'proj-a' });
+    mockUseProjects.mockReturnValue({
+      projects: PROJECTS,
+      projectsById: Object.fromEntries(PROJECTS.map((p) => [p.id, p])),
+      isLoading: false,
+      isConnected: true,
+      error: null,
+    });
+    mockApi.getOfficeTopology.mockImplementation(async (projectId: string) =>
+      buildTopology(projectId)
+    );
+    mockApi.getSnapshot.mockImplementation(async (projectId: string) =>
+      buildSnapshot(projectId)
+    );
+    mockApi.createDeskRun.mockImplementation(
+      async (params: { projectId: string; runLabel: string }) => ({
+        run_id: 'run-new',
+        topology: buildTopology(params.projectId),
+      })
+    );
+  });
+
+  it('renders project nav, canvas nodes with a loop edge, and grouped Gantt rows', async () => {
+    renderStage();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('react-flow-mock')).toBeInTheDocument();
+    });
+
+    // Project navigation rows with count badges.
+    expect(screen.getByTestId('office-project-row-proj-a')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        screen.getByTestId('office-project-pending-proj-a')
+      ).toHaveTextContent('2');
+    });
+
+    // Topology nodes + loop edge.
+    expect(screen.getByTestId('rf-node-intake')).toHaveTextContent('需求台');
+    expect(screen.getByTestId('rf-node-analysis')).toHaveTextContent('分析台');
+    expect(screen.getByTestId('rf-edge-edge-loop-1')).toHaveAttribute(
+      'data-edge-kind',
+      'loop'
+    );
+    expect(screen.getByTestId('rf-edge-edge-flow-1')).toHaveAttribute(
+      'data-edge-kind',
+      'flow'
+    );
+
+    // Gantt rows grouped by stage order: intake lane before analysis lane.
+    const run1 = screen.getByTestId('office-gantt-run-run-1');
+    const lanes = within(run1)
+      .getAllByTestId(/^office-gantt-lane-/)
+      .map((el) => el.getAttribute('data-stage-key'));
+    expect(lanes).toEqual(['intake', 'analysis']);
+
+    // NULL-time bar lands in the labeled unscheduled track, never fabricated.
+    const unscheduled = screen.getByTestId('office-gantt-unscheduled-run-1');
+    expect(
+      within(unscheduled).getByTestId('office-gantt-bar-wi-3')
+    ).toBeInTheDocument();
+    expect(
+      screen.getByTestId('office-gantt-unscheduled-label-run-1')
+    ).toBeInTheDocument();
+
+    // Run rows render newest ordering from the backend payload.
+    expect(screen.getByTestId('office-gantt-run-run-2')).toBeInTheDocument();
+  });
+
+  it('switches projects and loads the newly selected topology', async () => {
+    const user = userEvent.setup();
+    renderStage();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('react-flow-mock')).toBeInTheDocument();
+    });
+    expect(mockApi.getOfficeTopology).toHaveBeenCalledWith('proj-a');
+
+    await user.click(screen.getByTestId('office-project-row-proj-b'));
+
+    await waitFor(() => {
+      expect(mockApi.getOfficeTopology).toHaveBeenCalledWith('proj-b');
+    });
+    expect(screen.getByTestId('office-project-row-proj-b')).toHaveAttribute(
+      'data-selected',
+      'true'
+    );
+  });
+
+  it('links selection in both directions between Gantt bars and canvas nodes', async () => {
+    const user = userEvent.setup();
+    renderStage();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('react-flow-mock')).toBeInTheDocument();
+    });
+
+    // Gantt -> canvas: clicking a bar selects the stage node.
+    await user.click(screen.getByTestId('office-gantt-bar-wi-2'));
+    await waitFor(() => {
+      expect(screen.getByTestId('rf-node-analysis')).toHaveAttribute(
+        'data-selected',
+        'true'
+      );
+    });
+    expect(screen.getByTestId('rf-edge-edge-flow-1')).toHaveAttribute(
+      'data-highlighted',
+      'true'
+    );
+
+    // Canvas -> Gantt: clicking a node highlights bars in that stage.
+    await user.click(screen.getByTestId('rf-node-intake'));
+    await waitFor(() => {
+      expect(screen.getByTestId('office-gantt-bar-wi-1')).toHaveAttribute(
+        'data-selected',
+        'true'
+      );
+    });
+    // Previous run-scoped selection is cleared when picking a fresh stage.
+    expect(screen.getByTestId('rf-node-analysis')).toHaveAttribute(
+      'data-selected',
+      'false'
+    );
+  });
+
+  it('collapses and restores panes and clamps the split ratio within 25-80%', async () => {
+    const user = userEvent.setup();
+    renderStage();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('react-flow-mock')).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByTestId('office-collapse-canvas'));
+    expect(screen.queryByTestId('office-canvas-pane')).not.toBeInTheDocument();
+    expect(screen.getByTestId('office-gantt-pane')).toBeInTheDocument();
+
+    await user.click(screen.getByTestId('office-restore-split'));
+    expect(screen.getByTestId('office-canvas-pane')).toBeInTheDocument();
+    expect(screen.getByTestId('office-split-handle')).toBeInTheDocument();
+
+    const handle = screen.getByTestId('office-split-handle');
+    handle.focus();
+    // Drive the ratio far down: must clamp at 25.
+    for (let i = 0; i < 40; i += 1) {
+      await user.keyboard('{ArrowUp}');
+    }
+    expect(handle).toHaveAttribute('aria-valuenow', '25');
+    // And far up: must clamp at 80.
+    for (let i = 0; i < 60; i += 1) {
+      await user.keyboard('{ArrowDown}');
+    }
+    expect(handle).toHaveAttribute('aria-valuenow', '80');
+
+    await user.click(screen.getByTestId('office-collapse-gantt'));
+    expect(screen.queryByTestId('office-gantt-pane')).not.toBeInTheDocument();
+    expect(screen.getByTestId('office-canvas-pane')).toBeInTheDocument();
+  });
+
+  it('rejects blank run labels, creates valid runs, and refreshes topology', async () => {
+    const user = userEvent.setup();
+    renderStage();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('react-flow-mock')).toBeInTheDocument();
+    });
+    const topologyCallsBefore = mockApi.getOfficeTopology.mock.calls.length;
+
+    await user.click(screen.getByTestId('office-create-run-btn'));
+    const dialog = await screen.findByTestId('create-desk-run-dialog');
+
+    // Blank submission is rejected locally without hitting the backend.
+    await user.click(within(dialog).getByTestId('create-desk-run-submit'));
+    expect(
+      await screen.findByTestId('create-desk-run-error')
+    ).toBeInTheDocument();
+    expect(mockApi.createDeskRun).not.toHaveBeenCalled();
+
+    // Valid submission hits the backend with the trimmed label and refreshes.
+    await user.type(
+      within(dialog).getByTestId('create-desk-run-label'),
+      '  公司 C 压力测试  '
+    );
+    await user.click(within(dialog).getByTestId('create-desk-run-submit'));
+    await waitFor(() => {
+      expect(mockApi.createDeskRun).toHaveBeenCalledWith({
+        projectId: 'proj-a',
+        runLabel: '公司 C 压力测试',
+      });
+    });
+    await waitFor(() => {
+      expect(mockApi.getOfficeTopology.mock.calls.length).toBeGreaterThan(
+        topologyCallsBefore
+      );
+    });
+    await waitFor(() => {
+      expect(
+        screen.queryByTestId('create-desk-run-dialog')
+      ).not.toBeInTheDocument();
+    });
+  });
+
+  it('refreshes the topology when operations_desk.changed is pushed', async () => {
+    renderStage();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('react-flow-mock')).toBeInTheDocument();
+    });
+    const callsBefore = mockApi.getOfficeTopology.mock.calls.length;
+
+    act(() => {
+      for (const listener of pushListeners.get(OPERATIONS_DESK_CHANGED_EVENT) ?? []) {
+        listener({ project_id: 'proj-a' });
+      }
+    });
+
+    await waitFor(() => {
+      expect(mockApi.getOfficeTopology.mock.calls.length).toBeGreaterThan(
+        callsBefore
+      );
+    });
+  });
+
+  it('shows the empty-runs state with a create CTA when no runs exist', async () => {
+    mockApi.getOfficeTopology.mockImplementation(async (projectId: string) => ({
+      ...buildTopology(projectId),
+      runs: [],
+    }));
+    renderStage();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('office-empty-create-run')).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId('react-flow-mock')).not.toBeInTheDocument();
+  });
+
+  it('surfaces load errors with a retry action', async () => {
+    // Persistent rejection: the hook retries once when a QueryClientProvider
+    // is present, so a one-shot rejection would recover before asserting.
+    mockApi.getOfficeTopology.mockRejectedValue(new Error('boom'));
+    renderStage();
+
+    // The hook retries once with react-query's exponential backoff, so the
+    // error state lands after roughly a second of retry delay.
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('office-topology-retry')).toBeInTheDocument();
+      },
+      { timeout: 5000 }
+    );
+    expect(screen.getByText('boom')).toBeInTheDocument();
+  });
+
+  it('does not mount any I4 operations-desk board elements', async () => {
+    const { container } = renderStage();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('react-flow-mock')).toBeInTheDocument();
+    });
+
+    const legacy = container.querySelectorAll('[data-testid^="ops-desk-"]');
+    expect(legacy.length).toBe(0);
+    expect(
+      screen.queryByTestId('hub-switch-operations-desk')
+    ).not.toBeInTheDocument();
+  });
+});

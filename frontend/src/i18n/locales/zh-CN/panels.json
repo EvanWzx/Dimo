@@ -2022,9 +2022,7 @@
   },
   "operationsDesk": {
     "title": "办公室 · 团队总控台",
-    "switchToDesk": "返回办公室 (Offices)",
     "switchToCanvas": "下钻画布 (Canvas)",
-    "backFromPulse": "返回办公室",
     "noProject": "请先打开或选择一个业务项目，以查看办公室中的团队协作状态与交付物。",
     "totalCount": "共 {{count}} 单",
     "pendingCount": "待审批 {{count}}",
@@ -2122,6 +2120,75 @@
       "activateImmediately": "创建后立即置为「执行中 (active)」",
       "creating": "创建中...",
       "submit": "创建任务单"
+    }
+  },
+  "offices": {
+    "createRun": "新建业务实例",
+    "loading": "正在加载项目拓扑...",
+    "nav": {
+      "ariaLabel": "项目导航",
+      "header": "项目",
+      "pendingApprovals": "{{count}} 项待审批",
+      "activeItems": "{{count}} 个活跃任务"
+    },
+    "header": {
+      "noSelection": "请选择项目",
+      "paneControlsAria": "分屏显示控制",
+      "collapseCanvas": "收起画布，全屏显示甘特图",
+      "collapseGantt": "收起甘特图，全屏显示画布",
+      "restoreSplit": "恢复双屏"
+    },
+    "canvas": {
+      "ariaLabel": "工作流拓扑画布",
+      "emptyTitle": "尚未初始化工作流拓扑",
+      "emptyHint": "新建业务实例后，将自动初始化该项目的工作流拓扑。",
+      "pendingArtifacts": "{{count}} 个交付物待审批",
+      "approvalGate": "需人工审批"
+    },
+    "gantt": {
+      "ariaLabel": "业务实例甘特图",
+      "emptyRun": "该实例暂无任务",
+      "unscheduledTrack": "未排期",
+      "pendingArtifacts": "{{count}} 个交付物待审批"
+    },
+    "stageStatus": {
+      "pending": "待启动",
+      "active": "进行中",
+      "waiting_gate": "等待审批门",
+      "completed": "已完成",
+      "blocked": "已阻塞"
+    },
+    "workItemStatus": {
+      "queued": "排队中",
+      "active": "进行中",
+      "pending_approval": "待审批",
+      "changes_requested": "已打回",
+      "completed": "已完成",
+      "archived": "已归档"
+    },
+    "splitter": {
+      "ariaLabel": "调整画布与甘特图比例"
+    },
+    "empty": {
+      "noProjectsTitle": "暂无项目",
+      "noProjectsHint": "请先在工作区创建或导入项目，再回到办公室查看其工作流沙盘。",
+      "noRunsTitle": "该项目还没有业务实例",
+      "noRunsHint": "新建第一个业务实例，即可初始化工作流拓扑并开始跟踪任务进度。"
+    },
+    "error": {
+      "title": "加载项目拓扑失败",
+      "retry": "重试"
+    },
+    "createDialog": {
+      "title": "新建业务实例",
+      "subtitle": "为当前项目启动一个业务运行实例；首次创建时会同时初始化工作流拓扑。",
+      "labelLabel": "实例名称",
+      "labelPlaceholder": "例如：公司 A 量化分析",
+      "labelRequired": "请输入实例名称后再创建。",
+      "cancel": "取消",
+      "submit": "创建实例",
+      "submitting": "正在创建...",
+      "errorFallback": "创建业务实例失败"
     }
   }
 }

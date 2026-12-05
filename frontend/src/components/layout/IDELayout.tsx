@@ -145,6 +145,12 @@ const LazyWorkspaceCanvasStage = lazy(() =>
   }))
 );
 
+const LazyOfficesStage = lazy(() =>
+  import('@/components/offices/OfficesStage').then((module) => ({
+    default: module.OfficesStage,
+  }))
+);
+
 interface WorkspaceStageCreationOverlayProps {
   canvasInsets: CanvasStageInsets | null;
   enabled: boolean;
@@ -1144,10 +1150,7 @@ export function IDELayout({
                     </div>
                   }
                 >
-                  <LazyWorkspaceCanvasStage
-                    presentation="operations_desk"
-                    zoneOrder={['list', 'monitor', 'session']}
-                  />
+                  <LazyOfficesStage />
                 </Suspense>
               </div>
             </KeepAliveSurface>

@@ -10,7 +10,6 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from 'react';
-import { Columns3 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -84,7 +83,6 @@ import { consumeCanvasParentNodeId } from './canvas/canvasWorkspaceBridge';
 import { SessionHubMonitor } from './session-hub/SessionHubMonitor';
 import { SessionHubSidebar } from './session-hub/SessionHubSidebar';
 import { IssuePulseDispatchPopover } from './IssuePulseDispatchPopover';
-import { OperationsDeskBoard } from './operations-desk/OperationsDeskBoard';
 import { OPEN_PULSE_DECK_EVENT } from './pulseDeckEvents';
 
 const LazyCanvasCreateSessionPanel = lazy(() =>
@@ -134,7 +132,7 @@ interface KanbanSessionHubProps {
   /** Rendered between list and monitor when the session zone sits center. */
   sessionSlot?: ReactNode;
   /** Container-selected presentation. Overrides the global board-style overlay. */
-  presentation?: 'fixed' | 'canvas' | 'operations_desk';
+  presentation?: 'fixed' | 'canvas';
   /** True when mounted as the Zone B Workspace Infinite Canvas stage. */
   workspaceStage?: boolean;
 }
@@ -149,23 +147,14 @@ export function KanbanSessionHub({
   const queryClient = useQueryClient();
   const collaboration = useOptionalCollaborationSpaceStore();
   const storedBoardStyle = useKanbanBoardStyle();
-  const defaultSurfaceMode: 'operations_desk' | 'canvas' | 'fixed' =
+  const boardStyle: 'canvas' | 'fixed' =
     presentation === 'canvas'
       ? 'canvas'
-      : presentation === 'operations_desk'
-        ? 'operations_desk'
-        : presentation === 'fixed'
-          ? 'fixed'
-          : storedBoardStyle === 'canvas'
-            ? 'canvas'
-            : 'operations_desk';
-  const [hubSurfaceMode, setHubSurfaceMode] = useState<
-    'operations_desk' | 'canvas' | 'fixed'
-  >(defaultSurfaceMode);
-  useEffect(() => {
-    setHubSurfaceMode(defaultSurfaceMode);
-  }, [defaultSurfaceMode]);
-  const boardStyle = hubSurfaceMode === 'canvas' ? 'canvas' : 'fixed';
+      : presentation === 'fixed'
+        ? 'fixed'
+        : storedBoardStyle === 'canvas'
+          ? 'canvas'
+          : 'fixed';
   const canvasListVisible = useKanbanCanvasListVisible();
   const hubRootRef = useRef<HTMLDivElement | null>(null);
   const canvasApiRef = useRef<SessionCanvasApi | null>(null);
@@ -1538,59 +1527,6 @@ export function KanbanSessionHub({
                 }}
               />
             </Suspense>
-          )}
-          {!workspaceStage && !isPulseDeckOpen ? (
-            <div className="pointer-events-none absolute top-3 right-3 z-20 flex items-center gap-2">
-              <button
-                type="button"
-                data-testid="hub-switch-operations-desk"
-                onClick={() => setHubSurfaceMode('operations_desk')}
-                className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-border bg-background/95 px-3 py-1.5 text-xs font-medium text-foreground shadow-sm backdrop-blur-xs transition-colors hover:bg-accent"
-              >
-                <Columns3 className="h-3.5 w-3.5 text-primary" />
-                <span>{t('panels:operationsDesk.switchToDesk')}</span>
-              </button>
-            </div>
-          ) : null}
-        </div>
-      </TooltipProvider>
-    );
-  }
-
-  if (hubSurfaceMode === 'operations_desk') {
-    return (
-      <TooltipProvider delayDuration={120}>
-        <div
-          ref={hubRootRef}
-          className="session-hub-shell h-full w-full min-h-0 min-w-0"
-        >
-          {isPulseDeckOpen ? (
-            <div className="flex h-full min-h-0 w-full flex-col">
-              <div className="flex shrink-0 items-center justify-end border-b border-border px-3 py-1.5">
-                <button
-                  type="button"
-                  data-testid="hub-exit-pulse-deck"
-                  onClick={() => setIsPulseDeckOpen(false)}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1 text-xs text-foreground hover:bg-accent"
-                >
-                  {t('panels:operationsDesk.backFromPulse')}
-                </button>
-              </div>
-              <Suspense fallback={null}>
-                <LazyPulseDeckView
-                  projectId={projectId}
-                  className="min-h-0 w-full flex-1"
-                />
-              </Suspense>
-            </div>
-          ) : (
-            <OperationsDeskBoard
-              projectId={projectId}
-              projectName={project?.name}
-              onSwitchToCanvas={
-                workspaceStage ? undefined : () => setHubSurfaceMode('canvas')
-              }
-            />
           )}
         </div>
       </TooltipProvider>

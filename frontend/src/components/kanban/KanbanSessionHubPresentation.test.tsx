@@ -1,6 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { KanbanSessionHub } from './KanbanSessionHub';
@@ -108,35 +107,7 @@ vi.mock('./PulseDeckView', () => ({
   PulseDeckView: () => <div data-testid="mock-pulse-deck-view" />,
 }));
 
-vi.mock('./operations-desk/OperationsDeskBoard', () => ({
-  OperationsDeskBoard: ({
-    projectId,
-    onSwitchToCanvas,
-  }: {
-    projectId?: string | null;
-    onSwitchToCanvas?: () => void;
-  }) => (
-    <div
-      data-testid="mock-operations-desk-board"
-      data-project-id={projectId ?? ''}
-    >
-      {onSwitchToCanvas ? (
-        <button
-          type="button"
-          data-testid="ops-desk-switch-canvas"
-          onClick={onSwitchToCanvas}
-        >
-          切回画布 (Canvas)
-        </button>
-      ) : null}
-    </div>
-  ),
-}));
-
-function renderHub(
-  presentation: 'operations_desk' | 'canvas' | 'fixed',
-  workspaceStage = false
-) {
+function renderHub(presentation: 'canvas' | 'fixed', workspaceStage = false) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -152,54 +123,37 @@ function renderHub(
   );
 }
 
-describe('KanbanSessionHub <-> OperationsDesk surface switching', () => {
-  it('mounts OperationsDesk in operations_desk mode and toggles to Canvas and back cleanly', async () => {
-    const user = userEvent.setup();
-    renderHub('operations_desk');
-
-    const board = screen.getByTestId('mock-operations-desk-board');
-    expect(board).toHaveAttribute('data-project-id', 'proj-quant');
-    expect(
-      screen.queryByTestId('mock-session-canvas-view')
-    ).not.toBeInTheDocument();
-
-    await user.click(screen.getByTestId('ops-desk-switch-canvas'));
-
-    await waitFor(() => {
-      expect(screen.getByTestId('mock-session-canvas-view')).toBeInTheDocument();
-    });
-    expect(screen.getByTestId('hub-switch-operations-desk')).toBeInTheDocument();
-
-    await user.click(screen.getByTestId('hub-switch-operations-desk'));
-    expect(screen.getByTestId('mock-operations-desk-board')).toBeInTheDocument();
-  });
-
-  it('keeps SessionCanvasView pure on Zone B workspaceStage (no overlay switch) while offering overlay in non-workspace canvas', async () => {
-    const user = userEvent.setup();
+describe('KanbanSessionHub presentation modes', () => {
+  it('mounts the session canvas in canvas mode for both workspace and non-workspace mounts', async () => {
     const { unmount } = renderHub('canvas', true);
-
     await waitFor(() => {
       expect(screen.getByTestId('mock-session-canvas-view')).toBeInTheDocument();
     });
-    expect(
-      screen.queryByTestId('hub-switch-operations-desk')
-    ).not.toBeInTheDocument();
     unmount();
 
     renderHub('canvas', false);
     await waitFor(() => {
       expect(screen.getByTestId('mock-session-canvas-view')).toBeInTheDocument();
     });
-    await user.click(screen.getByTestId('hub-switch-operations-desk'));
-    expect(screen.getByTestId('mock-operations-desk-board')).toBeInTheDocument();
   });
 
-  it('preserves fixed presentation mode distinctly without clobbering legacy zone layout', () => {
+  it('renders the legacy zone layout in fixed mode', () => {
     renderHub('fixed');
 
     expect(screen.getByTestId('mock-hub-sidebar')).toBeInTheDocument();
     expect(
-      screen.queryByTestId('mock-operations-desk-board')
+      screen.queryByTestId('mock-session-canvas-view')
+    ).not.toBeInTheDocument();
+  });
+
+  it('no longer exposes any I4 operations-desk surface controls', async () => {
+    renderHub('canvas', false);
+    await waitFor(() => {
+      expect(screen.getByTestId('mock-session-canvas-view')).toBeInTheDocument();
+    });
+
+    expect(
+      screen.queryByTestId('hub-switch-operations-desk')
     ).not.toBeInTheDocument();
   });
 });
