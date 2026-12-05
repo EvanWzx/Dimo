@@ -35,6 +35,7 @@ const HOST_PUSH_EVENT_PREFIXES = [
   'dimo://local-app-data-cleared',
   'dimo://collaboration-space-changed',
   'dimo://collaboration-receipts-changed',
+  'dimo://operations-desk-changed',
   'vibex://pulse-deck-changed',
   'log-settings://changed',
   'logs://appended',

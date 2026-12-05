@@ -1,6 +1,7 @@
 export const BUILTIN_KANBAN_VIEW_IDS = [
   'builtin:usage',
   'builtin:pulse',
+  'builtin:operations_desk',
 ] as const;
 
 export type BuiltinKanbanViewId = (typeof BUILTIN_KANBAN_VIEW_IDS)[number];
@@ -30,6 +31,12 @@ export const BUILTIN_KANBAN_VIEWS: KanbanViewDescriptor[] = [
     hidesBottomDock: true,
     builtin: true,
   },
+  {
+    id: 'builtin:operations_desk',
+    titleKey: 'kanbanViews.operationsDesk',
+    hidesBottomDock: true,
+    builtin: true,
+  },
 ];
 
 export const DEFAULT_KANBAN_VIEW_ID: BuiltinKanbanViewId = 'builtin:usage';
@@ -45,6 +52,7 @@ export function migrateKanbanViewId(
     if (
       panelView === 'builtin:usage' ||
       panelView === 'builtin:pulse' ||
+      panelView === 'builtin:operations_desk' ||
       panelView.startsWith('plugin:')
     ) {
       return panelView;
@@ -57,6 +65,7 @@ export function kanbanViewHidesSessionSlot(viewId: string): boolean {
   return (
     viewId === 'builtin:canvas' ||
     viewId === 'builtin:usage' ||
+    viewId === 'builtin:operations_desk' ||
     viewId === 'builtin:repos'
   );
 }

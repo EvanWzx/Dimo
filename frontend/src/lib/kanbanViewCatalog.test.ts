@@ -56,7 +56,7 @@ describe('kanbanViewCatalog', () => {
     ).toBe(false);
   });
 
-  it('appends one plugin view after the built-in usage and pulse views registered by dimo.webui.kanban', () => {
+  it('appends one plugin view after the built-in usage, pulse, and operations_desk views registered by dimo.webui.kanban', () => {
     const views = kanbanViewsFromCatalog([
       {
         pluginId: 'dimo.host-surface',
@@ -75,12 +75,13 @@ describe('kanbanViewCatalog', () => {
         metadata: { slot: 'app.kanban.view' },
       },
     ]);
-    expect(views).toHaveLength(3);
-    expect(views.slice(0, 2).map((v) => v.id)).toEqual([
+    expect(views).toHaveLength(4);
+    expect(views.slice(0, 3).map((v) => v.id)).toEqual([
       'builtin:usage',
       'builtin:pulse',
+      'builtin:operations_desk',
     ]);
-    expect(views[2]).toMatchObject({
+    expect(views[3]).toMatchObject({
       id: 'plugin:dimo.host-surface/sample-view',
       titleKey: '示例视图',
       builtin: false,
@@ -91,6 +92,7 @@ describe('kanbanViewCatalog', () => {
     expect(kanbanViewsFromCatalog([]).map((v) => v.id)).toEqual([
       'builtin:usage',
       'builtin:pulse',
+      'builtin:operations_desk',
     ]);
 
     unloadPluginRuntime('dimo.webui.kanban');
@@ -117,6 +119,7 @@ describe('kanbanViewCatalog', () => {
     expect(kanbanViewsFromCatalog([]).map((v) => v.id)).toEqual([
       'builtin:usage',
       'builtin:pulse',
+      'builtin:operations_desk',
     ]);
   });
 });

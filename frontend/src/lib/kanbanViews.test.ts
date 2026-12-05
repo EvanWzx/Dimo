@@ -35,11 +35,16 @@ const views = [
 ];
 
 describe('kanbanViews', () => {
-  it('registers independent usage and pulse built-in Kanban pages without standalone workflows entry', () => {
-    expect(BUILTIN_KANBAN_VIEW_IDS).toEqual(['builtin:usage', 'builtin:pulse']);
+  it('registers usage, pulse, and operations_desk built-in Kanban pages without standalone workflows entry', () => {
+    expect(BUILTIN_KANBAN_VIEW_IDS).toEqual([
+      'builtin:usage',
+      'builtin:pulse',
+      'builtin:operations_desk',
+    ]);
     expect(BUILTIN_KANBAN_VIEWS.map((view) => view.id)).toEqual([
       'builtin:usage',
       'builtin:pulse',
+      'builtin:operations_desk',
     ]);
   });
 
@@ -50,6 +55,9 @@ describe('kanbanViews', () => {
     expect(migrateKanbanViewId('usageDashboard')).toBe('builtin:usage');
     expect(migrateKanbanViewId('builtin:usage')).toBe('builtin:usage');
     expect(migrateKanbanViewId('builtin:pulse')).toBe('builtin:pulse');
+    expect(migrateKanbanViewId('builtin:operations_desk')).toBe(
+      'builtin:operations_desk'
+    );
     expect(migrateKanbanViewId('builtin:workflows')).toBe('builtin:pulse');
     expect(migrateKanbanViewId('plugin:sample/view')).toBe(
       'plugin:sample/view'

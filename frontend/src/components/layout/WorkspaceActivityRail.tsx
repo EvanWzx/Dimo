@@ -76,6 +76,7 @@ const RAIL_ICONS: Record<ActivityRailItemId, LucideIcon> = {
 const BUILTIN_KANBAN_RAIL_ICONS: Record<string, LucideIcon> = {
   'builtin:usage': BarChart3,
   'builtin:pulse': Activity,
+  'builtin:operations_desk': Columns3,
   'builtin:sessions': MessagesSquare,
   'builtin:canvas': LayoutGrid,
   'builtin:columns': Columns3,
@@ -84,6 +85,7 @@ const BUILTIN_KANBAN_RAIL_ICONS: Record<string, LucideIcon> = {
 const BUILTIN_KANBAN_RAIL_FALLBACKS: Record<string, string> = {
   'builtin:usage': '计量统计',
   'builtin:pulse': '自动化任务',
+  'builtin:operations_desk': '总控台',
   'builtin:sessions': '会话',
   'builtin:canvas': '画布',
   'builtin:columns': '任务面板',

@@ -161,6 +161,7 @@ describe('Phase 2: Host Shell Dogfooding + Tier-0/Tier-1 Single-File Loader + Ne
     expect(kanbanEntries.map((v) => v.id)).toEqual([
       'builtin:usage',
       'builtin:pulse',
+      'builtin:operations_desk',
     ]);
 
     const settingsPages = settingsPageRegistry.getAll();

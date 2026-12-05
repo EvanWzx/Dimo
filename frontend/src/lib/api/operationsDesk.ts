@@ -1,0 +1,169 @@
+import type {
+  OperationsDeskSnapshot,
+  WorkItemArtifactSourceKind,
+  WorkItemStatus,
+  WorkItemView,
+  WriteAccess,
+} from 'shared/types';
+
+import { getBackendTransport } from '@/lib/transport';
+
+export interface OpsDeskCreateWorkItemParams {
+  projectId: string;
+  title: string;
+  summary?: string;
+  deskStageId?: string | null;
+  createdBy?: string;
+  initialMemberIds?: string[];
+  autoActivate?: boolean;
+}
+
+export interface OpsDeskTransitionWorkItemParams {
+  workItemId: string;
+  targetStatus: WorkItemStatus;
+  approvalNote?: string | null;
+}
+
+export interface OpsDeskAssignBotParams {
+  workItemId: string;
+  memberId: string;
+  conversationId?: string | null;
+  workspaceId?: string | null;
+  overrideSkills?: string[];
+  overrideMcps?: string[];
+  writeAccess?: WriteAccess | null;
+  autoActivate?: boolean;
+}
+
+export interface OpsDeskReleaseBotParams {
+  workItemId: string;
+  memberId: string;
+}
+
+export interface OpsDeskAddArtifactParams {
+  workItemId: string;
+  deskStageId?: string | null;
+  sourceKind: WorkItemArtifactSourceKind;
+  title: string;
+  relativePath: string;
+  sourceMemberId?: string | null;
+}
+
+export const operationsDeskApi = {
+  async getSnapshot(
+    projectId: string,
+    includeArchived = false
+  ): Promise<OperationsDeskSnapshot> {
+    return (await getBackendTransport().call('ops_desk.snapshot.get', {
+      projectId,
+      includeArchived,
+    })) as OperationsDeskSnapshot;
+  },
+
+  async listWorkItems(
+    projectId: string,
+    options: { status?: WorkItemStatus; includeArchived?: boolean } = {}
+  ): Promise<WorkItemView[]> {
+    const res = (await getBackendTransport().call('ops_desk.work_item.list', {
+      projectId,
+      ...(options.status ? { status: options.status } : {}),
+      ...(options.includeArchived !== undefined
+        ? { includeArchived: options.includeArchived }
+        : {}),
+    })) as { items?: WorkItemView[] };
+    return Array.isArray(res?.items) ? res.items : [];
+  },
+
+  async getWorkItem(id: string): Promise<WorkItemView> {
+    const res = (await getBackendTransport().call('ops_desk.work_item.get', {
+      id,
+    })) as { item: WorkItemView };
+    return res.item;
+  },
+
+  async createWorkItem(
+    params: OpsDeskCreateWorkItemParams
+  ): Promise<WorkItemView> {
+    const res = (await getBackendTransport().call(
+      'ops_desk.work_item.create',
+      {
+        projectId: params.projectId,
+        title: params.title,
+        summary: params.summary ?? '',
+        ...(params.deskStageId ? { deskStageId: params.deskStageId } : {}),
+        ...(params.createdBy ? { createdBy: params.createdBy } : {}),
+        ...(params.initialMemberIds && params.initialMemberIds.length > 0
+          ? { initialMemberIds: params.initialMemberIds }
+          : {}),
+        ...(params.autoActivate !== undefined
+          ? { autoActivate: params.autoActivate }
+          : {}),
+      }
+    )) as { item: WorkItemView };
+    return res.item;
+  },
+
+  async transitionWorkItem(
+    params: OpsDeskTransitionWorkItemParams
+  ): Promise<WorkItemView> {
+    const res = (await getBackendTransport().call(
+      'ops_desk.work_item.transition',
+      {
+        workItemId: params.workItemId,
+        targetStatus: params.targetStatus,
+        ...(params.approvalNote ? { approvalNote: params.approvalNote } : {}),
+      }
+    )) as { item: WorkItemView };
+    return res.item;
+  },
+
+  async assignBot(params: OpsDeskAssignBotParams): Promise<WorkItemView> {
+    const res = (await getBackendTransport().call(
+      'ops_desk.work_item.assign',
+      {
+        workItemId: params.workItemId,
+        memberId: params.memberId,
+        ...(params.conversationId
+          ? { conversationId: params.conversationId }
+          : {}),
+        ...(params.workspaceId ? { workspaceId: params.workspaceId } : {}),
+        ...(params.overrideSkills && params.overrideSkills.length > 0
+          ? { overrideSkills: params.overrideSkills }
+          : {}),
+        ...(params.overrideMcps && params.overrideMcps.length > 0
+          ? { overrideMcps: params.overrideMcps }
+          : {}),
+        ...(params.writeAccess ? { writeAccess: params.writeAccess } : {}),
+        ...(params.autoActivate !== undefined
+          ? { autoActivate: params.autoActivate }
+          : {}),
+      }
+    )) as { item: WorkItemView };
+    return res.item;
+  },
+
+  async releaseBot(params: OpsDeskReleaseBotParams): Promise<WorkItemView> {
+    const res = (await getBackendTransport().call(
+      'ops_desk.work_item.release',
+      {
+        workItemId: params.workItemId,
+        memberId: params.memberId,
+      }
+    )) as { item: WorkItemView };
+    return res.item;
+  },
+
+  async addArtifact(params: OpsDeskAddArtifactParams): Promise<WorkItemView> {
+    const res = (await getBackendTransport().call('ops_desk.artifact.add', {
+      workItemId: params.workItemId,
+      ...(params.deskStageId ? { deskStageId: params.deskStageId } : {}),
+      sourceKind: params.sourceKind,
+      title: params.title,
+      relativePath: params.relativePath,
+      ...(params.sourceMemberId
+        ? { sourceMemberId: params.sourceMemberId }
+        : {}),
+    })) as { item: WorkItemView };
+    return res.item;
+  },
+};

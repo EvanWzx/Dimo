@@ -222,7 +222,7 @@ describe('WorkspaceActivityRail', () => {
     );
   });
 
-  it('renders only usage and automation tasks views when mode is kanban (no workflow studio rail entry) and switches zh-CN <-> en cleanly', async () => {
+  it('renders usage, automation tasks, and operations desk views when mode is kanban (no workflow studio rail entry) and switches zh-CN <-> en cleanly', async () => {
     const i18n = (await import('@/i18n')).default;
     const { act } = await import('@testing-library/react');
     try {
@@ -242,7 +242,7 @@ describe('WorkspaceActivityRail', () => {
           .getAllByRole('button')
           .filter((button) => button.getAttribute('aria-label'))
           .map((button) => button.getAttribute('aria-label'))
-      ).toEqual(['计量统计', '自动化任务']);
+      ).toEqual(['计量统计', '自动化任务', '总控台']);
       expect(
         screen.queryByTestId('kanban-rail-builtin:workflows')
       ).not.toBeInTheDocument();
@@ -263,7 +263,7 @@ describe('WorkspaceActivityRail', () => {
           .getAllByRole('button')
           .filter((button) => button.getAttribute('aria-label'))
           .map((button) => button.getAttribute('aria-label'))
-      ).toEqual(['Usage', 'Automation Tasks']);
+      ).toEqual(['Usage', 'Automation Tasks', 'Operations Desk']);
     } finally {
       await act(async () => {
         await i18n.changeLanguage('zh-CN');

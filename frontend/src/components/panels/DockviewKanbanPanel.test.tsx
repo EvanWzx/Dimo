@@ -44,7 +44,16 @@ vi.mock('@/components/kanban/PulseDeckView', () => ({
 }));
 
 vi.mock('@/components/kanban/KanbanSessionHub', () => ({
-  KanbanSessionHub: () => <div data-testid="mock-session-hub" />,
+  KanbanSessionHub: ({
+    presentation,
+  }: {
+    presentation?: string;
+  }) => (
+    <div
+      data-testid="mock-session-hub"
+      data-presentation={presentation ?? ''}
+    />
+  ),
 }));
 
 vi.mock('@/components/kanban/KanbanSessionSlot', () => ({
@@ -142,6 +151,11 @@ describe('DockviewKanbanPanel / KanbanBoard', () => {
         'data-kanban-view',
         'plugin:acme.demo/roadmap'
       );
+
+      mocks.activeViewId = 'builtin:operations_desk';
+      rerender(<KanbanBoard />);
+      const hub = screen.getByTestId('mock-session-hub');
+      expect(hub).toHaveAttribute('data-presentation', 'operations_desk');
     } finally {
       disposePluginView();
     }

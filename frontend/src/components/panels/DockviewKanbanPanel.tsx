@@ -302,6 +302,11 @@ function KanbanRegisteredView({
   sessionSlot: ReactNode;
   pluginItem: ReturnType<typeof usePluginHostContributions>[number] | null;
 }) {
+  if (view.id === 'builtin:operations_desk') {
+    return (
+      <KanbanSessionHub presentation="operations_desk" zoneOrder={zoneOrder} />
+    );
+  }
   if (view.id === 'builtin:sessions') {
     return (
       <KanbanSessionHub
