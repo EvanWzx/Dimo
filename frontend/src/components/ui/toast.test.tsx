@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -277,5 +278,136 @@ describe('unified toast', () => {
       toast.error('磁盘已满');
     });
     expect(document.body.textContent).not.toContain('app:toast');
+  });
+});
+
+// Mirrors the jsdom teardown vitest runs after a test file: the `window` global
+// is removed, so any timer that still fires and touches `window` throws.
+function runWithoutWindowGlobal(run: () => void) {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Reflect.deleteProperty(globalThis, 'window');
+  try {
+    run();
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, 'window', descriptor);
+  }
+}
+
+describe('toast auto-dismiss lifecycle', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  });
+
+  afterEach(() => {
+    act(() => {
+      toast.dismiss();
+    });
+    vi.useRealTimers();
+  });
+
+  it('does not arm a dismiss timer for a toast raised while no Toaster is mounted', () => {
+    act(() => {
+      toast.error('磁盘已满');
+    });
+
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('cancels the countdown when the last Toaster unmounts', () => {
+    const { unmount } = render(<Toaster />);
+    act(() => {
+      toast.success('设置已保存');
+    });
+    expect(vi.getTimerCount()).toBe(1);
+
+    unmount();
+
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('runs no dismiss work after the DOM environment is torn down', () => {
+    const { unmount } = render(<Toaster />);
+    act(() => {
+      toast.error('磁盘已满');
+    });
+    unmount();
+
+    runWithoutWindowGlobal(() => {
+      expect(() => vi.runAllTimers()).not.toThrow();
+    });
+  });
+
+  it('restarts the countdown for a toast that survives a remount', () => {
+    const first = render(<Toaster />);
+    act(() => {
+      toast.info('跨页面保留', { duration: 5_000 });
+    });
+    act(() => {
+      vi.advanceTimersByTime(3_000);
+    });
+    first.unmount();
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+
+    render(<Toaster />);
+    expect(screen.getByText('跨页面保留')).toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(4_999);
+    });
+    expect(screen.getByText('跨页面保留')).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(screen.queryByText('跨页面保留')).not.toBeInTheDocument();
+  });
+
+  it('does not count down a toast raised before any Toaster mounts', () => {
+    act(() => {
+      toast.info('稍后显示', { duration: 5_000 });
+    });
+    act(() => {
+      vi.advanceTimersByTime(3_000);
+    });
+
+    render(<Toaster />);
+    act(() => {
+      vi.advanceTimersByTime(4_999);
+    });
+    expect(screen.getByText('稍后显示')).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(screen.queryByText('稍后显示')).not.toBeInTheDocument();
+  });
+
+  it('keeps the countdown running while another Toaster stays mounted', () => {
+    const first = render(<Toaster />);
+    render(<Toaster />);
+    act(() => {
+      toast.info('共享提示', { duration: 5_000 });
+    });
+
+    first.unmount();
+    expect(vi.getTimerCount()).toBe(1);
+
+    act(() => {
+      vi.advanceTimersByTime(5_000);
+    });
+    expect(screen.queryByText('共享提示')).not.toBeInTheDocument();
+  });
+
+  it('arms a single countdown when StrictMode subscribes twice', () => {
+    render(
+      <StrictMode>
+        <Toaster />
+      </StrictMode>
+    );
+    act(() => {
+      toast.info('严格模式', { duration: 5_000 });
+    });
+
+    expect(vi.getTimerCount()).toBe(1);
   });
 });

@@ -74,8 +74,17 @@ function emitChange() {
 }
 
 function subscribe(listener: () => void) {
+  const isFirstSubscriber = listeners.size === 0;
   listeners.add(listener);
-  return () => listeners.delete(listener);
+  // The first mounted Toaster starts the countdown for toasts raised while
+  // nothing was on screen to show them.
+  if (isFirstSubscriber) toastItems.forEach((item) => scheduleToast(item));
+  return () => {
+    listeners.delete(listener);
+    // Countdowns belong to the mounted Toaster. Toasts stay queued and restart
+    // their countdown when a Toaster mounts again.
+    if (listeners.size === 0) clearAllToastTimers();
+  };
 }
 
 function getSnapshot() {
@@ -89,6 +98,11 @@ function clearToastTimer(id: ToastId) {
   timers.delete(id);
 }
 
+function clearAllToastTimers() {
+  timers.forEach((timer) => window.clearTimeout(timer));
+  timers.clear();
+}
+
 function removeToast(id: ToastId) {
   clearToastTimer(id);
   const next = toastItems.filter((item) => item.id !== id);
@@ -99,6 +113,7 @@ function removeToast(id: ToastId) {
 
 function scheduleToast(item: ToastItem) {
   clearToastTimer(item.id);
+  if (listeners.size === 0) return;
   if (!Number.isFinite(item.duration) || item.duration <= 0) return;
   timers.set(
     item.id,
