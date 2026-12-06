@@ -332,7 +332,7 @@ export function AssetPackageExportDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4 backdrop-blur-[1px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="asset-export-dialog-title"
@@ -363,10 +363,10 @@ export function AssetPackageExportDialog({
         <div className="flex-1 space-y-4 overflow-y-auto px-4 py-3.5">
           {completed && result ? (
             <div
-              className="space-y-3 rounded-[var(--radius)] border border-emerald-500/40 bg-emerald-500/5 p-4"
+              className="space-y-3 rounded-[var(--radius)] border border-success/40 bg-success/5 p-4"
               data-testid="asset-export-complete-state"
             >
-              <div className="flex items-center gap-2 text-sm font-semibold text-emerald-700 dark:text-emerald-300">
+              <div className="flex items-center gap-2 text-sm font-semibold text-success">
                 <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" />
                 <span>脱敏检查通过，资产包已导出完成</span>
               </div>
@@ -502,7 +502,7 @@ export function AssetPackageExportDialog({
                           data-testid={`asset-export-item-${item.slug}`}
                           onClick={() => toggleAsset(item.id)}
                           className={cn(
-                            'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-[3px] border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                            'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                             checked
                               ? 'border-primary bg-primary text-primary-foreground'
                               : 'border-muted-foreground/40 bg-background text-transparent'

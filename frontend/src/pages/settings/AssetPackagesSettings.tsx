@@ -320,7 +320,7 @@ export function AssetPackagesSettings() {
         <div className="flex flex-wrap items-center gap-2">
           {syncNotice ? (
             <span
-              className="text-xs text-emerald-600 dark:text-emerald-400"
+              className="text-xs text-success"
               data-testid="asset-sync-notice"
             >
               {syncNotice}
@@ -368,7 +368,7 @@ export function AssetPackagesSettings() {
           className={cn(
             'space-y-2 rounded-[var(--radius)] border px-3 py-2.5 text-xs',
             importResult.passed
-              ? 'border-emerald-500/40 bg-emerald-500/5'
+              ? 'border-success/40 bg-success/5'
               : 'border-destructive/50 bg-destructive/5'
           )}
           data-testid="asset-import-result"
@@ -378,10 +378,10 @@ export function AssetPackagesSettings() {
               {importResult.passed ? (
                 <>
                   <CheckCircle2
-                    className="h-4 w-4 text-emerald-600 dark:text-emerald-400"
+                    className="h-4 w-4 text-success"
                     aria-hidden="true"
                   />
-                  <span className="text-emerald-700 dark:text-emerald-300">
+                  <span className="text-success">
                     导入完成：已通过脱敏安检并注册 {importResult.imported_count}{' '}
                     个资产包
                   </span>
@@ -408,7 +408,7 @@ export function AssetPackagesSettings() {
             </button>
           </div>
           {importResult.warnings.length > 0 ? (
-            <ul className="space-y-1 text-[11px] text-amber-700 dark:text-amber-300">
+            <ul className="space-y-1 text-[11px] text-warning">
               {importResult.warnings.map((warn, idx) => (
                 <li key={`warn-${idx}`}>提示：{warn}</li>
               ))}
@@ -536,7 +536,7 @@ export function AssetPackagesSettings() {
                       className={cn(
                         'shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors',
                         pkg.enabled
-                          ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                          ? 'border-success/40 bg-success/10 text-success'
                           : 'border-[var(--border-subtle)] bg-muted/60 text-muted-foreground'
                       )}
                     >

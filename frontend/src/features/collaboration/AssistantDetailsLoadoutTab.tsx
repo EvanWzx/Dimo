@@ -279,7 +279,7 @@ function LoadoutMultiSelectDropdown({
                   >
                     <span
                       className={cn(
-                        'mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[3px] border',
+                        'mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-sm border',
                         checked
                           ? 'border-primary bg-primary text-primary-foreground'
                           : 'border-muted-foreground/40 bg-background'
@@ -576,7 +576,7 @@ export function AssistantDetailsLoadoutTab({
           </span>
           {writeAccess === 'read_only' ? (
             <span
-              className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400"
+              className="inline-flex items-center gap-1 rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-[11px] font-medium text-warning"
               data-testid="bot-read-only-badge"
             >
               <Lock className="h-3 w-3" aria-hidden="true" />
@@ -701,7 +701,7 @@ export function AssistantDetailsLoadoutTab({
           <div className="flex items-center gap-2">
             {profileSaved ? (
               <span
-                className="text-[11px] text-emerald-600 dark:text-emerald-400"
+                className="text-[11px] text-success"
                 data-testid="profile-saved-hint"
               >
                 已保存
@@ -760,16 +760,18 @@ export function AssistantDetailsLoadoutTab({
                         100
                     )
                   );
+                  // Layers are ordered categories, not status: use one ink
+                  // ramp (darkest = L1, lightest = L5) instead of status hues.
                   const barColor =
                     layer.layer === 1
-                      ? 'bg-sky-500'
+                      ? 'bg-foreground'
                       : layer.layer === 2
-                        ? 'bg-indigo-500'
+                        ? 'bg-foreground/80'
                         : layer.layer === 3
-                          ? 'bg-emerald-500'
+                          ? 'bg-foreground/60'
                           : layer.layer === 4
-                            ? 'bg-amber-500'
-                            : 'bg-rose-500';
+                            ? 'bg-foreground/45'
+                            : 'bg-foreground/30';
                   return (
                     <div
                       key={layer.key}
@@ -803,8 +805,8 @@ export function AssistantDetailsLoadoutTab({
                       className={cn(
                         'rounded px-1.5 py-0.5 text-[10px]',
                         layer.exportable
-                          ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                          : 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                          ? 'bg-success/10 text-success'
+                          : 'bg-warning/10 text-warning'
                       )}
                     >
                       {layer.exportable ? '可随模板导出' : '项目私有 · 严禁导出'}

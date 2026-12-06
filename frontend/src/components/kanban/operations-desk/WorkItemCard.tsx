@@ -125,9 +125,9 @@ export function WorkItemCard({
       className={cn(
         'flex flex-col gap-2.5 rounded-xl border bg-[var(--surface-card-strong)] p-3 text-card-foreground shadow-xs transition-colors',
         isPendingApproval
-          ? 'border-amber-500/70 ring-1 ring-amber-500/35'
+          ? 'border-warning/70 ring-1 ring-warning/35'
           : isChangesRequested
-            ? 'border-rose-500/50'
+            ? 'border-destructive/50'
             : 'border-border'
       )}
     >
@@ -136,7 +136,7 @@ export function WorkItemCard({
         <div className="flex flex-wrap items-center justify-between gap-1.5">
           <div className="flex flex-wrap items-center gap-1">
             {isPendingApproval ? (
-              <Badge className="bg-amber-500/15 text-amber-700 hover:bg-amber-500/20 dark:text-amber-300 text-[10px]">
+              <Badge className="bg-warning/15 text-warning hover:bg-warning/20 text-[10px]">
                 {t('operationsDesk.card.pendingBadge')}
               </Badge>
             ) : null}
@@ -174,7 +174,7 @@ export function WorkItemCard({
 
       {/* Approval / rejection note callout */}
       {item.approval_note ? (
-        <div className="flex items-start gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-900 dark:text-amber-200">
+        <div className="flex items-start gap-1.5 rounded-lg border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-[11px] text-warning">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span className="break-words">{item.approval_note}</span>
         </div>
@@ -367,7 +367,7 @@ export function WorkItemCard({
 
       {/* Optional rejection note inline composer */}
       {rejectTargetStatus ? (
-        <div className="space-y-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2">
+        <div className="space-y-1.5 rounded-lg border border-warning/40 bg-warning/10 p-2">
           <Input
             data-testid={`work-item-reject-note-${item.id}`}
             placeholder={t('operationsDesk.actions.rejectNotePlaceholder')}
@@ -422,7 +422,7 @@ export function WorkItemCard({
             className={cn(
               'h-6 px-2 text-[11px]',
               action.tone === 'warning' &&
-                'border-amber-500/50 text-amber-700 hover:bg-amber-500/10 dark:text-amber-300'
+                'border-warning/50 text-warning hover:bg-warning/10'
             )}
             onClick={() =>
               handleTransitionClick(

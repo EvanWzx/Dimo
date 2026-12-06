@@ -203,7 +203,7 @@ export function ApiAdvisorDistributionSection({
       </div>
 
       {probeReachable ? (
-        <div className="flex flex-wrap items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">
+        <div className="flex flex-wrap items-center gap-1.5 text-xs text-success">
           <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" />
           <span>已获取 {discoveredModels.length} 个模型</span>
         </div>

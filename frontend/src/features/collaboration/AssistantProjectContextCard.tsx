@@ -213,7 +213,7 @@ export function AssistantProjectContextCard({
         <div className="flex items-center gap-2">
           {saved ? (
             <span
-              className="text-[11px] text-emerald-600 dark:text-emerald-400"
+              className="text-[11px] text-success"
               data-testid="project-context-saved-hint"
             >
               已保存

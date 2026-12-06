@@ -127,7 +127,7 @@ export function LocalCliDistributionSection({
         >
           <div className="flex flex-wrap items-center gap-2">
             {probeResult.acp_supported ? (
-              <span className="inline-flex items-center gap-1 font-medium text-emerald-600 dark:text-emerald-400">
+              <span className="inline-flex items-center gap-1 font-medium text-success">
                 <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" />
                 ACP 握手成功
                 {probeResult.protocol_version
@@ -135,7 +135,7 @@ export function LocalCliDistributionSection({
                   : ''}
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 font-medium text-amber-600 dark:text-amber-400">
+              <span className="inline-flex items-center gap-1 font-medium text-warning">
                 <AlertCircle aria-hidden="true" className="h-3.5 w-3.5" />
                 已定位可执行文件，但 ACP 握手未响应
               </span>
@@ -190,7 +190,7 @@ export function LocalCliDistributionSection({
           ) : null}
 
           {probeResult.diagnostic ? (
-            <p className="text-[11px] text-amber-600 dark:text-amber-400">
+            <p className="text-[11px] text-warning">
               {probeResult.diagnostic}
             </p>
           ) : null}

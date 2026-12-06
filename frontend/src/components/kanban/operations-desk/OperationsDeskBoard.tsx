@@ -244,7 +244,7 @@ export function OperationsDeskBoard({
             {(snapshot?.pending_approval_count ?? 0) > 0 ? (
               <Badge
                 data-testid="ops-desk-pending-badge"
-                className="bg-amber-500/15 text-amber-700 hover:bg-amber-500/20 dark:text-amber-300 text-[11px]"
+                className="bg-warning/15 text-warning hover:bg-warning/20 text-[11px]"
               >
                 {t('operationsDesk.pendingCount', {
                   count: snapshot?.pending_approval_count ?? 0,
@@ -355,11 +355,11 @@ export function OperationsDeskBoard({
         {pendingApprovalItems.length > 0 ? (
           <section
             data-testid="ops-desk-pinned-approvals"
-            className="rounded-xl border border-amber-500/50 bg-amber-500/8 p-3"
+            className="rounded-xl border border-warning/50 bg-warning/10 p-3"
           >
             <div className="mb-2 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="inline-flex h-2 w-2 rounded-full bg-amber-500" />
+                <span className="inline-flex h-2 w-2 rounded-full bg-warning" />
                 <h2 className="text-xs font-semibold text-foreground">
                   {t('operationsDesk.pinnedTitle', {
                     count: pendingApprovalItems.length,
@@ -374,7 +374,7 @@ export function OperationsDeskBoard({
               {pendingApprovalItems.map((item) => (
                 <div
                   key={`pinned-${item.id}`}
-                  className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-background px-2.5 py-1.5 text-xs"
+                  className="flex items-center gap-2 rounded-lg border border-warning/40 bg-background px-2.5 py-1.5 text-xs"
                 >
                   <span className="font-medium text-foreground">
                     {item.title}
@@ -425,7 +425,7 @@ export function OperationsDeskBoard({
                   className={cn(
                     'flex min-h-[240px] flex-col rounded-xl border p-2.5',
                     col.highlight
-                      ? 'border-amber-500/60 bg-amber-500/5 ring-1 ring-amber-500/20'
+                      ? 'border-warning/60 bg-warning/5 ring-1 ring-warning/20'
                       : 'border-border bg-muted/20'
                   )}
                 >
@@ -443,7 +443,7 @@ export function OperationsDeskBoard({
                       className={cn(
                         'shrink-0 text-[11px]',
                         col.highlight &&
-                          'bg-amber-500 text-amber-950 hover:bg-amber-500'
+                          'bg-warning/15 text-warning hover:bg-warning/20'
                       )}
                     >
                       {colItems.length}
