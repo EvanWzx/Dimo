@@ -421,7 +421,10 @@ async fn enforces_cross_project_bot_isolation_archived_guards_and_concurrent_cla
     );
     assert!(res_a.is_ok());
     assert!(res_global.is_ok());
-    assert_eq!(res_cross.expect_err("cross-project assign").code, "invalid_argument");
+    assert_eq!(
+        res_cross.expect_err("cross-project assign").code,
+        "invalid_argument"
+    );
 
     // 3. Cross-project source_member_id rejected on add_artifact, while normal colon filename works
     let cross_art = service
@@ -621,4 +624,425 @@ async fn legacy_projection_hides_private_bootstrap_prompts() {
         ),
         "项目任务描述回退摘要"
     );
+}
+
+#[tokio::test]
+async fn legacy_projection_excludes_soft_deleted_sessions() {
+    let pool = setup_pool().await;
+    let service = OperationsDeskService::new(pool.clone());
+    let project_uuid = Uuid::new_v4();
+    let workspace_id = Uuid::new_v4();
+    let live_session = Uuid::new_v4();
+    let deleted_session = Uuid::new_v4();
+
+    seed_project_workspace_session(
+        &pool,
+        project_uuid,
+        workspace_id,
+        live_session,
+        "活跃会话",
+        "inreview",
+    )
+    .await;
+    seed_project_workspace_session(
+        &pool,
+        project_uuid,
+        workspace_id,
+        deleted_session,
+        "已删除会话",
+        "inreview",
+    )
+    .await;
+
+    sqlx::query("UPDATE sessions SET deleted_at = datetime('now', 'subsec') WHERE id = ?")
+        .bind(deleted_session)
+        .execute(&pool)
+        .await
+        .expect("soft delete session");
+
+    let snap = service
+        .get_snapshot(&project_uuid.to_string(), true)
+        .await
+        .expect("load snapshot");
+    assert_eq!(snap.items.len(), 1);
+    assert_eq!(snap.pending_approval_count, 1);
+    assert_eq!(snap.legacy_session_count, 1);
+    assert_eq!(
+        snap.items[0].legacy_session_id.as_deref(),
+        Some(live_session.to_string().as_str())
+    );
+
+    let deleted_virtual_id = format!("{LEGACY_SESSION_WORK_ITEM_PREFIX}{deleted_session}");
+    assert_eq!(
+        service
+            .get_work_item(&deleted_virtual_id)
+            .await
+            .expect_err("deleted virtual lookup must fail")
+            .code,
+        "not_found"
+    );
+    assert_eq!(
+        service
+            .transition_work_item(TransitionWorkItemRequest {
+                work_item_id: deleted_virtual_id,
+                target_status: WorkItemStatus::Completed,
+                approval_note: None,
+            })
+            .await
+            .expect_err("deleted session must not materialize")
+            .code,
+        "not_found"
+    );
+}
+
+#[tokio::test]
+async fn member_readonly_lock_and_project_rebind_reconcile_assignments() {
+    let pool = setup_pool().await;
+    let service = OperationsDeskService::new(pool.clone());
+    let proj_a = Uuid::new_v4().to_string();
+    let proj_b = Uuid::new_v4().to_string();
+
+    seed_member(
+        &pool,
+        "bot-dev",
+        "研发",
+        Some(&proj_a),
+        "engineering",
+        "write_isolated",
+    )
+    .await;
+
+    let item = service
+        .create_work_item(CreateWorkItemRequest {
+            project_id: proj_a.clone(),
+            title: "权限与跨项目隔离复核".to_string(),
+            summary: String::new(),
+            desk_stage_id: None,
+            created_by: None,
+            initial_member_ids: vec!["bot-dev".to_string()],
+            auto_activate: true,
+        })
+        .await
+        .expect("create work item");
+    assert_eq!(item.assignments.len(), 1);
+    assert_eq!(item.assignments[0].write_access, WriteAccess::WriteIsolated);
+
+    // 1. Locking member read_only via production update_member_profile_with_write_access
+    // immediately downgrades active assignment.
+    crate::collaboration::update_member_profile_with_write_access(
+        &pool,
+        "bot-dev",
+        crate::collaboration::UpdateMemberProfile::default(),
+        Some(WriteAccess::ReadOnly),
+    )
+    .await
+    .expect("lock read_only");
+    let after_lock = service
+        .get_work_item(&item.id)
+        .await
+        .expect("reload after lock");
+    assert_eq!(after_lock.assignments.len(), 1);
+    assert_eq!(
+        after_lock.assignments[0].write_access,
+        WriteAccess::ReadOnly
+    );
+
+    // 1b. Read-side defense-in-depth clamps to read_only even if an assignment row drifted.
+    sqlx::query(
+        "UPDATE work_item_assignments SET write_access = 'write_isolated' WHERE work_item_id = ?",
+    )
+    .bind(&item.id)
+    .execute(&pool)
+    .await
+    .expect("simulate stale writable assignment");
+    let clamped = service
+        .get_work_item(&item.id)
+        .await
+        .expect("reload clamped assignment");
+    assert_eq!(clamped.assignments[0].write_access, WriteAccess::ReadOnly);
+
+    // 2. Rebinding member to proj_b immediately releases active assignments on proj_a.
+    crate::collaboration::update_member_profile(
+        &pool,
+        "bot-dev",
+        crate::collaboration::UpdateMemberProfile {
+            project_id: Some(Some(proj_b.clone())),
+            department: None,
+            engine_profile_id: None,
+            mounted_domain_packs: None,
+            mounted_skills: None,
+            mounted_mcps: None,
+            memory_enabled: None,
+        },
+    )
+    .await
+    .expect("rebind member project");
+
+    let after_rebind = service
+        .get_work_item(&item.id)
+        .await
+        .expect("reload after rebind");
+    assert!(
+        after_rebind.assignments.is_empty(),
+        "rebound bot must no longer remain assigned to old project work item"
+    );
+    let snap_a = service
+        .get_snapshot(&proj_a, false)
+        .await
+        .expect("snapshot proj_a");
+    assert!(snap_a.items[0].assignments.is_empty());
+
+    // 3. Missing member row (raw-deleted member without release) fails closed to read_only.
+    seed_member(
+        &pool,
+        "bot-orphan",
+        "待删除",
+        Some(&proj_a),
+        "engineering",
+        "write_isolated",
+    )
+    .await;
+    service
+        .assign_bot(AssignWorkItemBotRequest {
+            work_item_id: item.id.clone(),
+            member_id: "bot-orphan".to_string(),
+            conversation_id: None,
+            workspace_id: None,
+            override_skills: Vec::new(),
+            override_mcps: Vec::new(),
+            write_access: None,
+            auto_activate: false,
+        })
+        .await
+        .expect("assign bot-orphan");
+    sqlx::query("DELETE FROM collaboration_members WHERE id = 'bot-orphan'")
+        .execute(&pool)
+        .await
+        .expect("raw delete member");
+    let with_orphan = service
+        .get_work_item(&item.id)
+        .await
+        .expect("reload with orphan assignment");
+    let orphan_assignment = with_orphan
+        .assignments
+        .iter()
+        .find(|a| a.member_id == "bot-orphan")
+        .expect("orphan assignment present");
+    assert_eq!(orphan_assignment.write_access, WriteAccess::ReadOnly);
+}
+
+#[tokio::test]
+async fn completed_items_reject_new_artifacts_and_resubmit_clears_stale_note() {
+    let pool = setup_pool().await;
+    let service = OperationsDeskService::new(pool.clone());
+    let project_uuid = Uuid::new_v4();
+    let project_id = project_uuid.to_string();
+
+    sqlx::query("INSERT INTO projects (id, name) VALUES (?, 'P')")
+        .bind(project_uuid)
+        .execute(&pool)
+        .await
+        .expect("insert project");
+    let other_project_uuid = Uuid::new_v4();
+    sqlx::query("INSERT INTO projects (id, name) VALUES (?, 'Other')")
+        .bind(other_project_uuid)
+        .execute(&pool)
+        .await
+        .expect("insert other project");
+
+    // Seed a desk_stage belonging to other_project to test cross-project desk_stage_id rejection.
+    let foreign_stage_id = Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO desk_stages (id, project_id, stage_key, name, status, edges_json, position_json, exit_contract_json, created_at, updated_at)
+         VALUES (?, ?, 'data_collect', '数据收集', 'pending', '[]', '{}', '{}', '2026-12-05T00:00:00Z', '2026-12-05T00:00:00Z')",
+    )
+    .bind(&foreign_stage_id)
+    .bind(other_project_uuid.to_string())
+    .execute(&pool)
+    .await
+    .expect("insert foreign stage");
+
+    assert_eq!(
+        service
+            .create_work_item(CreateWorkItemRequest {
+                project_id: project_id.clone(),
+                title: "非法跨项目 Stage".to_string(),
+                summary: String::new(),
+                desk_stage_id: Some(foreign_stage_id.clone()),
+                created_by: None,
+                initial_member_ids: Vec::new(),
+                auto_activate: false,
+            })
+            .await
+            .expect_err("foreign desk_stage_id on create must fail")
+            .code,
+        "invalid_argument"
+    );
+    assert_eq!(
+        service
+            .create_work_item(CreateWorkItemRequest {
+                project_id: project_id.clone(),
+                title: "不存在的 Stage".to_string(),
+                summary: String::new(),
+                desk_stage_id: Some("nonexistent-stage-id".to_string()),
+                created_by: None,
+                initial_member_ids: Vec::new(),
+                auto_activate: false,
+            })
+            .await
+            .expect_err("nonexistent desk_stage_id on create must fail")
+            .code,
+        "not_found"
+    );
+
+    let item = service
+        .create_work_item(CreateWorkItemRequest {
+            project_id: project_id.clone(),
+            title: "交付物门禁测试".to_string(),
+            summary: String::new(),
+            desk_stage_id: None,
+            created_by: None,
+            initial_member_ids: Vec::new(),
+            auto_activate: true,
+        })
+        .await
+        .expect("create item");
+
+    // Active -> PendingApproval -> ChangesRequested (with rejection note)
+    service
+        .transition_work_item(TransitionWorkItemRequest {
+            work_item_id: item.id.clone(),
+            target_status: WorkItemStatus::PendingApproval,
+            approval_note: None,
+        })
+        .await
+        .expect("to pending_approval");
+    let rejected = service
+        .transition_work_item(TransitionWorkItemRequest {
+            work_item_id: item.id.clone(),
+            target_status: WorkItemStatus::ChangesRequested,
+            approval_note: Some("请补充回测样本外验证".to_string()),
+        })
+        .await
+        .expect("reject");
+    assert_eq!(
+        rejected.approval_note.as_deref(),
+        Some("请补充回测样本外验证")
+    );
+
+    // Direct resubmit ChangesRequested -> PendingApproval without note clears stale rejection note.
+    let resubmitted = service
+        .transition_work_item(TransitionWorkItemRequest {
+            work_item_id: item.id.clone(),
+            target_status: WorkItemStatus::PendingApproval,
+            approval_note: None,
+        })
+        .await
+        .expect("resubmit");
+    assert_eq!(resubmitted.approval_note, None);
+
+    // Approve to Completed with note; adding a new artifact on a Completed item must be rejected.
+    let completed = service
+        .transition_work_item(TransitionWorkItemRequest {
+            work_item_id: item.id.clone(),
+            target_status: WorkItemStatus::Completed,
+            approval_note: Some("同意放行".to_string()),
+        })
+        .await
+        .expect("approve");
+    assert_eq!(completed.approval_note.as_deref(), Some("同意放行"));
+
+    assert_eq!(
+        service
+            .add_artifact(AddWorkItemArtifactRequest {
+                work_item_id: item.id.clone(),
+                desk_stage_id: None,
+                source_kind: WorkItemArtifactSourceKind::Artifact,
+                title: "Post-completion artifact".to_string(),
+                relative_path: "docs/late.md".to_string(),
+                source_member_id: None,
+            })
+            .await
+            .expect_err("completed item must reject new deliverables")
+            .code,
+        "invalid_argument"
+    );
+
+    // Reopening Completed -> ChangesRequested without a note clears the old approval note,
+    // and add_artifact rejects a nonexistent desk_stage_id with not_found.
+    let reopened = service
+        .transition_work_item(TransitionWorkItemRequest {
+            work_item_id: item.id.clone(),
+            target_status: WorkItemStatus::ChangesRequested,
+            approval_note: None,
+        })
+        .await
+        .expect("reopen without note");
+    assert_eq!(reopened.approval_note, None);
+    assert_eq!(
+        service
+            .add_artifact(AddWorkItemArtifactRequest {
+                work_item_id: item.id.clone(),
+                desk_stage_id: Some("nonexistent-stage-id".to_string()),
+                source_kind: WorkItemArtifactSourceKind::Artifact,
+                title: "Bad stage".to_string(),
+                relative_path: "docs/bad.md".to_string(),
+                source_member_id: None,
+            })
+            .await
+            .expect_err("nonexistent desk_stage_id on add_artifact must fail")
+            .code,
+        "not_found"
+    );
+}
+
+#[tokio::test]
+async fn mixed_sqlite_and_rfc3339_timestamps_sort_accurately() {
+    let pool = setup_pool().await;
+    let service = OperationsDeskService::new(pool.clone());
+    let project_uuid = Uuid::new_v4();
+    let workspace_id = Uuid::new_v4();
+    let legacy_session_id = Uuid::new_v4();
+
+    seed_project_workspace_session(
+        &pool,
+        project_uuid,
+        workspace_id,
+        legacy_session_id,
+        "较新的历史会话",
+        "todo",
+    )
+    .await;
+    // SQLite space-separated timestamp at 12:00:00 should sort NEWER than native RFC3339 at 10:00:00.
+    sqlx::query("UPDATE sessions SET updated_at = '2026-12-06 12:00:00.000' WHERE id = ?")
+        .bind(legacy_session_id)
+        .execute(&pool)
+        .await
+        .expect("set legacy updated_at");
+
+    let native = service
+        .create_work_item(CreateWorkItemRequest {
+            project_id: project_uuid.to_string(),
+            title: "较早的原生任务单".to_string(),
+            summary: String::new(),
+            desk_stage_id: None,
+            created_by: None,
+            initial_member_ids: Vec::new(),
+            auto_activate: false,
+        })
+        .await
+        .expect("create native item");
+    sqlx::query("UPDATE work_items SET updated_at = '2026-12-06T10:00:00.000Z' WHERE id = ?")
+        .bind(&native.id)
+        .execute(&pool)
+        .await
+        .expect("set native updated_at");
+
+    let snap = service
+        .get_snapshot(&project_uuid.to_string(), false)
+        .await
+        .expect("load snapshot");
+    assert_eq!(snap.items.len(), 2);
+    assert_eq!(snap.items[0].title, "较新的历史会话");
+    assert_eq!(snap.items[1].title, "较早的原生任务单");
 }

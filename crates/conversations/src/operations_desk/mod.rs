@@ -292,9 +292,12 @@ impl OperationsDeskService {
         let canonical_project_id = normalize_project_id(project_id)?;
         let include_archived =
             include_archived || matches!(status_filter, Some(WorkItemStatus::Archived));
-        let mut items =
-            queries::load_project_work_items(&self.read_pool, &canonical_project_id, include_archived)
-                .await?;
+        let mut items = queries::load_project_work_items(
+            &self.read_pool,
+            &canonical_project_id,
+            include_archived,
+        )
+        .await?;
         if let Some(status) = status_filter {
             items.retain(|item| item.status == status);
         }
@@ -333,6 +336,9 @@ impl OperationsDeskService {
         let work_item_id = Uuid::new_v4().to_string();
         let now = now_utc_iso();
         let mut tx = self.write_pool.begin().await.map_err(db_err)?;
+        if let Some(stage_id) = desk_stage_id.as_deref() {
+            verify_desk_stage_project_isolation_in_tx(&mut tx, stage_id, &project_id).await?;
+        }
 
         // A work item born `active` has by definition already started.
         let started_at = if status == WorkItemStatus::Active {
@@ -411,44 +417,18 @@ impl OperationsDeskService {
         validate_work_item_transition(current_status, req.target_status)?;
 
         let now = now_utc_iso();
-        if let Some(note) = &approval_note {
-            sqlx::query(
-                "UPDATE work_items
-                 SET status = ?, approval_note = ?, updated_at = ?
-                 WHERE id = ?",
-            )
-            .bind(req.target_status.as_str())
-            .bind(note)
-            .bind(&now)
-            .bind(&work_item_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(db_err)?;
-        } else if req.target_status == WorkItemStatus::Active {
-            sqlx::query(
-                "UPDATE work_items
-                 SET status = ?, approval_note = NULL, updated_at = ?
-                 WHERE id = ?",
-            )
-            .bind(req.target_status.as_str())
-            .bind(&now)
-            .bind(&work_item_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(db_err)?;
-        } else {
-            sqlx::query(
-                "UPDATE work_items
-                 SET status = ?, updated_at = ?
-                 WHERE id = ?",
-            )
-            .bind(req.target_status.as_str())
-            .bind(&now)
-            .bind(&work_item_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(db_err)?;
-        }
+        sqlx::query(
+            "UPDATE work_items
+             SET status = ?, approval_note = ?, updated_at = ?
+             WHERE id = ?",
+        )
+        .bind(req.target_status.as_str())
+        .bind(&approval_note)
+        .bind(&now)
+        .bind(&work_item_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
 
         // Gantt timing hooks: `started_at` freezes the first activation and
         // `completed_at` tracks the latest delivery (cleared again when the boss
@@ -640,7 +620,10 @@ impl OperationsDeskService {
         let mut tx = self.write_pool.begin().await.map_err(db_err)?;
         let (work_item_id, item_project_id) =
             self.materialize_or_find_in_tx(&mut tx, &raw_id).await?;
-        ensure_work_item_mutable_in_tx(&mut tx, &work_item_id).await?;
+        ensure_work_item_accepts_artifacts_in_tx(&mut tx, &work_item_id).await?;
+        if let Some(stage_id) = desk_stage_id.as_deref() {
+            verify_desk_stage_project_isolation_in_tx(&mut tx, stage_id, &item_project_id).await?;
+        }
 
         if let Some(member_id) = &source_member_id {
             let member_project: Option<Option<String>> = sqlx::query_scalar(
@@ -656,7 +639,11 @@ impl OperationsDeskService {
                     "source Bot '{member_id}' does not exist"
                 )));
             };
-            verify_member_project_isolation(member_id, member_project.as_deref(), &item_project_id)?;
+            verify_member_project_isolation(
+                member_id,
+                member_project.as_deref(),
+                &item_project_id,
+            )?;
         }
 
         let artifact_id = Uuid::new_v4().to_string();
@@ -872,7 +859,7 @@ impl OperationsDeskService {
                  FROM sessions s
                  LEFT JOIN workspaces w ON w.id = s.workspace_id
                  LEFT JOIN tasks t ON t.id = w.task_id
-                 WHERE s.id = ?
+                 WHERE s.id = ? AND s.deleted_at IS NULL
                  LIMIT 1",
             )
             .bind(session_uuid)
@@ -881,9 +868,7 @@ impl OperationsDeskService {
             .map_err(db_err)?;
 
             let row = row.ok_or_else(|| {
-                OperationsDeskError::not_found(format!(
-                    "legacy session '{legacy_uuid}' not found"
-                ))
+                OperationsDeskError::not_found(format!("legacy session '{legacy_uuid}' not found"))
             })?;
             let project_id = row
                 .project_id
@@ -962,15 +947,60 @@ async fn ensure_work_item_mutable_in_tx(
     tx: &mut Transaction<'_, Sqlite>,
     work_item_id: &str,
 ) -> Result<(), OperationsDeskError> {
-    let status: String =
-        sqlx::query_scalar("SELECT status FROM work_items WHERE id = ? LIMIT 1")
-            .bind(work_item_id)
-            .fetch_one(&mut **tx)
-            .await
-            .map_err(db_err)?;
+    let status: String = sqlx::query_scalar("SELECT status FROM work_items WHERE id = ? LIMIT 1")
+        .bind(work_item_id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(db_err)?;
     if status == WorkItemStatus::Archived.as_str() {
         return Err(OperationsDeskError::invalid_argument(format!(
             "work item '{work_item_id}' is archived; restore it to 'queued' before assigning Bots or attaching deliverables"
+        )));
+    }
+    Ok(())
+}
+
+async fn ensure_work_item_accepts_artifacts_in_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    work_item_id: &str,
+) -> Result<(), OperationsDeskError> {
+    let status: String = sqlx::query_scalar("SELECT status FROM work_items WHERE id = ? LIMIT 1")
+        .bind(work_item_id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(db_err)?;
+    if status == WorkItemStatus::Archived.as_str() {
+        return Err(OperationsDeskError::invalid_argument(format!(
+            "work item '{work_item_id}' is archived; restore it to 'queued' before attaching deliverables"
+        )));
+    }
+    if status == WorkItemStatus::Completed.as_str() {
+        return Err(OperationsDeskError::invalid_argument(format!(
+            "work item '{work_item_id}' is already completed; reopen it to 'changes_requested' before attaching new deliverables"
+        )));
+    }
+    Ok(())
+}
+
+async fn verify_desk_stage_project_isolation_in_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    desk_stage_id: &str,
+    target_project_id: &str,
+) -> Result<(), OperationsDeskError> {
+    let stage_project: String =
+        sqlx::query_scalar("SELECT project_id FROM desk_stages WHERE id = ? LIMIT 1")
+            .bind(desk_stage_id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(db_err)?
+            .ok_or_else(|| {
+                OperationsDeskError::not_found(format!("desk_stage '{desk_stage_id}' not found"))
+            })?;
+    let canonical_stage_project = normalize_project_id(&stage_project)?;
+    let canonical_target_project = normalize_project_id(target_project_id)?;
+    if canonical_stage_project != canonical_target_project {
+        return Err(OperationsDeskError::invalid_argument(format!(
+            "desk_stage '{desk_stage_id}' belongs to project '{canonical_stage_project}' and cannot be attached to project '{canonical_target_project}'"
         )));
     }
     Ok(())

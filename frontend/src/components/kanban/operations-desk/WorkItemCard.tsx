@@ -295,7 +295,7 @@ export function WorkItemCard({
             )}
           </span>
 
-          {item.status !== 'archived' ? (
+          {item.status !== 'archived' && item.status !== 'completed' ? (
             <button
               type="button"
               disabled={isMutating}

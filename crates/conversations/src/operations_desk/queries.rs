@@ -40,6 +40,8 @@ struct WorkItemAssignmentRow {
     member_name: Option<String>,
     member_avatar: Option<String>,
     member_department: Option<String>,
+    member_project_id: Option<String>,
+    member_write_access: Option<String>,
     conversation_id: Option<String>,
     workspace_id: Option<String>,
     override_skills_json: String,
@@ -121,7 +123,37 @@ pub(super) fn summarize_artifacts(artifacts: &[WorkItemArtifactView]) -> WorkIte
     summary
 }
 
+fn assignment_matches_project(row: &WorkItemAssignmentRow, work_item_project_id: &str) -> bool {
+    let Some(member_project) = row
+        .member_project_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        return true;
+    };
+    let canonical_member = normalize_project_id(member_project).ok();
+    let canonical_item = normalize_project_id(work_item_project_id).ok();
+    canonical_member == canonical_item
+}
+
 fn row_into_assignment_view(row: WorkItemAssignmentRow) -> WorkItemAssignmentView {
+    // Fail closed to read_only if persisted assignment OR live member row is locked read_only,
+    // missing (deleted member), or contains an unrecognized write_access value.
+    let assignment_write_access =
+        WriteAccess::parse(&row.write_access).unwrap_or(WriteAccess::ReadOnly);
+    let member_locked_read_only = match row.member_write_access.as_deref() {
+        Some(raw) => {
+            WriteAccess::parse(raw).unwrap_or(WriteAccess::ReadOnly) == WriteAccess::ReadOnly
+        }
+        None => true,
+    };
+    let effective_write_access = if member_locked_read_only {
+        WriteAccess::ReadOnly
+    } else {
+        assignment_write_access
+    };
+
     WorkItemAssignmentView {
         id: row.id,
         work_item_id: row.work_item_id,
@@ -137,8 +169,7 @@ fn row_into_assignment_view(row: WorkItemAssignmentRow) -> WorkItemAssignmentVie
         workspace_id: row.workspace_id,
         override_skills: parse_json_string_vec(&row.override_skills_json),
         override_mcps: parse_json_string_vec(&row.override_mcps_json),
-        // Fail closed to read_only if persisted column contains unrecognized value.
-        write_access: WriteAccess::parse(&row.write_access).unwrap_or(WriteAccess::ReadOnly),
+        write_access: effective_write_access,
         claim_state: AssignmentClaimState::parse(&row.claim_state)
             .unwrap_or(AssignmentClaimState::Claimed),
         created_at: row.created_at,
@@ -164,12 +195,31 @@ fn row_into_artifact_view(row: WorkItemArtifactRow) -> WorkItemArtifactView {
     }
 }
 
+fn normalize_sort_timestamp(raw: &str) -> std::borrow::Cow<'_, str> {
+    // SQLite `datetime('now', 'subsec')` uses a space separator (`YYYY-MM-DD HH:MM:SS`),
+    // while native rows use RFC3339 (`YYYY-MM-DDTHH:MM:SS.sssZ`). Normalize index 10 so
+    // same-day legacy sessions sort accurately beside native RFC3339 rows.
+    let bytes = raw.as_bytes();
+    if bytes.len() >= 19 && bytes[4] == b'-' && bytes[7] == b'-' && bytes[10] == b' ' {
+        let mut owned = raw.to_string();
+        owned.replace_range(10..11, "T");
+        return std::borrow::Cow::Owned(owned);
+    }
+    std::borrow::Cow::Borrowed(raw)
+}
+
 fn sort_work_items(items: &mut [WorkItemView]) {
     items.sort_by(|a, b| {
         status_display_rank(a.status)
             .cmp(&status_display_rank(b.status))
-            .then_with(|| b.updated_at.cmp(&a.updated_at))
-            .then_with(|| a.created_at.cmp(&b.created_at))
+            .then_with(|| {
+                normalize_sort_timestamp(&b.updated_at)
+                    .cmp(&normalize_sort_timestamp(&a.updated_at))
+            })
+            .then_with(|| {
+                normalize_sort_timestamp(&a.created_at)
+                    .cmp(&normalize_sort_timestamp(&b.created_at))
+            })
             .then_with(|| a.id.cmp(&b.id))
     });
 }
@@ -187,10 +237,7 @@ pub(super) async fn load_snapshot(
         .iter()
         .filter(|item| item.status == WorkItemStatus::PendingApproval)
         .count() as u32;
-    let legacy_session_count = items
-        .iter()
-        .filter(|item| item.is_legacy_projected)
-        .count() as u32;
+    let legacy_session_count = items.iter().filter(|item| item.is_legacy_projected).count() as u32;
 
     Ok(OperationsDeskSnapshot {
         project_id: canonical_project_id,
@@ -320,7 +367,8 @@ pub(super) async fn load_project_work_items(
              FROM sessions s
              LEFT JOIN workspaces w ON w.id = s.workspace_id
              LEFT JOIN tasks t ON t.id = w.task_id
-             WHERE w.project_id = ? OR t.project_id = ?
+             WHERE (w.project_id = ? OR t.project_id = ?)
+               AND s.deleted_at IS NULL
              ORDER BY s.updated_at DESC",
         )
         .bind(project_uuid)
@@ -382,6 +430,8 @@ async fn load_project_assignments(
             m.name AS member_name,
             m.avatar AS member_avatar,
             m.department AS member_department,
+            m.project_id AS member_project_id,
+            m.write_access AS member_write_access,
             a.conversation_id AS conversation_id,
             a.workspace_id AS workspace_id,
             a.override_skills_json AS override_skills_json,
@@ -404,6 +454,9 @@ async fn load_project_assignments(
     let mut grouped: HashMap<String, Vec<WorkItemAssignmentView>> = HashMap::new();
     for row in rows {
         if row.claim_state == AssignmentClaimState::Released.as_str() {
+            continue;
+        }
+        if !assignment_matches_project(&row, project_id) {
             continue;
         }
         let view = row_into_assignment_view(row);
@@ -470,8 +523,8 @@ pub(super) async fn load_persisted_work_item(
     .await
     .map_err(db_err)?;
 
-    let row = row
-        .ok_or_else(|| OperationsDeskError::not_found(format!("work item '{id}' not found")))?;
+    let row =
+        row.ok_or_else(|| OperationsDeskError::not_found(format!("work item '{id}' not found")))?;
 
     let assignment_rows: Vec<WorkItemAssignmentRow> = sqlx::query_as(
         "SELECT
@@ -481,6 +534,8 @@ pub(super) async fn load_persisted_work_item(
             m.name AS member_name,
             m.avatar AS member_avatar,
             m.department AS member_department,
+            m.project_id AS member_project_id,
+            m.write_access AS member_write_access,
             a.conversation_id AS conversation_id,
             a.workspace_id AS workspace_id,
             a.override_skills_json AS override_skills_json,
@@ -501,7 +556,10 @@ pub(super) async fn load_persisted_work_item(
 
     let assignments: Vec<WorkItemAssignmentView> = assignment_rows
         .into_iter()
-        .filter(|a| a.claim_state != AssignmentClaimState::Released.as_str())
+        .filter(|a| {
+            a.claim_state != AssignmentClaimState::Released.as_str()
+                && assignment_matches_project(a, &row.project_id)
+        })
         .map(row_into_assignment_view)
         .collect();
 
@@ -528,8 +586,10 @@ pub(super) async fn load_persisted_work_item(
     .await
     .map_err(db_err)?;
 
-    let artifacts: Vec<WorkItemArtifactView> =
-        artifact_rows.into_iter().map(row_into_artifact_view).collect();
+    let artifacts: Vec<WorkItemArtifactView> = artifact_rows
+        .into_iter()
+        .map(row_into_artifact_view)
+        .collect();
     let artifact_summary = summarize_artifacts(&artifacts);
     let status = WorkItemStatus::parse(&row.status).ok_or_else(|| {
         OperationsDeskError::internal(format!(
@@ -591,7 +651,7 @@ async fn load_virtual_legacy_session(
          FROM sessions s
          LEFT JOIN workspaces w ON w.id = s.workspace_id
          LEFT JOIN tasks t ON t.id = w.task_id
-         WHERE s.id = ?
+         WHERE s.id = ? AND s.deleted_at IS NULL
          LIMIT 1",
     )
     .bind(session_uuid)

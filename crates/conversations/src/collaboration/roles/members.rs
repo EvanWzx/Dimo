@@ -19,9 +19,9 @@ mod session_config;
 
 use activity::{attach_member_activities, attach_space_member_activities};
 pub use host_ops::*;
-pub use lifecycle::*;
 #[cfg(test)]
 pub(crate) use lifecycle::member_disconnect_conversation_ids;
+pub use lifecycle::*;
 pub use roster::*;
 pub use session_config::*;
 
@@ -830,14 +830,12 @@ pub async fn set_member_write_access(
     member_id: &str,
     access: MemberWriteAccess,
 ) -> Result<(), CollaborationError> {
-    let updated = sqlx::query("UPDATE collaboration_members SET write_access = ? WHERE id = ?")
-        .bind(access.as_str())
-        .bind(member_id)
-        .execute(pool)
-        .await
-        .map_err(db)?;
-    if updated.rows_affected() == 0 {
-        return Err(CollaborationError::new("not_found", "member was not found"));
-    }
+    crate::collaboration::update_member_profile_with_write_access(
+        pool,
+        member_id,
+        crate::collaboration::UpdateMemberProfile::default(),
+        Some(access),
+    )
+    .await?;
     Ok(())
 }

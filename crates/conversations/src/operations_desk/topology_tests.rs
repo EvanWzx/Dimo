@@ -1332,3 +1332,70 @@ async fn stage_status_snapshot_ignores_the_stored_status_column() {
         "stage identity is unaffected by the derivation change"
     );
 }
+
+#[tokio::test]
+async fn topology_pending_artifact_count_ignores_archived_work_items() {
+    let pool = setup_pool().await;
+    let service = OperationsDeskService::new(pool.clone());
+    let project_uuid = Uuid::new_v4();
+    seed_project(&pool, project_uuid, "quant-analysis").await;
+    let project_id = project_uuid.to_string();
+
+    let created = service
+        .create_desk_run(create_run_request(&project_id, "公司 A 量化分析"))
+        .await
+        .expect("create run");
+    let first_stage_id = created.topology.stages[0].id.clone();
+    let first_item_id = created.topology.runs[0].bars[0].work_item_id.clone();
+
+    service
+        .add_artifact(AddWorkItemArtifactRequest {
+            work_item_id: first_item_id.clone(),
+            desk_stage_id: Some(first_stage_id.clone()),
+            source_kind: WorkItemArtifactSourceKind::Artifact,
+            title: "数据文件夹".to_string(),
+            relative_path: "data/raw".to_string(),
+            source_member_id: None,
+        })
+        .await
+        .expect("add pending artifact");
+
+    let before_archive = service.get_topology(&project_id).await.expect("topology");
+    assert_eq!(before_archive.stages[0].pending_artifact_count, 1);
+
+    // Archiving the work item must drop its pending artifact from the active stage badge.
+    service
+        .transition_work_item(TransitionWorkItemRequest {
+            work_item_id: first_item_id,
+            target_status: WorkItemStatus::Archived,
+            approval_note: None,
+        })
+        .await
+        .expect("archive work item");
+
+    let after_archive = service.get_topology(&project_id).await.expect("topology");
+    assert_eq!(after_archive.stages[0].pending_artifact_count, 0);
+    assert_eq!(after_archive.runs[0].bars[0].pending_artifact_count, 0);
+
+    // Even if a legacy/raw pending artifact row sits on a completed item, both
+    // stage and Gantt bar pending counts exclude completed items.
+    let second_item_id = created.topology.runs[0].bars[1].work_item_id.clone();
+    sqlx::query("UPDATE work_items SET status = 'completed' WHERE id = ?")
+        .bind(&second_item_id)
+        .execute(&pool)
+        .await
+        .expect("mark second item completed");
+    sqlx::query(
+        "INSERT INTO work_item_artifacts (id, work_item_id, desk_stage_id, source_kind, title, relative_path, approval_state)
+         VALUES ('raw-pending-completed', ?, ?, 'artifact', 'stale', 'docs/stale.md', 'pending')",
+    )
+    .bind(&second_item_id)
+    .bind(&created.topology.stages[1].id)
+    .execute(&pool)
+    .await
+    .expect("seed raw pending artifact on completed item");
+
+    let after_completed = service.get_topology(&project_id).await.expect("topology");
+    assert_eq!(after_completed.stages[1].pending_artifact_count, 0);
+    assert_eq!(after_completed.runs[0].bars[1].pending_artifact_count, 0);
+}

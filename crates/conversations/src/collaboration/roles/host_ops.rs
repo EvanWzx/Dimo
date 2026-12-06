@@ -947,6 +947,15 @@ pub async fn host_batch_delete_space_items(
             .await
             .map_err(db)?;
             if other_active == 0 {
+                sqlx::query(
+                    "UPDATE work_item_assignments
+                     SET claim_state = 'released', updated_at = datetime('now', 'subsec')
+                     WHERE member_id = ? AND claim_state != 'released'",
+                )
+                .bind(mid)
+                .execute(pool)
+                .await
+                .map_err(db)?;
                 sqlx::query("DELETE FROM collaboration_members WHERE id = ?")
                     .bind(mid)
                     .execute(pool)

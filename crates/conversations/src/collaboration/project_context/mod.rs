@@ -167,13 +167,12 @@ pub async fn resolve_project_id_for_thread(
         return Ok(None);
     }
     if let Some(member_id) = thread_id.strip_prefix("direct:") {
-        let member_project: Option<Option<String>> = sqlx::query_scalar(
-            "SELECT project_id FROM collaboration_members WHERE id = ? LIMIT 1",
-        )
-        .bind(member_id)
-        .fetch_optional(pool)
-        .await
-        .map_err(db)?;
+        let member_project: Option<Option<String>> =
+            sqlx::query_scalar("SELECT project_id FROM collaboration_members WHERE id = ? LIMIT 1")
+                .bind(member_id)
+                .fetch_optional(pool)
+                .await
+                .map_err(db)?;
         if let Some(pid) = member_project
             .flatten()
             .and_then(|s| normalize_project_id(&s).ok())
@@ -222,13 +221,12 @@ pub async fn resolve_project_id_for_conversation(
     conversation_id: Uuid,
 ) -> Result<Option<String>, CollaborationError> {
     if let Some(binding) = seat_binding(pool, conversation_id).await? {
-        let member_project: Option<Option<String>> = sqlx::query_scalar(
-            "SELECT project_id FROM collaboration_members WHERE id = ? LIMIT 1",
-        )
-        .bind(&binding.member_id)
-        .fetch_optional(pool)
-        .await
-        .map_err(db)?;
+        let member_project: Option<Option<String>> =
+            sqlx::query_scalar("SELECT project_id FROM collaboration_members WHERE id = ? LIMIT 1")
+                .bind(&binding.member_id)
+                .fetch_optional(pool)
+                .await
+                .map_err(db)?;
         if let Some(pid) = member_project
             .flatten()
             .and_then(|s| normalize_project_id(&s).ok())
@@ -765,6 +763,36 @@ pub async fn update_member_profile_with_write_access(
     .await
     .map_err(db)?;
 
+    if write_access == WriteAccess::ReadOnly {
+        sqlx::query(
+            "UPDATE work_item_assignments
+             SET write_access = 'read_only', updated_at = datetime('now', 'subsec')
+             WHERE member_id = ?
+               AND claim_state != 'released'
+               AND write_access != 'read_only'",
+        )
+        .bind(member_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+    }
+    if let Some(ref bound_project_id) = project_id {
+        // Rebinding a Bot to a specific project immediately releases any active
+        // assignments on work items belonging to other projects.
+        sqlx::query(
+            "UPDATE work_item_assignments
+             SET claim_state = 'released', updated_at = datetime('now', 'subsec')
+             WHERE member_id = ?
+               AND claim_state != 'released'
+               AND work_item_id IN (SELECT id FROM work_items WHERE project_id != ?)",
+        )
+        .bind(member_id)
+        .bind(bound_project_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+    }
+
     invalidate_member_prompt_injections_in_tx(&mut tx, member_id).await?;
     let updated = load_member_profile_in_tx(&mut tx, member_id).await?;
     tx.commit().await.map_err(db)?;
@@ -866,12 +894,18 @@ fn format_layer_3_loadout(
                 .to_string(),
         );
     } else {
-        lines.push(format!("- 写入权限（WriteAccess）：{}", write_access.as_str()));
+        lines.push(format!(
+            "- 写入权限（WriteAccess）：{}",
+            write_access.as_str()
+        ));
     }
     if !domain_pack_summaries.is_empty() {
         lines.push("- 挂载领域包（DomainPack · L0/L1 渐进披露索引，按需查详细清单）：".to_string());
         for pack in domain_pack_summaries {
-            let mut parts = vec![format!("{}（{}）：{}", pack.title, pack.id, pack.summary_l0)];
+            let mut parts = vec![format!(
+                "{}（{}）：{}",
+                pack.title, pack.id, pack.summary_l0
+            )];
             if let Some(trigger) = pack
                 .trigger_hint_l1
                 .as_deref()
@@ -992,8 +1026,8 @@ pub fn assemble_five_layer_context(
         .unwrap_or_default()
         .to_string();
 
-    let make_layer = |layer: u8, key: &str, title: &str, content: &str, exportable: bool| {
-        ContextLayerPreview {
+    let make_layer =
+        |layer: u8, key: &str, title: &str, content: &str, exportable: bool| ContextLayerPreview {
             layer,
             key: key.to_string(),
             title: title.to_string(),
@@ -1001,11 +1035,16 @@ pub fn assemble_five_layer_context(
             exportable,
             char_count: content.chars().count().min(u32::MAX as usize) as u32,
             estimated_tokens: estimate_tokens(content),
-        }
-    };
+        };
 
     let layers = vec![
-        make_layer(1, "role", "Layer 1 · 岗位职责 (Role)", &layer1_content, true),
+        make_layer(
+            1,
+            "role",
+            "Layer 1 · 岗位职责 (Role)",
+            &layer1_content,
+            true,
+        ),
         make_layer(
             2,
             "desk_stage",
@@ -1105,10 +1144,8 @@ pub async fn assemble_conversation_prompt_layers(
         crate::asset_registry::resolve_domain_pack_summaries(pool, &merged_domain_packs)
             .await
             .unwrap_or_default();
-    let active_domain_pack_ids: Vec<String> = domain_pack_summaries
-        .iter()
-        .map(|s| s.id.clone())
-        .collect();
+    let active_domain_pack_ids: Vec<String> =
+        domain_pack_summaries.iter().map(|s| s.id.clone()).collect();
 
     let (_, assembled) = assemble_five_layer_context(FiveLayerContextInput {
         role_persona,
@@ -1236,10 +1273,8 @@ pub async fn preview_member_five_layer_context(
         crate::asset_registry::resolve_domain_pack_summaries(pool, &merged_domain_packs)
             .await
             .unwrap_or_default();
-    let active_domain_pack_ids: Vec<String> = domain_pack_summaries
-        .iter()
-        .map(|s| s.id.clone())
-        .collect();
+    let active_domain_pack_ids: Vec<String> =
+        domain_pack_summaries.iter().map(|s| s.id.clone()).collect();
 
     let (layers, assembled_prompt) = assemble_five_layer_context(FiveLayerContextInput {
         role_persona: role_persona.as_deref(),

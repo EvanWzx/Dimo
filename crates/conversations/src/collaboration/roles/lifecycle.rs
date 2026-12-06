@@ -483,6 +483,14 @@ pub async fn delete_space_member(
             .bind(&direct_thread_id)
             .execute(&mut *conn)
             .await?;
+        sqlx::query(
+            "UPDATE work_item_assignments
+             SET claim_state = 'released', updated_at = datetime('now', 'subsec')
+             WHERE member_id = ? AND claim_state != 'released'",
+        )
+        .bind(&identity_member_id)
+        .execute(&mut *conn)
+        .await?;
         sqlx::query("DELETE FROM collaboration_members WHERE id = ?")
             .bind(&identity_member_id)
             .execute(&mut *conn)

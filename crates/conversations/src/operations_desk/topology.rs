@@ -289,6 +289,7 @@ async fn load_pending_artifacts_by_stage(
          JOIN work_items wi ON wi.id = art.work_item_id
          WHERE wi.project_id = ?
            AND wi.desk_stage_id IS NOT NULL
+           AND wi.status NOT IN ('completed', 'archived')
            AND art.approval_state = 'pending'
          GROUP BY wi.desk_stage_id",
     )
@@ -381,7 +382,9 @@ async fn load_gantt_runs(
          FROM work_item_artifacts art
          JOIN work_items wi ON wi.id = art.work_item_id
          JOIN desk_runs dr ON dr.id = wi.desk_run_id
-         WHERE dr.project_id = ? AND art.approval_state = 'pending'
+         WHERE dr.project_id = ?
+           AND wi.status NOT IN ('completed', 'archived')
+           AND art.approval_state = 'pending'
          GROUP BY art.work_item_id",
     )
     .bind(project_id)
