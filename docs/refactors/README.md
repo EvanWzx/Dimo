@@ -11,7 +11,8 @@
 3. **产品需求与范围边界**：[`01-requirements.md`](01-requirements.md) — 明确保留面 vs 改造面、`U1..U9` 用户场景与 7 大功能缺口。
 4. **系统架构与演进路线**：[`03-architecture.md`](03-architecture.md) — 四层架构全景图、三大工作面与 `I5`–`I6` 核心接口契约、SQLite 最小切口、上下文装配管道与分阶段落地计划。
 5. **逐轮最小迭代与验收门禁**：[`04-iteration-plan.md`](04-iteration-plan.md) — `I0`–`I10` 一轮一 Commit 拆解、防返工预留契约、自动化测试、实机截图门禁与人工验收标准。
-6. **Dimo 基线不变量**：[`AGENTS.md`](../../AGENTS.md)、[`CONTEXT.md`](../../CONTEXT.md)、[`docs/architecture.md`](../architecture.md)。
+6. **当前 I5→I6 交界事实**：[`05-i5-i6-handoff.md`](05-i5-i6-handoff.md) — 已提交边界、未封板原因、未提交 WIP 风险与下一步顺序；开始 I6 前必读。
+7. **Dimo 基线不变量**：[`AGENTS.md`](../../AGENTS.md)、[`CONTEXT.md`](../../CONTEXT.md)、[`docs/architecture.md`](../architecture.md)。
 
 ---
 
@@ -36,3 +37,4 @@
 | [`02-domain-design.md`](02-domain-design.md) | 复用优先的权威术语表（15 项复用 + 8 项新增）、严禁别名清单、锁定枚举与自检清单 |
 | [`03-architecture.md`](03-architecture.md) | 端到端架构全景图（`U1..U9`）、三大工作面与 `I5`–`I6` 详细契约、数据模型演进、上下文装配与脱敏管道、分阶段落地计划 |
 | [`04-iteration-plan.md`](04-iteration-plan.md) | `I0`–`I10` 最小迭代拆分（1 Iteration = 1 Commit）、依赖图、防返工契约、自动化测试、实机截图门禁与人工验收标准 |
+| [`05-i5-i6-handoff.md`](05-i5-i6-handoff.md) | 当前 I5→I6 交界事实、未提交 WIP 警示、封板前剩余门禁与 I6 勘察约束 |

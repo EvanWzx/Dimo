@@ -91,6 +91,7 @@ Read only the smallest set of files matching your task:
 | [`docs/refactors/02-domain-design.md`](refactors/02-domain-design.md) | Reuse-first ubiquitous language (15 reused Dimo terms + 8 new terms), locked enum values, forbidden aliases, and review checklist. |
 | [`docs/refactors/03-architecture.md`](refactors/03-architecture.md) | End-to-end architecture diagram (`U1`–`U9`), three-surface & `I5`–`I6` contracts, 3 minimal kernel cuts, 5-layer context assembly, SQLite evolution, and Phase 1–3 delivery gates. |
 | [`docs/refactors/04-iteration-plan.md`](refactors/04-iteration-plan.md) | Strictly monotonic `I0`–`I10` minimal iterations (1 iteration = 1 commit), forward-compatible anti-rework contracts, automated test commands, and manual acceptance criteria. |
+| [`docs/refactors/05-i5-i6-handoff.md`](refactors/05-i5-i6-handoff.md) | Current I5→I6 boundary: committed baseline, unsealed I5 gate state, uncommitted WIP warnings, and required next-step order. |
 
 ### Plugin Platform v4 (`docs/plugins/`)
 
