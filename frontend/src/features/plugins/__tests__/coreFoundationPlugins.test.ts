@@ -178,18 +178,40 @@ describe('System Bundle (coreFoundationPlugins) lifecycle & EffectScope isolatio
       slashCommandRegistry.get('dimo.webui.conversation:clear')?.pluginId
     ).toBe('dimo.webui.conversation');
 
-    // 5. Domain-specific Settings Pages split across core plugins
+    // 5. Agent / Skills / MCP are workspace config panels (ADR-0069 `app.panel`),
+    //    not Settings pages: the owning core plugin registers the Dockview panel.
+    const expectedConfigPanelOwners: ReadonlyArray<[string, string]> = [
+      [PANEL_IDS.AGENT_CONFIG, 'dimo.core.agent-runtime'],
+      [PANEL_IDS.SKILLS_CONFIG, 'dimo.core.skills'],
+      [PANEL_IDS.ASSET_PACKAGES, 'dimo.core.skills'],
+      [PANEL_IDS.MCP_CONFIG, 'dimo.core.mcp'],
+    ];
+    for (const [panelId, expectedOwner] of expectedConfigPanelOwners) {
+      expect(
+        panelRegistry.get(panelId)?.pluginId,
+        `Workspace panel ${panelId} should be owned by ${expectedOwner}`
+      ).toBe(expectedOwner);
+    }
+    for (const removedPageId of [
+      'builtin:/settings/agents',
+      'builtin:/settings/skills',
+      'builtin:/settings/mcp',
+    ]) {
+      expect(
+        settingsPageRegistry.has(removedPageId),
+        `${removedPageId} is no longer a Settings page`
+      ).toBe(false);
+    }
+
+    // 6. Domain-specific Settings Pages split across core plugins
     const expectedSettingsPageOwners: ReadonlyArray<[string, string]> = [
       ['builtin:/plugins', 'dimo.core.plugin-manager'],
       ['builtin:/settings/logs', 'dimo.core.hmr'],
       ['builtin:/settings/general', 'dimo.core.settings'],
       ['builtin:/settings/system', 'dimo.core.settings'],
       ['builtin:/settings/credentials', 'dimo.core.credentials'],
-      ['builtin:/settings/agents', 'dimo.core.agent-runtime'],
       ['builtin:/settings/web-service', 'dimo.core.session'],
       ['builtin:/settings/models', 'dimo.core.llm-providers'],
-      ['builtin:/settings/skills', 'dimo.core.skills'],
-      ['builtin:/settings/mcp', 'dimo.core.mcp'],
       ['builtin:/settings/subagents', 'dimo.core.delegation'],
       ['builtin:/settings/compaction', 'dimo.core.compaction'],
       ['builtin:/settings/approval', 'dimo.core.approval'],
@@ -209,7 +231,7 @@ describe('System Bundle (coreFoundationPlugins) lifecycle & EffectScope isolatio
       false
     );
 
-    // 6. dimo.webui.theme
+    // 7. dimo.webui.theme
     const themeService = serviceContainer.get<{
       listThemes: () => readonly unknown[];
       toggleTheme: () => void;
@@ -217,7 +239,7 @@ describe('System Bundle (coreFoundationPlugins) lifecycle & EffectScope isolatio
     expect(typeof themeService?.listThemes).toBe('function');
     expect(typeof themeService?.toggleTheme).toBe('function');
 
-    // 7. dimo.webui.layout owns welcome & logs panels, NOT notes (notes belongs to dimo.notes)
+    // 8. dimo.webui.layout owns welcome & logs panels, NOT notes (notes belongs to dimo.notes)
     expect(panelRegistry.get(PANEL_IDS.WELCOME)?.pluginId).toBe(
       'dimo.webui.layout'
     );
@@ -226,7 +248,7 @@ describe('System Bundle (coreFoundationPlugins) lifecycle & EffectScope isolatio
     );
     expect(panelRegistry.has(PANEL_IDS.NOTES)).toBe(false);
 
-    // 8. dimo.core.approval owns browser-eval-confirm overlay; dimo.core.delegation owns collaboration tab view
+    // 9. dimo.core.approval owns browser-eval-confirm overlay; dimo.core.delegation owns collaboration tab view
     expect(overlayRegistry.get('browser-eval-confirm')?.pluginId).toBe(
       'dimo.core.approval'
     );

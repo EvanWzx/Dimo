@@ -116,7 +116,10 @@ import {
   registerBuiltinKanbanViews,
 } from '@/lib/kanbanViewCatalog';
 import { PluginSettingsPage } from '@/pages/settings/PluginSettingsPage';
-import { registerBuiltinSettingsPages } from '@/pages/settings/SettingsLayout';
+import {
+  registerBuiltinSettingsPages,
+  SETTINGS_NAV_GROUPS,
+} from '@/pages/settings/SettingsLayout';
 import { useSearchStore } from '@/stores/useSearchStore';
 
 describe('Phase 2: Host Shell Dogfooding + Tier-0/Tier-1 Single-File Loader + New Registries', () => {
@@ -164,11 +167,24 @@ describe('Phase 2: Host Shell Dogfooding + Tier-0/Tier-1 Single-File Loader + Ne
     ]);
 
     const settingsPages = settingsPageRegistry.getAll();
-    expect(settingsPages.length).toBeGreaterThanOrEqual(15);
+    // Derived from the nav catalog: every nav item is a built-in settings page.
+    // Agent / Skill / MCP are workspace config panels since I0, not settings pages.
+    const expectedSettingsPageCount = SETTINGS_NAV_GROUPS.reduce(
+      (total, group) => total + group.items.length,
+      0
+    );
+    expect(settingsPages.length).toBe(expectedSettingsPageCount);
     expect(settingsPages.some((p) => p.path === '/settings/general')).toBe(
       true
     );
     expect(settingsPages.some((p) => p.path === '/plugins')).toBe(true);
+    for (const removedPath of [
+      '/settings/agents',
+      '/settings/skills',
+      '/settings/mcp',
+    ]) {
+      expect(settingsPages.some((p) => p.path === removedPath)).toBe(false);
+    }
 
     const commands = commandRegistry.getAll();
     expect(commands.length).toBe(BUILTIN_PALETTE_COMMANDS.length);
