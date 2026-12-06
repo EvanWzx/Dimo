@@ -248,21 +248,21 @@ pub async fn resolve_project_id_for_conversation(
     }
 }
 
+/// Column tuple of the `project_contexts` projection, in `SELECT` order.
+type ProjectContextRow = (
+    Option<String>,
+    String,
+    String,
+    String,
+    Option<String>,
+    String,
+);
+
 async fn load_project_context_in_tx(
     tx: &mut Transaction<'_, Sqlite>,
     project_id: &str,
 ) -> Result<ProjectContextView, CollaborationError> {
-    let row = sqlx::query_as::<
-        _,
-        (
-            Option<String>,
-            String,
-            String,
-            String,
-            Option<String>,
-            String,
-        ),
-    >(
+    let row = sqlx::query_as::<_, ProjectContextRow>(
         r#"SELECT flow_blueprint_ref,
                   mounted_domain_packs_json,
                   constitution_paths_json,
@@ -283,14 +283,7 @@ async fn load_project_context_in_tx(
 
 fn project_context_from_row(
     project_id: &str,
-    row: Option<(
-        Option<String>,
-        String,
-        String,
-        String,
-        Option<String>,
-        String,
-    )>,
+    row: Option<ProjectContextRow>,
 ) -> ProjectContextView {
     match row {
         Some((
@@ -328,17 +321,7 @@ pub async fn load_project_context(
     project_id: &str,
 ) -> Result<ProjectContextView, CollaborationError> {
     let project_id = normalize_project_id(project_id)?;
-    let row = sqlx::query_as::<
-        _,
-        (
-            Option<String>,
-            String,
-            String,
-            String,
-            Option<String>,
-            String,
-        ),
-    >(
+    let row = sqlx::query_as::<_, ProjectContextRow>(
         r#"SELECT flow_blueprint_ref,
                   mounted_domain_packs_json,
                   constitution_paths_json,

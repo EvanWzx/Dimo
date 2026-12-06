@@ -228,16 +228,12 @@ async fn session_launch_lock_from_payload(
         })?;
         (program, false)
     };
-    if !allow_runtime_program
-        || !agents::user_agent_extensions::is_virtual_api_advisor_program(&absolute_acp_program)
+    if !agents::user_agent_extensions::is_virtual_api_advisor_program(&absolute_acp_program)
+        && !absolute_acp_program.is_absolute()
     {
-        if !agents::user_agent_extensions::is_virtual_api_advisor_program(&absolute_acp_program)
-            && !absolute_acp_program.is_absolute()
-        {
-            return Err(ConversationServiceError::Internal(
-                "Installation lock ACP component path is not absolute".to_string(),
-            ));
-        }
+        return Err(ConversationServiceError::Internal(
+            "Installation lock ACP component path is not absolute".to_string(),
+        ));
     }
     let acp_version = if used_runtime_fallback {
         payload
@@ -1285,7 +1281,7 @@ mod auto_approve_tests {
 
     use super::*;
 
-    async fn setup_pool() -> SqlitePool {
+    pub(super) async fn setup_pool() -> SqlitePool {
         let options = SqliteConnectOptions::from_str("sqlite::memory:")
             .expect("sqlite options")
             .foreign_keys(false);
@@ -1394,5 +1390,72 @@ mod auto_approve_tests {
             yolo_session.auto_approve_mode,
             agents::AgentAutoApproveMode::Yolo
         );
+    }
+}
+
+#[cfg(test)]
+mod session_launch_lock_guard_tests {
+    use super::{auto_approve_tests::setup_pool, *};
+
+    fn lock_payload(absolute_acp_program: &str) -> LockedLaunchPayload {
+        LockedLaunchPayload {
+            absolute_acp_program: Some(PathBuf::from(absolute_acp_program)),
+            args: Vec::new(),
+            env: BTreeMap::new(),
+            runtime_version: Some("1.0.0".to_string()),
+            acp_version: Some("1.0.0".to_string()),
+        }
+    }
+
+    /// Characterizes the ACP program guard in `session_launch_lock_from_payload`: absolute
+    /// programs and the virtual API advisor program are admitted, any other relative program
+    /// is rejected, and the outcome does not depend on `allow_runtime_program`.
+    #[tokio::test]
+    async fn acp_program_guard_admits_absolute_and_virtual_programs_only() {
+        let pool = setup_pool().await;
+        let agent_id = AgentId::parse("codex").unwrap();
+        let absolute = std::env::current_exe()
+            .expect("current exe")
+            .to_string_lossy()
+            .into_owned();
+
+        for allow_runtime_program in [false, true] {
+            for admitted in [
+                absolute.as_str(),
+                agents::user_agent_extensions::API_ADVISOR_VIRTUAL_PROGRAM,
+            ] {
+                let lock = session_launch_lock_from_payload(
+                    &pool,
+                    &agent_id,
+                    "lock-guard",
+                    lock_payload(admitted),
+                    allow_runtime_program,
+                )
+                .await;
+                assert!(
+                    lock.is_ok(),
+                    "`{admitted}` must be admitted (allow_runtime_program={allow_runtime_program})"
+                );
+            }
+
+            match session_launch_lock_from_payload(
+                &pool,
+                &agent_id,
+                "lock-guard",
+                lock_payload("relative/acp-adapter"),
+                allow_runtime_program,
+            )
+            .await
+            {
+                Err(ConversationServiceError::Internal(message)) => assert_eq!(
+                    message,
+                    "Installation lock ACP component path is not absolute"
+                ),
+                Err(other) => panic!("unexpected error for relative ACP program: {other:?}"),
+                Ok(_) => panic!(
+                    "relative ACP program must be rejected (allow_runtime_program={allow_runtime_program})"
+                ),
+            }
+        }
     }
 }

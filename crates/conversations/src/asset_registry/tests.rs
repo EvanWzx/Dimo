@@ -506,11 +506,11 @@ fn export_sanitizer_never_echoes_raw_secrets_and_blocks_env_and_id_segment_leaks
     // R4/R5 P1: camelCase and compact lowercase secret assignments inside text values + path-adjacent echo.
     for text_leak in [
         format!("dbPassword={raw_pwd}"),
-        format!("accessToken: abcd1234efgh"),
+        "accessToken: abcd1234efgh".to_string(),
         format!("secretKey={raw_pwd}"),
         format!("dbpassword={raw_pwd}"),
         format!("dbpwd={raw_pwd}"),
-        format!("accesstoken: abcd1234efgh"),
+        "accesstoken: abcd1234efgh".to_string(),
         format!("encryptionkey={raw_pwd}"),
         format!("/home/alice/x&dbpassword={raw_pwd}"),
     ] {

@@ -22,6 +22,9 @@ const MAX_ZIP_COMPRESSED_BYTES: usize = 8 * 1024 * 1024;
 const MAX_ZIP_UNCOMPRESSED_TOTAL_BYTES: usize = 16 * 1024 * 1024;
 const MAX_ZIP_ENTRIES: usize = 200;
 
+/// `(folder, sanitized manifest JSON, optional (persona file name, persona text))` per clean package.
+type CleanBundleEntry = (String, String, Option<(String, String)>);
+
 fn kind_dir_name(kind: AssetKind) -> &'static str {
     match kind {
         AssetKind::FlowBlueprint => "flow-blueprints",
@@ -175,7 +178,7 @@ pub async fn export_assets_to_zip(
 
     // Mandatory ExportSanitizer gate across all selected manifests + persona files.
     let mut all_violations = Vec::new();
-    let mut clean_entries: Vec<(String, String, Option<(String, String)>)> = Vec::new();
+    let mut clean_entries: Vec<CleanBundleEntry> = Vec::new();
 
     for pkg in &packages {
         let persona_file_name = serde_json::from_str::<Value>(&pkg.manifest_json)

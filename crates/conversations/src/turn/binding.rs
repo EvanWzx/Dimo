@@ -541,14 +541,13 @@ impl ConversationSessionService {
             remembered_config
                 .retain(|item| agents::is_read_only_config_value(&item.key, &item.value));
         }
-        if remembered_config.iter().any(|item| item.key == "model") {
-            if let Ok(Some(member_cfg)) =
+        if remembered_config.iter().any(|item| item.key == "model")
+            && let Ok(Some(member_cfg)) =
                 crate::collaboration::load_conversation_member_session_config(pool, conversation_id)
                     .await
-                && !seat_has_explicit_config_key(&member_cfg, "model")
-            {
-                remembered_config.retain(|item| item.key != "model");
-            }
+            && !seat_has_explicit_config_key(&member_cfg, "model")
+        {
+            remembered_config.retain(|item| item.key != "model");
         }
         if remembered_mode.is_none() && remembered_config.is_empty() {
             return;
@@ -855,9 +854,9 @@ impl ConversationSessionService {
             } else {
                 false
             };
-            if write_access_mismatch {
-                self.drop_live_agent_connection(conversation_id).await;
-            } else if config_stale && !live_turn_active {
+            // Drop the live connection on a write-access mismatch, or on a stale config
+            // while no turn is in flight.
+            if write_access_mismatch || (config_stale && !live_turn_active) {
                 self.drop_live_agent_connection(conversation_id).await;
             } else if !config_stale
                 && live_agent_id.as_ref() == Some(&agent_id)
