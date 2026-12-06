@@ -45,6 +45,7 @@ import { AgentWorkbenchProvider } from '@/features/agents/useAgentWorkbench';
 import { scheduleIdleWork } from '@/lib/scheduleIdleWork';
 import { revealDesktopWindowAfterPaint } from '@/lib/revealDesktopWindow';
 import { getDesktopWindowLabel, useTauriClient } from '@/lib/desktopShell';
+import { useModelRouterImportWorkspaceHandoff } from '@/hooks/useModelRouterImportWorkspaceHandoff';
 import { useRemoteHostReleaseUpdateToast } from '@/hooks/useRemoteHostReleaseUpdateToast';
 import { usePluginContributionCatalogSync } from '@/hooks/usePluginHostContributions';
 import { useProviderBindConfirmations } from '@/hooks/useProviderBindConfirmations';
@@ -217,6 +218,7 @@ function MainAppContent({ children }: { children: ReactNode }) {
   // Scratch streams are desktop-shell; Web keeps UI preferences local.
   useUiPreferencesScratch(isTauri);
   useRemoteHostReleaseUpdateToast();
+  useModelRouterImportWorkspaceHandoff(navigate);
 
   useLegacyDesignBodyClass();
   useOptionMenuViewportFit();

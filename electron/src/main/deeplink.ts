@@ -257,6 +257,7 @@ type PendingProcessAction = 'open-settings' | 'new-window' | 'show-main';
 export class DeepLinkManager {
   private nextImportId = 1;
   private pendingImport: PendingModelRouterImport | null = null;
+  private pendingImportBroadcasted = false;
   private pendingSessionActivation: ParsedSessionActivation | null = null;
   private pendingSessionBroadcasted = false;
   private readonly pendingOpenFiles: string[] = [];
@@ -312,6 +313,17 @@ export class DeepLinkManager {
   markMainWindowReady(): void {
     this.mainWindowReady = true;
     if (
+      this.pendingImport &&
+      !this.pendingImportBroadcasted &&
+      this.handlers
+    ) {
+      // Keep `pendingImport` stored until explicitly consumed via
+      // `takePendingModelRouterImport()` because `did-finish-load` fires
+      // before async `i18nReady` + React mount completes.
+      this.pendingImportBroadcasted = true;
+      this.handlers.broadcastEvent(MODEL_ROUTER_IMPORT_EVENT, this.pendingImport);
+    }
+    if (
       this.pendingSessionActivation &&
       !this.pendingSessionBroadcasted &&
       this.handlers
@@ -342,15 +354,29 @@ export class DeepLinkManager {
 
   resetMainWindowReady(): void {
     this.mainWindowReady = false;
+    this.pendingImportBroadcasted = false;
     this.pendingSessionBroadcasted = false;
     this.pendingOpenFilesBroadcasted = false;
     this.rendererSessionActivationReady = false;
     this.rendererOpenFilesReady = false;
   }
 
-  takePendingModelRouterImport(): PendingModelRouterImport | null {
+  takePendingModelRouterImport(options?: {
+    peek?: boolean;
+    id?: number;
+  }): PendingModelRouterImport | null {
     const value = this.pendingImport;
+    if (!value) {
+      return null;
+    }
+    if (options?.id !== undefined && value.id !== options.id) {
+      return null;
+    }
+    if (options?.peek) {
+      return value;
+    }
     this.pendingImport = null;
+    this.pendingImportBroadcasted = false;
     return value;
   }
 
@@ -510,7 +536,11 @@ export class DeepLinkManager {
         hostId: modelRouterImport.hostId,
       };
       this.pendingImport = payload;
-      handlers.openSettingsWindow('/settings/agents');
+      this.pendingImportBroadcasted = this.mainWindowReady;
+      // The import is confirmed by the Agent settings panel, which lives in
+      // the main workspace. The main window renderer opens that panel on the
+      // event and the panel's hook takes the queued ticket; no Settings window
+      // is involved because it has no mounted Agent panel to consume the ticket.
       handlers.broadcastEvent(MODEL_ROUTER_IMPORT_EVENT, payload);
       return;
     }

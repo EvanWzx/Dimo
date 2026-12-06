@@ -1,10 +1,23 @@
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { MainAppRoutes } from './MainAppRoutes';
 import { SettingsAppRoutes } from './SettingsAppRoutes';
 import { isSettingsSurfacePath } from './lib/settingsPreload';
+import {
+  inspectQueuedWorkspaceConfigPanelRequests,
+  resetWorkspaceConfigPanelChannelForTests,
+} from './lib/workspaceConfigPanelChannel';
+
+function queuedPanelRequest(): unknown {
+  return inspectQueuedWorkspaceConfigPanelRequests()[0] ?? null;
+}
+
+afterEach(() => {
+  localStorage.clear();
+  resetWorkspaceConfigPanelChannelForTests();
+});
 
 vi.mock('@/components/legacy-design/LegacyDesignScope', () => ({
   LegacyDesignScope: ({ children }: { children: React.ReactNode }) => (
@@ -67,9 +80,6 @@ vi.mock('@/pages/settings/SettingsLayout', async () => {
   };
 });
 
-vi.mock('@/pages/settings/AgentSettings', () => ({
-  AgentSettings: () => <div data-testid="settings-agents" />,
-}));
 vi.mock('@/pages/settings/AppearanceSettings', () => ({
   AppearanceSettings: () => <div data-testid="settings-appearance" />,
 }));
@@ -88,14 +98,8 @@ vi.mock('@/pages/settings/InstructionsSettings', () => ({
 vi.mock('@/pages/settings/LogsSettings', () => ({
   LogsSettings: () => <div data-testid="settings-logs" />,
 }));
-vi.mock('@/pages/settings/McpSettings', () => ({
-  McpSettings: () => <div data-testid="settings-mcp" />,
-}));
 vi.mock('@/pages/settings/ShortcutSettings', () => ({
   ShortcutSettings: () => <div data-testid="settings-shortcuts" />,
-}));
-vi.mock('@/pages/settings/SkillsSettings', () => ({
-  SkillsSettings: () => <div data-testid="settings-skills" />,
 }));
 vi.mock('@/pages/settings/SystemSettings', () => ({
   SystemSettings: () => <div data-testid="settings-system" />,
@@ -279,11 +283,47 @@ describe('MainAppRoutes', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('redirects legacy MCP settings path to the settings MCP route', async () => {
+  // Removed Settings pages hand their panel to the workspace (queued request)
+  // and land on it, instead of rendering General. The workspace rail is mocked
+  // here, so the queued request is what proves the panel was requested.
+  it.each([
+    ['/settings/agents', 'agent-config'],
+    ['/settings/skills', 'skills-config'],
+    ['/settings/mcp', 'mcp-config'],
+  ])(
+    'hands removed settings page %s to the %s workspace panel',
+    async (pathname, panelId) => {
+      renderAt(pathname);
+
+      expect(await screen.findByTestId('ide-layout')).toBeInTheDocument();
+      expect(screen.getByTestId('route-location').textContent).toBe(
+        '/local-projects'
+      );
+      expect(queuedPanelRequest()).toMatchObject({ panelId, pluginId: null });
+    }
+  );
+
+  it('keeps the plugin context when a settings MCP link is handed off', async () => {
+    renderAt('/settings/mcp?plugin=dev.dimo.research');
+
+    expect(await screen.findByTestId('ide-layout')).toBeInTheDocument();
+    expect(queuedPanelRequest()).toMatchObject({
+      panelId: 'mcp-config',
+      pluginId: 'dev.dimo.research',
+    });
+  });
+
+  it('hands the legacy MCP server path to the workspace MCP panel', async () => {
     renderAt('/mcp-servers');
 
-    expect(await screen.findByTestId('settings-mcp')).toBeInTheDocument();
-    expect(screen.getByTestId('settings-layout')).toBeInTheDocument();
+    expect(await screen.findByTestId('ide-layout')).toBeInTheDocument();
+    expect(screen.getByTestId('route-location').textContent).toBe(
+      '/local-projects'
+    );
+    expect(queuedPanelRequest()).toMatchObject({
+      panelId: 'mcp-config',
+      pluginId: null,
+    });
   });
 
   it('redirects disabled new UI route families into the unified workspace shell', async () => {
@@ -301,16 +341,18 @@ describe('MainAppRoutes', () => {
 
     const validEvent = new CustomEvent('dimo:settings-navigate', {
       cancelable: true,
-      detail: { path: '/settings/agents?highlight=foo' },
+      detail: { path: '/settings/instructions?highlight=foo' },
     });
     act(() => {
       window.dispatchEvent(validEvent);
     });
 
     expect(validEvent.defaultPrevented).toBe(true);
-    expect(await screen.findByTestId('settings-agents')).toBeInTheDocument();
+    expect(
+      await screen.findByTestId('settings-instructions')
+    ).toBeInTheDocument();
     expect(screen.getByTestId('route-location').textContent).toBe(
-      '/settings/agents?highlight=foo'
+      '/settings/instructions?highlight=foo'
     );
 
     const ignoredEvent = new CustomEvent('dimo:settings-navigate', {
@@ -323,7 +365,7 @@ describe('MainAppRoutes', () => {
 
     expect(ignoredEvent.defaultPrevented).toBe(false);
     expect(screen.getByTestId('route-location').textContent).toBe(
-      '/settings/agents?highlight=foo'
+      '/settings/instructions?highlight=foo'
     );
   });
 });

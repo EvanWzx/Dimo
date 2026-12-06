@@ -635,6 +635,9 @@ export function registerIpcHandlers(context: IpcContext): void {
           });
           return null;
         }
+        case 'reveal_workspace_window': {
+          return windows.revealWorkspaceWindow(callerLabel);
+        }
         case 'open_app_window': {
           return windows.openAppWindow();
         }
@@ -733,7 +736,10 @@ export function registerIpcHandlers(context: IpcContext): void {
           return null;
         }
         case 'take_pending_model_router_import': {
-          return deeplinks.takePendingModelRouterImport();
+          return deeplinks.takePendingModelRouterImport({
+            peek: args?.peek === true,
+            id: typeof args?.id === 'number' ? args.id : undefined,
+          });
         }
         case 'take_pending_desktop_toast_activation': {
           return deeplinks.takePendingSessionActivation();

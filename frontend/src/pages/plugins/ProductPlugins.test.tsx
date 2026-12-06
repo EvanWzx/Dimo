@@ -1971,4 +1971,31 @@ describe('product plugin experience', () => {
       screen.queryByText(/dimo\.browser: check plugin update/i)
     ).not.toBeInTheDocument();
   });
+
+  it('hands the MCP core module settings link to the workspace MCP panel instead of the removed Settings page', async () => {
+    renderRoute('/plugins?tab=core');
+
+    const expandButton = (
+      await screen.findAllByRole('button', {
+        name: /MCP (协议服务管理器|Server Lifecycle Manager)/,
+      })
+    ).find((element) => element.classList.contains('dsh-core-expand-btn'));
+    if (!expandButton) throw new Error('MCP core row is not rendered');
+    fireEvent.click(expandButton);
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /前往关联设置面板|Open Settings Panel/,
+      })
+    );
+
+    const {
+      inspectQueuedWorkspaceConfigPanelRequests,
+      resetWorkspaceConfigPanelChannelForTests,
+    } = await import('@/lib/workspaceConfigPanelChannel');
+    expect(inspectQueuedWorkspaceConfigPanelRequests()[0]).toMatchObject({
+      panelId: 'mcp-config',
+      pluginId: null,
+    });
+    resetWorkspaceConfigPanelChannelForTests();
+  });
 });

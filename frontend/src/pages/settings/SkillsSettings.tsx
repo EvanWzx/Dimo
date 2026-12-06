@@ -289,10 +289,26 @@ function SkillTargetSelector({
 
 /* ── main component ──────────────────────────────────────── */
 
-export function SkillsSettings() {
+type SkillsSettingsProps = {
+  /**
+   * Plugin whose skill assignment is being edited. The workspace panel passes
+   * it (null when none); without the prop the `plugin` query param is used.
+   */
+  pluginId?: string | null;
+  onPluginIdChange?: (pluginId: string | null) => void;
+};
+
+export function SkillsSettings({
+  pluginId: controlledPluginId,
+  onPluginIdChange,
+}: SkillsSettingsProps = {}) {
   const { t } = useTranslation(['settings', 'common']);
   const [searchParams, setSearchParams] = useSearchParams();
-  const pluginId = searchParams.get('plugin');
+  const pluginIsControlled = controlledPluginId !== undefined;
+  const pluginId =
+    controlledPluginId !== undefined
+      ? controlledPluginId
+      : searchParams.get('plugin');
   const agentOptions = useManagedAgentOptions('native_skills');
   const agentLabels = useMemo(
     () =>
@@ -655,10 +671,14 @@ export function SkillsSettings() {
   );
 
   const closePluginAssignment = useCallback(() => {
+    if (pluginIsControlled) {
+      onPluginIdChange?.(null);
+      return;
+    }
     const next = new URLSearchParams(searchParams);
     next.delete('plugin');
     setSearchParams(next, { replace: true });
-  }, [searchParams, setSearchParams]);
+  }, [onPluginIdChange, pluginIsControlled, searchParams, setSearchParams]);
 
   const savePluginAssignment = useCallback(async () => {
     if (!pluginCatalog) return;

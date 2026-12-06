@@ -22,6 +22,7 @@ import {
   hostSettingsWindowForApp,
   hostWindowLabel,
   hostWindowTitle,
+  isHostSettingsWindowLabel,
   isHostWindowLabel,
   isLocalDesktopWindowLabel,
   settingsWindowLabelForCaller,
@@ -807,6 +808,30 @@ export class WindowManager {
     }
     this.clearHiddenIdleTimer(label);
     this.bringWindowToFront(win);
+  }
+
+  /**
+   * Brings the workspace window that owns the caller's Settings family to the
+   * front, so a Settings window can hand a config panel request to it. Only
+   * Settings windows (`settings` or `settings-host-*`) may invoke this; any
+   * other caller returns `null`. The local family recreates the main window
+   * when it is missing; a Host family only reveals its existing Host window.
+   * Returns the resolved workspace window label, or `null` when unavailable.
+   */
+  revealWorkspaceWindow(callerLabel: string): string | null {
+    if (callerLabel === "settings") {
+      this.showMainWindow();
+      return MAIN_WINDOW_LABEL;
+    }
+    if (isHostSettingsWindowLabel(callerLabel)) {
+      const hostLabel = hostAppWindowLabel(callerLabel);
+      if (!hostLabel || !this.getWindow(hostLabel)) {
+        return null;
+      }
+      this.revealWindow(hostLabel);
+      return hostLabel;
+    }
+    return null;
   }
 
   closeWindowsByLabels(labels: readonly string[]): void {

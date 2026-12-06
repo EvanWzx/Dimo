@@ -2,6 +2,7 @@ import { lazy, useEffect, type ComponentType } from 'react';
 import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 
 import { MainLegacyScope } from '@/app/MainLegacyScope';
+import { WorkspaceConfigPanelRedirect } from '@/components/layout/WorkspaceConfigPanelRedirect';
 import { revealDesktopWindowAfterPaint } from '@/lib/revealDesktopWindow';
 import {
   loadAccountSettings,
@@ -21,6 +22,7 @@ import {
   loadWebServiceSettings,
 } from '@/lib/settingsPreload';
 import { SettingsLayout } from '@/pages/settings/SettingsLayout';
+import { PANEL_IDS } from '@/stores/useLayoutStore';
 
 function lazyNamed<
   T extends Record<Name, ComponentType>,
@@ -108,11 +110,26 @@ export function SettingsAppRoutes() {
             path="usage"
             element={<Navigate to="/settings/account" replace />}
           />
-          <Route path="agents" element={<Navigate to="/settings/general" replace />} />
+          <Route
+            path="agents"
+            element={
+              <WorkspaceConfigPanelRedirect panelId={PANEL_IDS.AGENT_CONFIG} />
+            }
+          />
           <Route path="appearance" element={<AppearanceSettings />} />
           <Route path="general" element={<GeneralSettings />} />
-          <Route path="mcp" element={<Navigate to="/settings/general" replace />} />
-          <Route path="skills" element={<Navigate to="/settings/general" replace />} />
+          <Route
+            path="mcp"
+            element={
+              <WorkspaceConfigPanelRedirect panelId={PANEL_IDS.MCP_CONFIG} />
+            }
+          />
+          <Route
+            path="skills"
+            element={
+              <WorkspaceConfigPanelRedirect panelId={PANEL_IDS.SKILLS_CONFIG} />
+            }
+          />
           <Route path="instructions" element={<InstructionsSettings />} />
           <Route path="shortcuts" element={<ShortcutSettings />} />
           <Route path="editor" element={<EditorSettings />} />

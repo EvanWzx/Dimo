@@ -466,6 +466,15 @@ export function useAgentModelRouterImport({
         MODEL_ROUTER_IMPORT_EVENT,
         (payload) => {
           if (!active) return;
+          // The main process keeps the ticket queued until something takes it.
+          // Pass this payload's id so a newer consecutive deep link is never
+          // cleared by an earlier event's cleanup.
+          void shell
+            .invoke<PendingModelRouterImport | null>(
+              'take_pending_model_router_import',
+              typeof payload?.id === 'number' ? { id: payload.id } : undefined
+            )
+            .catch(() => undefined);
           void handleModelRouterImport(payload);
         }
       )

@@ -43,6 +43,7 @@ import {
   isSettingsSurfacePath,
   preloadSettingsPath,
 } from '@/lib/settingsPreload';
+import { workspaceConfigPanelIdForSettingsPath } from '@/lib/workspaceConfigPanels';
 import { cn } from '@/lib/utils';
 
 type AccountStatusMenuProps = {
@@ -89,6 +90,12 @@ export function AccountStatusMenu({ className }: AccountStatusMenuProps) {
   const openPath = (path: string) => {
     setOpen(false);
     preloadSettingsPath(path);
+    // Agent/Skills/MCP config lives in the workspace; the Settings route for it
+    // no longer renders anything, so it must be handed off even from Settings.
+    if (workspaceConfigPanelIdForSettingsPath(path)) {
+      openSettingsSurface(navigate, path);
+      return;
+    }
     if (isSettingsSurfacePath(location.pathname)) {
       if (location.pathname !== path) {
         navigate(path);

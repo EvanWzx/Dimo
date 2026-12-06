@@ -261,6 +261,45 @@ describe('McpSettings', () => {
     });
   });
 
+  it('configures a plugin handed in by the workspace MCP panel and reports the cleared focus', async () => {
+    const user = userEvent.setup();
+    mocks.agentOptions = [{ value: 'codex', label: 'Codex' }];
+    mocks.pluginCatalog.mockResolvedValue({
+      plugins: [
+        {
+          id: 'dev.dimo.research',
+          name: 'Research Toolkit',
+          skills: [{ id: 'research', path: 'skills/research/SKILL.md' }],
+        },
+      ],
+      runtimes: [],
+    });
+    mocks.configurePluginMcp.mockResolvedValue({ mcpErrors: [] });
+    const onPluginIdChange = vi.fn();
+    renderSettings(
+      <McpSettings
+        pluginId="dev.dimo.research"
+        onPluginIdChange={onPluginIdChange}
+      />,
+      ['/local-projects']
+    );
+
+    expect(
+      await screen.findByText('配置 Research Toolkit 的 MCP 目标')
+    ).toBeVisible();
+    await user.click(await screen.findByLabelText('Codex'));
+    await user.click(screen.getByRole('button', { name: '保存 MCP 目标' }));
+
+    await waitFor(() => {
+      expect(mocks.configurePluginMcp).toHaveBeenCalledWith(
+        'dev.dimo.research',
+        false,
+        ['codex']
+      );
+    });
+    await waitFor(() => expect(onPluginIdChange).toHaveBeenCalledWith(null));
+  });
+
   it('renders Connectors header, SegmentedControl, local MCP list items, and full-width ConnectorMarketplace', async () => {
     const user = userEvent.setup();
     mocks.scanMcp.mockResolvedValue([

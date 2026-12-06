@@ -52,10 +52,7 @@ import {
   useActivityRailOrder,
 } from '@/lib/activityRailOrder';
 import { PANEL_IDS } from '@/stores/useLayoutStore';
-import {
-  OPEN_WORKSPACE_CONFIG_PANEL_EVENT,
-  type WorkspaceConfigPanelId,
-} from '@/lib/workspaceConfigPanels';
+import type { WorkspaceConfigPanelId } from '@/lib/workspaceConfigPanels';
 import {
   boxContains,
   ghostBoxForZone,
@@ -223,28 +220,6 @@ function WorkspacePanelActivityRail({
     },
     [configPanelItems, isEditorAreaVisible, onToggleEditorArea, openOrFocusPanel]
   );
-
-  useEffect(() => {
-    const handleOpenConfigPanel = (event: Event) => {
-      if (!(event instanceof CustomEvent)) return;
-      const panelId = event.detail?.panelId as
-        | WorkspaceConfigPanelId
-        | undefined;
-      if (!panelId) return;
-      if (!configPanelItems.some((item) => item.id === panelId)) return;
-      event.preventDefault();
-      openWorkspaceConfigTab(panelId);
-    };
-    window.addEventListener(
-      OPEN_WORKSPACE_CONFIG_PANEL_EVENT,
-      handleOpenConfigPanel
-    );
-    return () =>
-      window.removeEventListener(
-        OPEN_WORKSPACE_CONFIG_PANEL_EVENT,
-        handleOpenConfigPanel
-      );
-  }, [configPanelItems, openWorkspaceConfigTab]);
   const persistedOrder = useActivityRailOrder();
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } })

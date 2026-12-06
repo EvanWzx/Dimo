@@ -781,9 +781,20 @@ describe('PluginsSettings', () => {
     await user.click(
       within(dialog).getByRole('button', { name: '前往 MCP 设置' })
     );
+    // MCP config is a workspace panel: the plugin context is queued for it and
+    // the window lands on the workspace, not on a Settings route.
     expect(screen.getByLabelText('Current location')).toHaveTextContent(
-      '/settings/mcp?plugin=dev.dimo.research'
+      '/local-projects'
     );
+    const {
+      inspectQueuedWorkspaceConfigPanelRequests,
+      resetWorkspaceConfigPanelChannelForTests,
+    } = await import('@/lib/workspaceConfigPanelChannel');
+    expect(inspectQueuedWorkspaceConfigPanelRequests()[0]).toMatchObject({
+      panelId: 'mcp-config',
+      pluginId: 'dev.dimo.research',
+    });
+    resetWorkspaceConfigPanelChannelForTests();
   });
 
   it('uses official native lifecycle actions instead of a disabled switch', async () => {

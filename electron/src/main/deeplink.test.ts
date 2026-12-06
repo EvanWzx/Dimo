@@ -169,6 +169,7 @@ vi.mock('electron', () => {
 });
 
 import {
+  type HostClientProfileView,
   IPC_CHANNELS,
   SIDECAR_READY_EVENT,
   SIDECAR_RESTARTED_EVENT,
@@ -176,6 +177,7 @@ import {
 import {
   DESKTOP_OPEN_FILE_EVENT,
   DeepLinkManager,
+  MODEL_ROUTER_IMPORT_EVENT,
   extractFilePathsFromArgs,
 } from './deeplink';
 import {
@@ -275,6 +277,83 @@ describe('DeepLinkManager cold-start session activation race', () => {
       workspaceId: 'w4',
       sessionId: 's4',
     });
+  });
+});
+
+describe('DeepLinkManager model router import routing', () => {
+  it('shows the main workspace and queues the ticket without opening a Settings window', () => {
+    const manager = new DeepLinkManager();
+    const showMainWindow = vi.fn();
+    const openSettingsWindow = vi.fn();
+    const broadcastEvent = vi.fn();
+    manager.attachHandlers({
+      showMainWindow,
+      openSettingsWindow,
+      openAppWindow: vi.fn(),
+      broadcastEvent,
+    });
+
+    manager.handleUrl(
+      'dimo://modelrouter/import?ticket=tkt_route_1&agentId=codex&hostId=host-a'
+    );
+
+    expect(showMainWindow).toHaveBeenCalled();
+    expect(openSettingsWindow).not.toHaveBeenCalled();
+    const expected = {
+      id: expect.any(Number),
+      ticket: 'tkt_route_1',
+      agentId: 'codex',
+      hostId: 'host-a',
+    };
+    expect(broadcastEvent).toHaveBeenCalledWith(
+      MODEL_ROUTER_IMPORT_EVENT,
+      expected
+    );
+    expect(manager.takePendingModelRouterImport()).toEqual(expected);
+    expect(manager.takePendingModelRouterImport()).toBeNull();
+  });
+
+  it('re-broadcasts a cold-start model router import on markMainWindowReady and supports non-destructive peek and id-scoped take', () => {
+    const manager = new DeepLinkManager();
+    const broadcastEvent = vi.fn();
+    manager.attachHandlers({
+      showMainWindow: vi.fn(),
+      openSettingsWindow: vi.fn(),
+      openAppWindow: vi.fn(),
+      broadcastEvent,
+    });
+
+    manager.handleUrl(
+      'dimo://modelrouter/import?ticket=tkt_cold_1&agentId=codex'
+    );
+    expect(broadcastEvent).toHaveBeenCalledTimes(1);
+
+    // Cold-start did-finish-load re-broadcasts once while keeping ticket queued.
+    manager.markMainWindowReady();
+    expect(broadcastEvent).toHaveBeenCalledTimes(2);
+    manager.markMainWindowReady();
+    expect(broadcastEvent).toHaveBeenCalledTimes(2);
+
+    const peeked = manager.takePendingModelRouterImport({ peek: true });
+    expect(peeked).toMatchObject({ ticket: 'tkt_cold_1', agentId: 'codex' });
+    // Peek must not clear the ticket.
+    expect(manager.takePendingModelRouterImport({ peek: true })).toEqual(peeked);
+
+    // A second consecutive deep link replaces the pending slot with a newer id.
+    manager.handleUrl(
+      'dimo://modelrouter/import?ticket=tkt_cold_2&agentId=codex'
+    );
+    const second = manager.takePendingModelRouterImport({ peek: true });
+    expect(second?.id).not.toBe(peeked?.id);
+
+    // Dropping the older ticket id must NOT clear the newer queued ticket.
+    expect(
+      manager.takePendingModelRouterImport({ id: peeked!.id })
+    ).toBeNull();
+    expect(manager.takePendingModelRouterImport({ id: second!.id })).toEqual(
+      second
+    );
+    expect(manager.takePendingModelRouterImport()).toBeNull();
   });
 });
 
@@ -424,6 +503,44 @@ describe('DesktopToastQueue cap and Linux non-click-through behavior', () => {
     toast.hide();
     expect(toastRecord.setIgnoreMouseEvents).not.toHaveBeenCalled();
     toast.destroy();
+  });
+});
+
+describe('WindowManager workspace reveal for Settings handoff', () => {
+  it('recreates the local main window for a Settings window when none exists, then reuses it', () => {
+    createdWindows.length = 0;
+    const windows = new WindowManager({ preloadPath: '/preload.js' });
+
+    expect(windows.revealWorkspaceWindow('settings')).toBe('main');
+    expect(createdWindows).toHaveLength(1);
+
+    expect(windows.revealWorkspaceWindow('settings')).toBe('main');
+    expect(createdWindows).toHaveLength(1);
+  });
+
+  it('reveals only an existing Host window for a Host Settings window and reports a missing one', () => {
+    createdWindows.length = 0;
+    const windows = new WindowManager({ preloadPath: '/preload.js' });
+
+    expect(windows.revealWorkspaceWindow('settings-host-a')).toBeNull();
+    expect(createdWindows).toHaveLength(0);
+
+    windows.openOrFocusHostWindow({
+      id: 'a',
+      name: 'A',
+    } as HostClientProfileView);
+    expect(windows.revealWorkspaceWindow('settings-host-a')).toBe('host-a');
+    expect(createdWindows).toHaveLength(1);
+  });
+
+  it('rejects non-Settings callers without creating or revealing windows', () => {
+    createdWindows.length = 0;
+    const windows = new WindowManager({ preloadPath: '/preload.js' });
+
+    expect(windows.revealWorkspaceWindow('main')).toBeNull();
+    expect(windows.revealWorkspaceWindow('host-a')).toBeNull();
+    expect(windows.revealWorkspaceWindow('desktop-toast')).toBeNull();
+    expect(createdWindows).toHaveLength(0);
   });
 });
 

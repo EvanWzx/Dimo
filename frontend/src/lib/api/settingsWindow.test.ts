@@ -7,18 +7,41 @@ import i18n from '@/i18n';
 
 const desktopShellCall = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 const isTauriClient = vi.hoisted(() => vi.fn(() => true));
+const getDesktopWindowLabel = vi.hoisted(() => vi.fn(() => 'main'));
 
 vi.mock('@/lib/desktopShell', () => ({
   desktopShellCall,
+  getDesktopWindowLabel,
   isTauriClient,
 }));
 
+import {
+  inspectQueuedWorkspaceConfigPanelRequests,
+  resetWorkspaceConfigPanelChannelForTests,
+  workspaceConfigPanelRequestSlotKey,
+} from '@/lib/workspaceConfigPanelChannel';
+
 import { openSettingsSurface, settingsWindowApi } from './settingsWindow';
+
+function publishedRemoteRequestsFor(target: string) {
+  const prefix = workspaceConfigPanelRequestSlotKey(target, '');
+  const out: Array<Record<string, unknown>> = [];
+  for (let i = 0; i < localStorage.length; i += 1) {
+    const key = localStorage.key(i);
+    if (!key?.startsWith(prefix)) continue;
+    out.push(JSON.parse(localStorage.getItem(key) ?? 'null'));
+  }
+  return out;
+}
 
 describe('settingsWindowApi', () => {
   beforeEach(() => {
-    desktopShellCall.mockClear();
+    desktopShellCall.mockReset();
+    desktopShellCall.mockResolvedValue(undefined);
     isTauriClient.mockReturnValue(true);
+    getDesktopWindowLabel.mockReturnValue('main');
+    localStorage.clear();
+    resetWorkspaceConfigPanelChannelForTests();
   });
 
   it('opens the settings window with the Chinese title', async () => {
@@ -118,5 +141,59 @@ describe('settingsWindowApi', () => {
     openSettingsSurface(navigate, '/settings/system');
     expect(navigate).toHaveBeenCalledWith('/settings/system');
     expect(desktopShellCall).not.toHaveBeenCalled();
+  });
+
+  it('hands the Agent panel from a Settings window to the workspace window instead of opening Settings', async () => {
+    getDesktopWindowLabel.mockReturnValue('settings');
+    desktopShellCall.mockResolvedValue('main');
+    const navigate = vi.fn();
+
+    openSettingsSurface(navigate, '/settings/agents');
+
+    expect(desktopShellCall).toHaveBeenCalledWith('reveal_workspace_window');
+    expect(desktopShellCall).not.toHaveBeenCalledWith(
+      'open_settings_window',
+      expect.anything()
+    );
+    expect(navigate).not.toHaveBeenCalled();
+    await vi.waitFor(() =>
+      expect(publishedRemoteRequestsFor('main')).toHaveLength(1)
+    );
+    expect(publishedRemoteRequestsFor('main')[0]).toMatchObject({
+      panelId: 'agent-config',
+      pluginId: null,
+      target: 'main',
+    });
+  });
+
+  it('carries the MCP plugin from a Settings link into the workspace MCP panel', async () => {
+    getDesktopWindowLabel.mockReturnValue('settings-host-a');
+    desktopShellCall.mockResolvedValue('host-a');
+
+    openSettingsSurface(vi.fn(), '/settings/mcp?plugin=dev.dimo.research');
+
+    expect(desktopShellCall).toHaveBeenCalledWith('reveal_workspace_window');
+    await vi.waitFor(() =>
+      expect(publishedRemoteRequestsFor('host-a')).toHaveLength(1)
+    );
+    expect(publishedRemoteRequestsFor('host-a')[0]).toMatchObject({
+      panelId: 'mcp-config',
+      pluginId: 'dev.dimo.research',
+      target: 'host-a',
+    });
+  });
+
+  it('navigates a web window to the workspace for a config panel, not to the removed Settings page', () => {
+    isTauriClient.mockReturnValue(false);
+    const navigate = vi.fn();
+
+    openSettingsSurface(navigate, '/settings/skills');
+
+    expect(navigate).toHaveBeenCalledWith('/local-projects');
+    expect(navigate).not.toHaveBeenCalledWith('/settings/skills');
+    expect(inspectQueuedWorkspaceConfigPanelRequests()[0]).toMatchObject({
+      panelId: 'skills-config',
+      pluginId: null,
+    });
   });
 });

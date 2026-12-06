@@ -1,5 +1,8 @@
 {
   "windowTitle": "Settings",
+  "workspaceConfigPanel": {
+    "unavailable": "Could not open this panel. Open a project workspace, then try again."
+  },
   "search": {
     "placeholder": "Search",
     "noResults": "No matching settings",

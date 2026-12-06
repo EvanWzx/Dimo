@@ -170,10 +170,26 @@ function TargetSelector({
 
 /* ── main component ──────────────────────────────────────── */
 
-export function McpSettings() {
+type McpSettingsProps = {
+  /**
+   * Plugin whose MCP targets are being configured. The workspace panel passes
+   * it (null when none); without the prop the `plugin` query param is used.
+   */
+  pluginId?: string | null;
+  onPluginIdChange?: (pluginId: string | null) => void;
+};
+
+export function McpSettings({
+  pluginId: controlledPluginId,
+  onPluginIdChange,
+}: McpSettingsProps = {}) {
   const { t } = useTranslation(['settings', 'common']);
   const [searchParams, setSearchParams] = useSearchParams();
-  const pluginId = searchParams.get('plugin');
+  const pluginIsControlled = controlledPluginId !== undefined;
+  const pluginId =
+    controlledPluginId !== undefined
+      ? controlledPluginId
+      : searchParams.get('plugin');
   const agentOptions = useManagedAgentOptions('native_mcp');
   const [leftTab, setLeftTab] = useState<LeftTab>(
     pluginId ? 'local' : 'market'
@@ -267,9 +283,13 @@ export function McpSettings() {
         throw new Error(result.mcpErrors.join('\n'));
       }
       triggerSuccess();
-      const next = new URLSearchParams(searchParams);
-      next.delete('plugin');
-      setSearchParams(next, { replace: true });
+      if (pluginIsControlled) {
+        onPluginIdChange?.(null);
+      } else {
+        const next = new URLSearchParams(searchParams);
+        next.delete('plugin');
+        setSearchParams(next, { replace: true });
+      }
       setPluginContext(null);
       await refreshLocal();
     } catch (cause) {
@@ -279,7 +299,9 @@ export function McpSettings() {
     }
   }, [
     agentOptions,
+    onPluginIdChange,
     pluginContext,
+    pluginIsControlled,
     pluginMcpApps,
     pluginMcpGlobal,
     refreshLocal,

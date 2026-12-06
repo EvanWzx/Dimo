@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 
 import i18n from '@/i18n';
 import { desktopShellCall, isTauriClient } from '@/lib/desktopShell';
-import { tryOpenWorkspaceConfigPanelForSettingsPath } from '@/lib/workspaceConfigPanels';
+import { openWorkspaceConfigPanelForSettingsPath } from '@/lib/workspaceConfigPanelHandoff';
 
 export const settingsWindowApi = {
   open: async (path?: string): Promise<void> => {
@@ -18,7 +18,13 @@ export function openSettingsSurface(
   navigate: (path: string) => void,
   path?: string
 ): void {
-  if (tryOpenWorkspaceConfigPanelForSettingsPath(path)) {
+  // Agent / Skills / MCP configuration lives in the workspace, not in Settings.
+  if (
+    path &&
+    openWorkspaceConfigPanelForSettingsPath(path, {
+      navigate: (target) => navigate(target),
+    })
+  ) {
     return;
   }
   if (isTauriClient()) {

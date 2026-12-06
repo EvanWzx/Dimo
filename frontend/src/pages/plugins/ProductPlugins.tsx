@@ -54,6 +54,8 @@ import {
   type PluginImportPreview,
   type PluginProductDetail,
 } from '@/lib/api/plugins';
+import { openSettingsSurface } from '@/lib/api/settingsWindow';
+import { workspaceConfigPanelIdForSettingsPath } from '@/lib/workspaceConfigPanels';
 import { useBackendCapabilities, useBackendTransport } from '@/lib/transport';
 import {
   OFFICIAL_MARKETPLACE_WEB_URL,
@@ -209,6 +211,21 @@ async function activateInstalledPlugin(
 
 function isVxpPackagePath(path: string) {
   return path.toLocaleLowerCase().endsWith('.vxp');
+}
+
+/**
+ * Agent, Skills and MCP configuration is a workspace panel now; their former
+ * Settings paths are handed off to it. Other core pages stay Settings routes.
+ */
+function openCoreFoundationSettingsPath(
+  navigate: (path: string) => void,
+  path: string
+): void {
+  if (workspaceConfigPanelIdForSettingsPath(path)) {
+    openSettingsSurface(navigate, path);
+    return;
+  }
+  navigate(path);
 }
 
 function pluginsCatalogPath(mode: PluginCatalogMode = 'installed') {
@@ -1127,7 +1144,11 @@ function CoreFoundationInventoryView({ query }: { query: string }) {
                   onToggle={() => toggleExpand(item.descriptor.id)}
                   onOpenSettings={
                     item.descriptor.settingsPath
-                      ? () => navigate(item.descriptor.settingsPath!)
+                      ? () =>
+                          openCoreFoundationSettingsPath(
+                            navigate,
+                            item.descriptor.settingsPath!
+                          )
                       : undefined
                   }
                 />

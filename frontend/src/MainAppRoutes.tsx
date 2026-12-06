@@ -4,11 +4,13 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { MainLegacyScope } from '@/app/MainLegacyScope';
 import { IDEWorkspaceRoute } from '@/components/layout/IDEWorkspaceRoute';
 import { NormalLayout } from '@/components/layout/NormalLayout';
+import { WorkspaceConfigPanelRedirect } from '@/components/layout/WorkspaceConfigPanelRedirect';
 import {
   normalizeMainWindowRoute,
   paths,
   projectRoutePatterns,
 } from '@/lib/paths';
+import { PANEL_IDS } from '@/stores/useLayoutStore';
 
 function lazyNamed<
   T extends Record<Name, ComponentType>,
@@ -81,7 +83,9 @@ export function MainAppRoutes() {
 
       <Route
         path="/mcp-servers"
-        element={<Navigate to="/settings/mcp" replace />}
+        element={
+          <WorkspaceConfigPanelRedirect panelId={PANEL_IDS.MCP_CONFIG} />
+        }
       />
       <Route
         path="/workspaces/*"

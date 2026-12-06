@@ -1,3 +1,5 @@
+import { useNavigate } from 'react-router-dom';
+
 import { useUserSystem } from '@/components/ConfigProvider';
 import { APP_NAME } from '@/lib/branding';
 import { AttentionInboxBadge } from '@/components/layout/AttentionInboxBadge';
@@ -22,6 +24,7 @@ import { BasicGuideExitButton } from '@/features/basic-guide';
 
 export function StatusBar() {
   const { config } = useUserSystem();
+  const navigate = useNavigate();
   const { state: agentManagementState } = useAgentManagement();
   const updatableAgentIds = useAgentAcpUpdates(agentManagementState.agents);
   const { planUsagesByAgentId, refreshStale } = useActiveSubscriptionPlans(
@@ -56,7 +59,9 @@ export function StatusBar() {
           operations={agentManagementState.operations}
           planUsages={planUsagesByAgentId}
           onMenuOpen={refreshStale}
-          onOpenAgentSettings={openAgentSettings}
+          onOpenAgentSettings={(agentId) =>
+            openAgentSettings(agentId, navigate)
+          }
         />
       </div>
     </div>

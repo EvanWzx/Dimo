@@ -355,6 +355,36 @@ describe('useAgentModelRouterImport', () => {
     expect(selectAgent).toHaveBeenCalledWith('claude_code');
   });
 
+  it('takes the queued ticket when the event path handles it, so a later panel mount cannot redeem it again', async () => {
+    mocks.redeemImportTicket.mockResolvedValue(
+      makeBaseProvision({ targetHostId: 'local-uuid-1' })
+    );
+    renderImportHook();
+    await waitFor(() =>
+      expect(mocks.eventHandlers.has(MODEL_ROUTER_IMPORT_EVENT)).toBe(true)
+    );
+    const takeCount = () =>
+      mocks.shellInvoke.mock.calls.filter(
+        ([command]) => command === 'take_pending_model_router_import'
+      ).length;
+    const takesBeforeEvent = takeCount();
+
+    await act(async () => {
+      mocks.eventHandlers.get(MODEL_ROUTER_IMPORT_EVENT)?.({
+        ticket: 'tkt_event_takes_queue',
+        agentId: 'claude_code',
+        hostId: 'local-uuid-1',
+      });
+    });
+
+    await waitFor(() =>
+      expect(mocks.redeemImportTicket).toHaveBeenCalledWith(
+        'tkt_event_takes_queue'
+      )
+    );
+    expect(takeCount()).toBeGreaterThan(takesBeforeEvent);
+  });
+
   it('ignores deep-link import events in remote host settings windows to avoid duplicate single-use ticket redemption', async () => {
     mocks.windowLabel = 'settings-host-prof-ssh-9';
 

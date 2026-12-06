@@ -16,6 +16,7 @@ import {
 } from '@/features/model-router/accountHostConfigs';
 import { resetAccountOverviewCache } from '@/features/model-router/useDimoAccount';
 import { configApi, webServiceApi } from '@/lib/api';
+import { openSettingsSurface } from '@/lib/api/settingsWindow';
 import { clearLocalStorageCache, writeLocalStorage } from '@/lib/safeStorage';
 
 import {
@@ -166,6 +167,27 @@ describe('AccountStatusMenu', () => {
       spies.pop()?.mockRestore();
     }
     vi.clearAllMocks();
+  });
+
+  it('routes the Agents entry from a Settings page through the workspace-aware opener', async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={['/settings/account']}>
+        <Routes>
+          <Route path="/settings/account" element={<AccountStatusMenu />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    await user.click(screen.getByTestId('account-status-menu-trigger'));
+    await user.click(screen.getByTestId('account-status-menu-item-agents'));
+
+    // Agent config is a workspace panel: it must go through openSettingsSurface
+    // (which hands it off), not a direct navigate to the removed Settings page.
+    expect(openSettingsSurface).toHaveBeenCalledWith(
+      expect.any(Function),
+      '/settings/agents'
+    );
   });
 
   it('shows the signed-out menu and navigates to /settings/account when clicking sign in', async () => {

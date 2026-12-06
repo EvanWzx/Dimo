@@ -14,6 +14,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import type { BackendTransport } from '@/lib/backendTransport';
+import { openSettingsSurface } from '@/lib/api/settingsWindow';
 import { cn } from '@/lib/utils';
 import { SettingsSection } from '../SettingsUi';
 import { AgentNativePluginDetail } from './AgentNativePluginDetail';
@@ -274,7 +275,8 @@ export function PluginsSettings({
                 const pluginId = capabilitySetup?.id;
                 setCapabilitySetup(null);
                 if (pluginId) {
-                  navigate(
+                  openSettingsSurface(
+                    navigate,
                     `/settings/mcp?plugin=${encodeURIComponent(pluginId)}`
                   );
                 }

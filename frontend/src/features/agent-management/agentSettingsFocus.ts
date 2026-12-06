@@ -1,8 +1,4 @@
-import { settingsWindowApi } from '@/lib/api';
-import {
-  AGENT_CONFIG_FOCUS_EVENT,
-  dispatchOpenWorkspaceConfigPanel,
-} from '@/lib/workspaceConfigPanels';
+import { requestWorkspaceConfigPanel } from '@/lib/workspaceConfigPanelHandoff';
 import { PANEL_IDS } from '@/stores/useLayoutStore';
 
 export const AGENT_SETTINGS_FOCUS_KEY = 'dimo:settings-agent-focus';
@@ -12,30 +8,36 @@ export type AgentSettingsFocus = {
   focusDiagnostics: boolean;
 };
 
-export function openAgentDiagnostics(agentId: string): void {
-  const focus: AgentSettingsFocus = {
-    agentId,
-    focusDiagnostics: true,
-  };
-  localStorage.setItem(AGENT_SETTINGS_FOCUS_KEY, JSON.stringify(focus));
-  if (dispatchOpenWorkspaceConfigPanel(PANEL_IDS.AGENT_CONFIG)) {
-    window.dispatchEvent(new Event(AGENT_CONFIG_FOCUS_EVENT));
-    return;
-  }
-  void settingsWindowApi.open();
+type AgentConfigNavigate = (path: string) => void;
+
+function requestAgentConfigPanel(
+  focus: AgentSettingsFocus,
+  navigate?: AgentConfigNavigate
+): void {
+  // Pass the focus as per-request context so the target window's shell
+  // consumer writes `AGENT_SETTINGS_FOCUS_KEY`, opens the panel, dispatches
+  // `AGENT_CONFIG_FOCUS_EVENT`, and rolls back cleanly if opening fails.
+  void requestWorkspaceConfigPanel(
+    {
+      panelId: PANEL_IDS.AGENT_CONFIG,
+      context: focus,
+    },
+    { navigate }
+  );
 }
 
-export function openAgentSettings(agentId: string): void {
-  const focus: AgentSettingsFocus = {
-    agentId,
-    focusDiagnostics: false,
-  };
-  localStorage.setItem(AGENT_SETTINGS_FOCUS_KEY, JSON.stringify(focus));
-  if (dispatchOpenWorkspaceConfigPanel(PANEL_IDS.AGENT_CONFIG)) {
-    window.dispatchEvent(new Event(AGENT_CONFIG_FOCUS_EVENT));
-    return;
-  }
-  void settingsWindowApi.open('/settings/agents');
+export function openAgentDiagnostics(
+  agentId: string,
+  navigate?: AgentConfigNavigate
+): void {
+  requestAgentConfigPanel({ agentId, focusDiagnostics: true }, navigate);
+}
+
+export function openAgentSettings(
+  agentId: string,
+  navigate?: AgentConfigNavigate
+): void {
+  requestAgentConfigPanel({ agentId, focusDiagnostics: false }, navigate);
 }
 
 export function consumeAgentSettingsFocus(): AgentSettingsFocus | null {

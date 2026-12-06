@@ -90,6 +90,8 @@ import {
 } from '@/utils/dockviewLayoutTransform';
 import { SearchPalette } from '@/components/search/SearchPalette';
 import { useWorkspaceShortcuts } from '@/hooks/useWorkspaceShortcuts';
+import { getDesktopWindowLabel } from '@/lib/desktopShell';
+import { useWorkspaceConfigPanelConsumer } from '@/components/layout/useWorkspaceConfigPanelConsumer';
 import {
   isPlaceholderPanelId,
   listSessionGroups,
@@ -240,7 +242,11 @@ export function IDELayout({
     (state) => state.isEditorAreaVisible
   );
   const toggleEditorArea = useLayoutStore((state) => state.toggleEditorArea);
+  const setEditorAreaVisible = useLayoutStore(
+    (state) => state.setEditorAreaVisible
+  );
   const activeTab = useLayoutStore((state) => state.activeTab);
+  const setActiveTab = useLayoutStore((state) => state.setActiveTab);
   const arrangement = useLayoutArrangement();
   const effectiveWorkspaceId = activeWorktreeId ?? workspaceId ?? null;
   const surfaceWorkspaceId = useMemo(
@@ -347,7 +353,7 @@ export function IDELayout({
     return element;
   });
 
-  const { setDockviewApi } = usePanelActionsContext();
+  const { setDockviewApi, openOrFocusPanel } = usePanelActionsContext();
   const [readyDockviewApi, setReadyDockviewApi] = useState<DockviewApi | null>(
     null
   );
@@ -355,6 +361,22 @@ export function IDELayout({
     isLayoutScopeReady ? readyDockviewApi : null,
     setDockviewApi
   );
+  const showWorkspaceTab = useCallback(() => {
+    setActiveTab('workspace');
+  }, [setActiveTab]);
+  const revealEditorArea = useCallback(() => {
+    setEditorAreaVisible(true);
+  }, [setEditorAreaVisible]);
+  useWorkspaceConfigPanelConsumer({
+    windowLabel: getDesktopWindowLabel(),
+    hasProject,
+    projectId: projectId ?? null,
+    activeTab: effectiveActiveTab,
+    readyDockviewApi: isLayoutScopeReady ? readyDockviewApi : null,
+    openPanel: openOrFocusPanel,
+    showWorkspaceTab,
+    revealEditorArea,
+  });
   if (!isLayoutScopeReady && apiRef.current !== null) {
     apiRef.current = null;
   }
