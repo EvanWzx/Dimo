@@ -181,21 +181,21 @@ describe('requestWorkspaceConfigPanel', () => {
   });
 
   it('keeps a Host-family request out of the local-family workspace slot', async () => {
+    vi.useFakeTimers();
     isTauriClient.mockReturnValue(true);
     getDesktopWindowLabel.mockReturnValue('settings-host-a');
     desktopShellCall.mockResolvedValue('host-a');
     const localConsumer = vi.fn();
     const unregister = registerWorkspaceConfigPanelConsumer('main', localConsumer);
 
-    const result = requestWorkspaceConfigPanel(
-      { panelId: 'mcp-config' },
-      { timeoutMs: 30 }
-    );
-    await waitForPublishedRequest('host-a');
+    const result = requestWorkspaceConfigPanel({ panelId: 'mcp-config' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(slotKeysFor('host-a')).toHaveLength(1);
     expect(slotKeysFor('main')).toEqual([]);
     expect(localConsumer).not.toHaveBeenCalled();
     expect(desktopShellCall).toHaveBeenCalledWith('reveal_workspace_window');
 
+    await vi.advanceTimersByTimeAsync(WORKSPACE_CONFIG_PANEL_HANDOFF_TIMEOUT_MS + 1);
     await expect(result).resolves.toEqual({ status: 'failed', reason: 'timeout' });
     unregister();
   });
