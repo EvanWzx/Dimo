@@ -4320,19 +4320,41 @@ describe('CollaborationSpacePage', () => {
     expect(within(panel).queryByText('消息导航')).toBeNull();
     expect(within(panel).queryByTestId('session-message-nav')).toBeNull();
     expect(within(panel).queryByText('群收藏')).toBeNull();
-    expect(within(panel).getByText('资产')).toBeTruthy();
-    expect(within(panel).getByText('自定义')).toBeTruthy();
+    // 助手页签：详情 / 资产（Loadout）/ 任务（内含收藏资料）/ 人设；无成员页签
+    const detailsTabs = within(panel).getByRole('tablist', {
+      name: '助手详情',
+    });
+    expect(
+      within(detailsTabs)
+        .getAllByRole('tab')
+        .map((tab) => tab.textContent)
+    ).toEqual(['详情', '资产', '任务', '人设']);
     expect(within(panel).queryByText('成员')).toBeNull();
 
+    // 资产 tab 直接渲染 Loadout（权限 / Skills / MCP / 领域包），不是收藏列表
     await user.click(
       within(panel).getByTestId('collaboration-group-details-tab-collection')
     );
+    expect(
+      await within(panel).findByTestId('collaboration-assistant-loadout-tab')
+    ).toBeTruthy();
+    expect(
+      within(panel).queryByTestId('collaboration-collection-dropzone')
+    ).toBeNull();
+
+    // 收藏资料位于 任务 → 收藏资料 子页签
     await user.click(
-      within(panel).getByTestId('collaboration-assets-tab-collection')
+      within(panel).getByTestId('collaboration-group-details-tab-tasks')
+    );
+    await user.click(
+      within(panel).getByTestId('collaboration-tasks-tab-collection')
     );
     expect(
       within(panel).getByTestId('collaboration-collection-dropzone')
     ).toBeTruthy();
+    expect(
+      within(panel).queryByTestId('collaboration-assistant-loadout-tab')
+    ).toBeNull();
 
     await user.click(
       within(panel).getByTestId('collaboration-group-details-tab-customize')
@@ -4343,15 +4365,22 @@ describe('CollaborationSpacePage', () => {
     expect(
       within(panel).getByRole('textbox', { name: '助手名称' })
     ).toHaveValue('小A');
+    // Agent 在人设页为只读展示，不是可切换的选择框
     expect(
-      within(panel).queryByRole('combobox', { name: '选择 Agent' })
-    ).toBeNull();
+      await within(panel).findByTestId('collaboration-assistant-agent-readonly')
+    ).toBeTruthy();
     await waitFor(() => {
       expect(within(panel).getByLabelText('人设（可选）')).toHaveValue(
         '你是小A'
       );
     });
-  });
+
+    // 人设页的“前往资产”入口跳转到资产 tab（Loadout）
+    await user.click(within(panel).getByTestId('customize-open-loadout-btn'));
+    expect(
+      await within(panel).findByTestId('collaboration-assistant-loadout-tab')
+    ).toBeTruthy();
+  }, 30_000);
 
   it('displays cross-chat interaction notices with @member mention chips when interacting across chats', async () => {
     const user = userEvent.setup();
