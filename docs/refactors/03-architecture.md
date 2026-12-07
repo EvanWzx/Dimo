@@ -31,7 +31,7 @@ flowchart LR
 
   subgraph L23["L2 资产域 + L3 项目运行编排域 (Rust Host)"]
     AssetReg["AssetRegistry 资产注册表\nFlowBlueprint / DomainPack / Role\nSkill / mcp_pack + ExportSanitizer"]
-    OpsSvc["OperationsDesk 编排服务\nProjectContext 隔离盒 / DeskRun / DeskStage\nWorkItem / Assignment / UsageLedger"]
+    OpsSvc["OperationsDesk 编排服务\nProjectContext 隔离盒 / Work / DeskStage\nWorkItem / TalkWorkLink / UsageLedger"]
     CtxAsm["5-Layer Context Assembler\nRole + Desk + Skills + ProjectContext + Memory"]
     MasterTools["Master (is_supervisor=1) MCP 工具面\n提案确认卡 / 一键建项 / 交付物只读溯源"]
   end
@@ -84,10 +84,10 @@ flowchart LR
 完整产品心智模型见 [`00-vision.md`](00-vision.md)，前端架构严格遵循「**三工作面解耦 + 单组件双容器 + 全局悬浮管家**」：
 
 ### 2.1 `Offices`（办公室 · 面向公司管理）
-1. **左侧多项目导航栏**：按项目切换右侧公司沙盘，展示各项目待审批与运行状态角标；
+1. **左侧多项目导航栏（方案 A + 生命周期管理）**：按项目切换右侧公司沙盘，展示各项目待审批与运行状态角标；支持右键 **复制项目**（仅复制流程拓扑与 Layer 1–3 装备，绝不复制历史 `Work` 与 Layer 5 记忆）、**归档项目**（移入底部可折叠 **「归档库」**，通过独立 `projects.archived_at` 持久化，随时可右键恢复使用）与 **删除项目**（二次确认，不删本地磁盘代码目录）；
 2. **右上弹性分区 — 无限画布（`@xyflow/react`）**：作为无限画布的唯一主承载面，展示 `DeskStage` 节点（含组内 `Bot`）、交付物节点（文件夹/报告/Diff/审批状态）、从左到右流水线边与反馈 Loop 边，支持在线编辑流程与新建/拉入 `Bot`；
-3. **右下弹性分区 — 多实例行级甘特图**：按业务实例（`DeskRun`）分行展示规划任务、负责 `Bot`、队列/执行/待审批状态，上下分屏支持拖拽调比例及一键收起/展开；
-4. **浮动窗口容器（`OfficeFloatingWindowHost`）**：点击 Desk 节点打开多 `Bot` 群聊窗（复用 `GroupSpace`）、点击交付物打开审阅与审批窗、点设定打开 Bot/Agent/Skill/MCP 轻量浮窗——所有浮窗均支持打开、拖拽、缩小（最小化停靠底条）与收起。
+3. **右下弹性分区 — 多工作行级甘特图**：按 **`Work`**（`works` 表，如「公司 A 量化分析」「公司 B 量化分析」）分行展示规划子任务（`WorkItem`）、负责 `Bot`、队列/执行/待审批状态，上下分屏支持拖拽调比例及一键收起/展开；
+4. **浮动窗口容器（`OfficeFloatingWindowHost`）**：点击 Desk 节点打开多 `Bot` **`Talk`** 群聊窗（复用 `GroupSpace`）、点击交付物打开审阅与审批窗、点设定打开 Bot/Agent/Skill/MCP 轻量浮窗——所有浮窗均支持打开、拖拽、缩小（最小化停靠底条）与收起。
 
 ### 2.2 `Workspace`（工作区 · 面向人）
 - 专注 **Free Tabs（Dockview 自由标签）**，收回旧顶栏竞争性的无限画布模式开关；
@@ -101,13 +101,14 @@ flowchart LR
 
 为确保 `I5`（全息分屏 + `Workspace` 收口）与 `I6`（全局悬浮 `Master` + 浮动窗口系统）之间接口零返工，以下契约在动码前锁定：
 
-1. **`I5` 拓扑与甘特单接缝命令（注册在 `crates/application` → `shared/hostCommands.ts`）**：
-   - `ops_desk.topology.get`（输入 `{ project_id }`）：一次返回 `OfficeTopologySnapshot` = `{ project_id, flow_blueprint_ref, stages: DeskStageSummary[], edges: DeskStageEdge[], runs: DeskRunGanttRow[] }`；
+1. **`I5` 拓扑、`Work`、甘特与 `Project` 生命周期单接缝命令（注册在 `crates/application` → `shared/hostCommands.ts`）**：
+   - `ops_desk.topology.get`（输入 `{ project_id }`）：一次返回 `OfficeTopologySnapshot` = `{ project_id, flow_blueprint_ref, stages: DeskStageSummary[], edges: DeskStageEdge[], works: WorkGanttRow[] }`；
      - `DeskStageSummary` 含 `id, stage_key, name, status (DeskStageStatus), group_space_id, member_ids, position: { x, y }, exit_contract, pending_artifact_count`；
      - `DeskStageEdge` 含 `id, source_stage_key, target_stage_key, edge_kind: 'flow' | 'loop', deliverable_label, requires_approval`（`I8` 画布编辑器直接复用同一边模型）；
-     - `DeskRunGanttRow` 代表单个业务实例（如「公司 A 量化分析」「公司 B 量化分析」），含 `id, run_label, status, created_at` 及该实例下按 `desk_stage_id` 归组的 `WorkItem` 甘特条（`planned_start_at / planned_end_at / started_at / completed_at`、认领 `Bot`、审批状态与交付物角标）；
-   - `ops_desk.run.create`（输入 `{ project_id, run_label, flow_blueprint_ref? }`）：从已登记 `FlowBlueprint`（或默认 3-Desk 拓扑）幂等初始化项目 `desk_stages` 并新建一条 `desk_runs` 业务实例与初始 `work_items`，使新项目无需手工拼表即可在 `Offices` 立刻看到完整画布与甘特行；
-   - **`Offices` 弹性上下分屏状态**：提供 `splitRatio`（默认 `0.55`，支持拖拽分割条在 `0.25..0.80` 调节）与 `paneMode: 'split' | 'canvas_only' | 'gantt_only'`（一键收起甘特、收起画布或恢复双屏），并维护 `selectedStageKey` / `selectedRunId` 双向联动高亮；
+     - `WorkGanttRow` 代表老板发起的一整项业务工作 **`Work`**（如「公司 A 量化分析」「公司 B 量化分析」），含 `id, title, status (WorkStatus), created_at` 及该项目下按 `desk_stage_id` 归组的 `WorkItem` 子任务甘特条（`planned_start_at / planned_end_at / started_at / completed_at`、认领 `Bot`、审批状态与交付物角标）；
+   - `ops_desk.work.create`（输入 `{ project_id, title, flow_blueprint_ref? }`）：从已登记 `FlowBlueprint`（或默认 3-Desk 拓扑）幂等初始化项目 `desk_stages` 并新建一条 **`works`** 记录与初始 `work_items` 子任务；既支持在 `Offices` 点 **`+ 新建工作`**（弹窗可选择目标 `Project`）手动建，也供 `I6/I8` 全局 `Master` 在 `Talk` 中代建；
+   - `project.archive` / `project.restore` / `project.duplicate`：支持左侧 `Project` 右键归档至折叠归档库（独立 `projects.archived_at` 列）、随时恢复、以及事务性复制项目（只带流程与 Layer 1–3 装备，绝不复制旧 `works` 与 Layer 5 记忆）；
+   - **`Offices` 弹性上下分屏状态**：提供 `splitRatio`（默认 `0.55`，支持拖拽分割条在 `0.25..0.80` 调节）与 `paneMode: 'split' | 'canvas_only' | 'gantt_only'`（一键收起甘特、收起画布或恢复双屏），并维护 `selectedStageKey` / `selectedWorkId` 双向联动高亮；
    - **`Workspace` 收口（`I5` 同期完成）**：在 `frontend/src/components/layout/Toolbar.tsx` 的 `WorkspaceLayoutToggles` 中移除顶栏「自由标签 / 无限画布」切换按钮并锁定 `Workspace` 舞台模式为 `tabs`（Free Tabs），**严禁删除 `@xyflow/react` 依赖与既有画布基础能力**，以便 `Offices` 上半区稳定复用。
 2. **`I6` 全局悬浮 `Master` 与 `OfficeFloatingWindowHost` 契约**：
    - **全局悬浮 `Master`（`FloatingMasterWidget`）**：挂载于应用根布局层（`Workspace` / `Offices` / `Kanban` 切换时不卸载、不丢失对话）；图标优先渲染 `Master`（`is_supervisor = true`）的 `MemberBotAvatar`（复用 `frontend/src/features/collaboration/MemberBotAvatar.tsx` 自定义机器人头像/配色/配件配置，无配置时回退 `frontend/src/lib/appIcon.ts -> resolveAppLogo`）；支持任意坐标拖拽（自动吸附视口安全边界并持久化至本地偏好），点击图标展开聊天浮窗、再点图标或收起按钮收回；
@@ -121,7 +122,7 @@ flowchart LR
 
 严格守住 [`AGENTS.md`](../../AGENTS.md) 确立的四条 Dimo 架构不变量：
 - **Single-Seam Rust Host**：新增命令（`ops_desk.*`、`work_item.*`、`asset.*`、`project.context.*`、`engine_profile.*`、`ledger.*`）全部注册进 `HostCommandRegistry`（`crates/application` → `shared/hostCommands.ts`），经 `HostEventBus` 推送，Desktop 与 Headless/Mobile 一致。
-- **SQLite Single-Authority**：底层对话事件与时间线继续由 `conversation_events` / `conversation_timeline_rows` 唯一权威维护；`WorkItem` 仅通过 `work_item_assignments.conversation_id` 关联底层 `Conversation`，不复制会话流。
+- **SQLite Single-Authority 与 `Talk` / `Agent Session` 语义隔离**：人机对话（**`Talk`**）通过 `talk_work_links` 与 **`Work`** 多对多关联，不与执行链死绑；底层 `Agent` 执行事件与时间线继续由 `tasks` / `sessions` / `agent_sessions` 权威维护，`WorkItem` 通过 `work_item_assignments.agent_task_id` 与 `agent_session_id` 向下关联具体某个 `Agent` 的执行会话，绝不复制会话流。
 - **Plugin Zero-Privilege**：L2 `AssetPackage` 不引入特权插件后门。
 
 ### 仅需动 Dimo 既有内核的 3 处最小外科切口（均已于 `I1`–`I3` 落地封板）
@@ -169,11 +170,12 @@ flowchart LR
 | `asset_packages` | **已落地（`I3` · L2）** | `id`（四段式资产 ID）, `kind`（`AssetKind`）, `namespace`, `slug`, `version`, `source_uri`, `manifest_json`, `enabled`, `digest` |
 | `project_contexts` | **已落地（`I2` · L3）** | `project_id`（PK → `projects.id`）, `flow_blueprint_ref`, `mounted_domain_packs_json`, `constitution_paths_json`, `private_rules_md`, `isolated_memory_root` |
 | `collaboration_members` | **已演进（`I1`–`I3` · L3 `Bot`）** | 保留既有列；已扩展 `project_id`（`Master` 即 `is_supervisor=1` 时可空）, `department`（`Department`）, `engine_profile_id`, `mounted_skills_json`, `mounted_mcps_json`, `mounted_domain_packs_json`, `memory_enabled`；`write_access` 已放开 `read_only` |
-| `desk_runs` / `desk_stages` | **目标态新增（`I5` · L3）** | 桥接 `projects` 与 `workflow_runs`；`desk_runs` 记录多实例甘特行（`id`, `project_id`, `run_label`, `flow_blueprint_ref`, `status`, `created_at`）；`desk_stages` 记录工作组拓扑（`id`, `project_id`, `stage_key`, `name`, `status` (`DeskStageStatus`), `group_space_id`, `edges_json` 含 `flow`/`loop` 边, `position_json`, `gate_approval_id`, `exit_contract_json`） |
-| `work_items` | **已落地（`I4`，`I5` 增量加列）** | `id`, `project_id`, `desk_stage_id`, `title`, `summary`, `status`（`WorkItemStatus`）, `legacy_session_id`, `approval_note`, `created_by`, `created_at`, `updated_at`；`I5` 增量加可空 `desk_run_id`, `planned_start_at`, `planned_end_at`, `started_at`, `completed_at` 支撑甘特图 |
-| `work_item_assignments` | **已落地（`I4` · L3/L4 桥梁）** | `id`, `work_item_id`, `member_id`（→ `collaboration_members.id`）, `conversation_id`（关联底层 `Conversation`）, `workspace_id`（独立 Worktree）, `override_skills_json`, `override_mcps_json`, `write_access`, `claim_state`（`I9` 扩展队列排队态） |
+| `works` / `desk_stages` / `talk_work_links` | **已落地并对齐（`I5` · L3/L4）** | `works`（原 `desk_runs` 干净对齐）记录每项顶层业务工作（`id`, `project_id`, `title`, `flow_blueprint_ref`, `created_at`, `updated_at`）；`desk_stages` 记录工作组拓扑（`id`, `project_id`, `stage_key`, `name`, `status`, `group_space_id`, `edges_json`, `position_json`, `exit_contract_json`）；`talk_work_links` 预留 `Talk`（人机对话）↔ `Work` 多对多讨论关联 |
+| `projects` | **已演进（`I5` · L3）** | 保留既有列；新增可空 `archived_at TEXT` 支撑 `Offices` 左侧项目归档与归档库随时恢复（与内部 `hidden` 物理隔离） |
+| `work_items` | **已落地并对齐（`I4`–`I5`）** | `id`, `project_id`, `work_id`（原 `desk_run_id` 对齐）, `desk_stage_id`, `title`, `summary`, `status`（`WorkItemStatus`）, `legacy_session_id`, `approval_note`, `created_by`, `planned_start_at`, `planned_end_at`, `started_at`, `completed_at`, `created_at`, `updated_at` |
+| `work_item_assignments` | **已落地并对齐（`I4`–`I5`）** | `id`, `work_item_id`, `member_id`（→ `collaboration_members.id`）, `agent_task_id`（→ 底层 `tasks.id`）, `agent_session_id`（原 `conversation_id` 对齐，→ 具体 `Agent` 执行 `Session`）, `workspace_id`（独立 Worktree）, `override_skills_json`, `override_mcps_json`, `write_access`, `claim_state`（`I9` 扩展队列排队态） |
 | `work_item_artifacts` | **已落地（`I4` · L4 关联表）** | `id`, `work_item_id`, `desk_stage_id`, `source_kind`（`artifact` / `collection` / `diff` / `file`）, `title`, `relative_path`, `source_member_id`, `approval_state` |
-| `usage_ledger_entries` | **目标态新增（`I9` · L4 审计）** | `id`, `project_id`, `desk_run_id`, `desk_stage_id`, `work_item_id`, `member_id`, `conversation_id`, `agent_kind`, `model_id`, `input_tokens`, `output_tokens`, `cached_tokens`, `duration_ms`, `failover_count`, `recorded_at` |
+| `usage_ledger_entries` | **目标态新增（`I9` · L4 审计）** | `id`, `project_id`, `work_id`, `desk_stage_id`, `work_item_id`, `member_id`, `agent_session_id`, `agent_kind`, `model_id`, `input_tokens`, `output_tokens`, `cached_tokens`, `duration_ms`, `failover_count`, `recorded_at` |
 
 ---
 
@@ -213,7 +215,7 @@ flowchart LR
 ### Phase 2 — `Offices` 全息沙盘、全局悬浮 `Master` 与 `Workspace` 审批台闭环（对应缺口 G3、G4、G5）
 - **改动范围**：
   1. `I4`（已封板）：落地 `work_items`、`work_item_assignments`、`work_item_artifacts`、独立 `Offices` 顶栏一级入口与纯净 `Kanban`；
-  2. `I5`：落地 `desk_runs / desk_stages` 拓扑表（含 Loop 回环边与甘特时间列），升级 `Offices` 为「左项目导航 + 右上无限画布 + 右下可调/可收起甘特图」，并同步将 `Workspace` 收口为纯粹 Free Tabs（移除旧画布模式切换冲突）；
+  2. `I5`：落地并干净对齐 `works / desk_stages / talk_work_links` 与 `projects.archived_at`、`work_item_assignments.{agent_task_id, agent_session_id}`，升级 `Offices` 为「左项目导航（支持右键复制/归档库/删除）+ 右上无限画布 + 右下可调/可收起 `Work` 甘特图（`+ 新建工作` 支持选项目）」，并同步将 `Workspace` 收口为纯粹 Free Tabs（移除旧画布模式切换冲突）；
   3. `I6`：落地全局可拖拽悬浮 `Master` 机器人图标与展开/收回聊天窗（沿用自定义 Logo），以及 `Offices` 统一浮动窗口容器（Desk 群聊窗 + 交付物审阅与 `Master` 后台查证联动 + 就地 Bot/Agent/Skill/MCP 轻量设定浮窗）；
   4. `I7`–`I8`：在 `Workspace` 落地跨项目待审批与待归档收件箱（一键跳去 `Offices` 看项目上下文），并在 `Offices` 无限画布开放工作流在线编辑、新建/拉入 `Bot` 与 `Master` 结构化提案建项。
 - **验收门禁**：老板在 `Workspace` 审单缺上下文一键跳 `Offices`，在 `Offices` 看清画布拓扑与甘特排期，随时点悬浮 `Master` 查证证据并拍板，点 Desk 进群 `@Bot` 干预。

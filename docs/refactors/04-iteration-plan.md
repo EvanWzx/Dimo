@@ -29,7 +29,7 @@ I0 (基线封板 ✅)
       └─▶ I2 (ProjectContext 隔离 + Bot 装备字段 + 5 层上下文装配 ✅)
            ├─▶ I3 (L2 AssetPackage 本地注册表 + ExportSanitizer + quant-analysis 样板包 ✅)
            └─▶ I4 (WorkItem / Assignment / Artifact 数据层 + 独立 Offices 一级入口与基础流转 ✅)
-                └─▶ I5 (DeskRun/DeskStage 拓扑层 + Offices 左项目/上无限画布/下可收起甘特图 + Workspace 收口为纯 Free Tabs)
+                └─▶ I5 (Work / DeskStage / TalkWorkLink 底层干净对齐 + Project 右键复制/归档库/删除 + Offices 左项目/上画布/下 Work 甘特图 + Workspace 纯 Free Tabs)
                      └─▶ I6 (全局悬浮 Master 机器人图标/聊天窗 + Offices 浮动窗口系统: Desk群聊/交付物审阅+Master查证/就地设定窗)
                           ├─▶ I7 (Workspace 跨项目待审批与归档工作台 + 一键跳转 Offices 项目上下文)
                           ├─▶ I8 (Offices 无限画布在线编辑 + 项目范式绑定 + Master 结构化建项与换装闭环) [依赖 I3 + I5 + I6]
@@ -118,25 +118,30 @@ I0 (基线封板 ✅)
 - **本轮落地范围**：已落地 `work_items`、`work_item_assignments`、`work_item_artifacts` 三表增量迁移与 `operations_desk` 后端服务（状态机、多 `Bot` 并发认领、跨项目隔离、遗留会话投影与 `<dimo-private-bootstrap>` 引导标签脱敏、8 个 `ops_desk.*` 命令与 `HostEventBus` 实时推送）；顶栏落地独立三级架构 **`工作区 | 办公室 | 看板`** 并保持 `Kanban`（`Usage / Pulse`）纯净。
 - **复用承接**：三表、状态机、API/Hooks、`CreateWorkItemDialog` 与顶栏三级路由在 `I5`–`I10` 中 100% 直接复用；扁平审批队列卡片将在 `I7` 演进为 `Workspace` 跨项目待审批与归档工作台。
 
-#### `I5` — `DeskRun / DeskStage` 拓扑层 + `Offices` 全息分屏骨架（左项目 + 上无限画布 + 下可收起甘特图）+ `Workspace` 收口纯 Free Tabs
+#### `I5` — `Work / DeskStage / TalkWorkLink` 底层干净对齐 + `Project` 右键复制/归档库/删除 + `Offices` 全息分屏 + `Workspace` 收口纯 Free Tabs
 - **前置依赖**：`I3`、`I4`
 - **本轮唯一主题**：
-  1. **后端增量迁移与拓扑查询**：新增 `desk_runs`（代表单个业务运行实例/甘特行，如「公司 A 量化分析」「公司 B 量化分析」）与 `desk_stages`（记录 `stage_key`、名称、状态、关联 `group_space_id`、`edges_json` 含 DAG 有向边与 Loop 反馈边、画布坐标 `position_json`、`exit_contract_json`）；在 `work_items` 增量加可空 `desk_run_id`、`planned_start_at`、`planned_end_at`、`started_at`、`completed_at` 列；支持从 `FlowBlueprint`（如 `quant-analysis` 三 Desk：数据收集 → 宏微观分析 → 持仓建议 + 回环边）初始化项目拓扑；经 `HostCommandRegistry` 暴露 `ops_desk.topology.get` 与 `ops_desk.run.create`。
+  1. **后端增量迁移与干净对齐**：
+     - 落地 `works`（由 `desk_runs` 干净对齐：`id`、`project_id`、`title`、`flow_blueprint_ref`）与 `desk_stages`（`stage_key`、名称、状态、预留 `group_space_id`、`edges_json` 含 DAG 与 Loop 边、`position_json`、`exit_contract_json`）；
+     - `work_items` 对齐可空 `work_id` + 甘特时间列（`planned_start_at / planned_end_at / started_at / completed_at`）；
+     - `work_item_assignments` 将执行关联列对齐为 `agent_task_id`（→ 底层 `tasks.id`）与 `agent_session_id`（→ 具体 `Agent` 执行 `Session`），彻底与人机 `Talk` 物理分离；
+     - 新增预留关联表 `talk_work_links`（支持老板在多个 `Talk` 中围绕同一项 `Work` 讨论/查证，供 `I6` 接入）；
+     - `projects` 新增可空 `archived_at TEXT`（与内部 `hidden` 隔离），经 `HostCommandRegistry` 暴露 `ops_desk.topology.get`、`ops_desk.work.create` 与 `project.archive` / `project.restore` / `project.duplicate`。
   2. **`Offices` 全息分屏 UI**：
-     - **左侧多项目导航栏**：列出所有项目并显示待审批/活跃数角标，一键切换右侧公司沙盘；
+     - **左侧多项目导航栏（方案 A + 生命周期管理）**：列出全部活跃项目并显示待审批/活跃数角标；右键菜单支持 **复制项目**（仅带流程与 Layer 1–3 装备，绝不带历史 `Work` 与 Layer 5 记忆）、**归档项目**（移入底部可折叠 **「归档库」**，随时可右键恢复）与 **删除项目**（二次确认，不删本地磁盘目录）；
      - **右上分区（无限画布）**：复用 `@xyflow/react` 渲染该项目的工作流拓扑——自定义 `DeskNode`（展示组内 Bot 头像、职能与队列/运行状态）、自定义 `DeliverableNode`/连线徽章（展示文件夹/报告/Diff 与审批态）、支持单线与 Loop 反馈边；
-     - **右下分区（多实例甘特图）**：按 `DeskRun` 分行呈现每个 Desk 规划的任务块、负责 `Bot`、状态（排队/执行中/待审批/打回/交付）与待审批交付物标记；
-     - **弹性分屏控制**：上下分割线可拖拽调比例，支持一键收起画布、收起甘特图或双屏展开；点击甘特行/任务块联动高亮画布对应 Desk 节点。
-  3. **`Workspace` 空间心智收口**：同步移除 `Workspace` 顶栏右侧竞争性的「自由标签 / 无限画布」切换按钮，使 `Workspace` 专注 **Free Tabs**、无限画布唯一归属 `Offices`（彻底消除两套画布入口混乱）。
-- **涉及模块**：`crates/db/migrations/`、`crates/api-types`、`crates/conversations/src/operations_desk/`、`crates/application`、`shared/types.ts`、`shared/hostCommands.ts`、`frontend/src/components/offices/`、`frontend/src/components/layout/Toolbar.tsx`、`IDELayout.tsx`。
+     - **右下分区（多工作甘特图）**：按 **`Work`** 分行呈现各 `Desk` 拆出的子任务（`WorkItem`）、负责 `Bot`、状态与待审批交付物标记；右上角 **`+ 新建工作`** 弹窗支持选择目标 **`Project`**（默认当前项目，改选其他项目创建后自动切至对应项目展示新 `Work` 行）；
+     - **弹性分屏控制**：上下分割线可拖拽调比例，支持一键收起画布、收起甘特图或双屏展开；点击甘特行/子任务块联动高亮画布对应 Desk 节点。
+  3. **`Workspace` 空间心智收口**：同步移除 `Workspace` 顶栏右侧竞争性的「自由标签 / 无限画布」切换按钮，使 `Workspace` 专注 **Free Tabs**、无限画布唯一归属 `Offices`（彻底消除两套画布入口混乱），且顶栏项目选择器自动过滤已归档项目。
+- **涉及模块**：`crates/db/migrations/`、`crates/api-types`、`crates/conversations/src/operations_desk/`、`crates/application`、`crates/server/src/domains/`、`shared/types.ts`、`shared/hostCommands.ts`、`frontend/src/components/offices/`、`frontend/src/components/layout/Toolbar.tsx`、`IDELayout.tsx`。
 - **不动什么**：本轮画布暂为只读展示态（在线编辑归 `I8`）；暂不实现浮动群聊/交付物审阅/全局悬浮 `Master` 窗口（归 `I6`）；不动 `Kanban` 审计页面。
-- **防返工契约**：`desk_stages.edges_json` 一步到位包含 `edge_kind: 'flow' | 'loop'` 与 `deliverable_label`，`I8` 直接复用同一节点/边数据结构开启编辑态；`work_item_assignments` 预留只读展示 `claim_state` 与未来 `I9` 队列态兼容；`DeskNode` 与 `DeliverableNode` 预留 `onOpenDesk / onOpenDeliverable` 回调供 `I6` 挂载浮动窗。
+- **防返工契约**：`desk_stages.edges_json` 一步到位包含 `edge_kind: 'flow' | 'loop'` 与 `deliverable_label`，`I8` 直接复用同一节点/边数据结构开启编辑态；`talk_work_links` 与 `work_item_assignments.{agent_task_id, agent_session_id}` 提前干净落表，`I6`/`I9` 零改表直接接入。
 - **自动化测试 + 实机截图门禁**：
-  - 后端单测：增量迁移、`DeskRun / DeskStage`（含 Loop 回环边与多公司并跑实例）读写、`quant-analysis` 范式实例化与 `work_items` 甘特时间字段聚合；
+  - 后端单测：增量迁移、`Work / DeskStage / TalkWorkLink` 读写、`project.archive / restore / duplicate`（含复制隔离与归档过滤）、`quant-analysis` 范式实例化与 `work_items` 甘特时间字段聚合；
   - Electron IPC 门禁：`pnpm --dir electron exec vitest run src/main/ipc.test.ts` + `check` + `build`；
-  - 前端 `vitest`：左项目切换、画布 DAG+Loop 渲染、多行甘特图渲染、上下分屏收起/展开与联动高亮、`Workspace` 顶栏无竞争画布开关回归；
-  - **实机 Chrome 截图复核**：打开最新 `dimo-server` 与 `frontend/dist`，逐张检查 `Workspace` 纯 Free Tabs 顶栏、`Offices` 左项目 + 上画布 + 下甘特双屏、收起上半区、收起下半区截图零报错。
-- **App 人工验收路径**：点顶栏 **`办公室`** → 左侧选 `quant-analysis` → 上半区清晰看到「数据收集 → 宏微观分析 → 持仓建议」含交付物与回环边的无限画布，下半区看到两家标的公司并排的不同甘特行与任务/Bot/审批状态 → 拖拽调比例并点收起/展开按钮 → 切回 **`工作区`** 确认顶栏清爽保持纯 Free Tabs。
+  - 前端 `vitest`：左项目切换与右键复制/归档库/删除、画布 DAG+Loop 渲染、多 `Work` 甘特图渲染、新建 `Work` 跨项目选择、上下分屏收起/展开与联动高亮、`Workspace` 顶栏无竞争画布开关回归；
+  - **实机 Chrome 截图复核**：打开最新 `dimo-server` 与 `frontend/dist`，逐张检查 `Workspace` 纯 Free Tabs 顶栏、`Offices` 左项目（含归档库展开/恢复/复制）+ 上画布 + 下 `Work` 甘特双屏、收起上半区、收起下半区截图零报错。
+- **App 人工验收路径**：点顶栏 **`办公室`** → 点 **`+ 新建工作`** 分别创建两个不同 `Work`（可测试切换不同 `Project`）→ 确认画布与多行 `Work` 甘特图及弹性分屏正常 → 在左侧项目右键测试 **复制项目 / 归档进归档库 / 从归档库恢复 / 删除** → 切回 **`工作区`** 确认顶栏清爽保持纯 Free Tabs 且归档项目不再占主下拉。
 
 #### `I6` — 全局悬浮 `Master` 管家图标/聊天窗 + `Offices` 浮动窗口系统（Desk 群聊 / 交付物审阅+查证 / 轻量设定窗）
 - **前置依赖**：`I5`
@@ -172,8 +177,8 @@ I0 (基线封板 ✅)
 - **本轮唯一主题**：
   1. **无限画布编辑态**：在 `Offices` 上半区无限画布开放编辑工具栏——支持拖拽调整位置、新增/删除 `Desk` 节点、绘制正常流转边与反馈 `Loop` 边、配置交付物审批门禁、直接**新建 `Bot` 或从 L2 `Role` 拉入已有 `Bot`** 到目标 `Desk`，保存后事务性写回 `desk_stages` 与底层 `workflow` 定义；
   2. **项目范式绑定**：从已登记的 `flow_blueprint` 列表中选择范式，预览阶段、流转/Loop 边与门禁，展示完整 ID 与版本，经人工确认后绑定。入口为项目创建流程（`ProjectFormDialog`）与既有项目的首次设置。既有项目若已有 I3 绑定但尚未初始化拓扑，先展示已绑定范式，经人确认后再初始化；如更换候选，须显式确认。无拓扑的项目按所选范式初始化项目级 `DeskStage`，`Offices` 持续展示项目已选范式及版本；
-  3. **新建 business run 收紧**：`CreateDeskRunDialog` 仍只输入名称，并只读展示当前范式。新实例复用项目当前拓扑，各实例的任务与进度独立；无拓扑的未初始化项目不得静默回退为 `quant-analysis`，应先引导确认范式（沿用已绑定范式或重新选择）；与绑定不一致的显式范式参数不得静默生效；
-  4. **`Master` 结构化建项与热换装闭环**：为全局 `Master` 开放 `asset_list`、`project_propose_setup`、`project_instantiate`、`project_bot_update_loadout` 工具与结构化提案确认卡，老板在全局悬浮 `Master` 对话框确认后一键实例化完整 `Project + ProjectContext + DeskRun/DeskStage + GroupSpace + Bots`，并支持热换装/增员。`Master` 可按需求自动提出范式建议，但提案须展示范式 ID、版本与预览，待老板在确认卡中确认后才写入。
+  3. **新建 `Work` 收紧**：`CreateWorkDialog` 选择目标项目与名称，并只读展示目标项目当前范式。新 `Work` 复用项目当前拓扑，各 `Work` 的子任务与进度独立；无拓扑的未初始化项目不得静默回退为 `quant-analysis`，应先引导确认范式（沿用已绑定范式或重新选择）；与绑定不一致的显式范式参数不得静默生效；
+  4. **`Master` 结构化建项与热换装闭环**：为全局 `Master` 开放 `asset_list`、`project_propose_setup`、`project_instantiate`、`project_bot_update_loadout` 与 `ops_desk_create_work` 工具与结构化提案确认卡，老板在全局悬浮 `Master` `Talk` 对话框确认后一键实例化完整 `Project + ProjectContext + Work / DeskStage + GroupSpace + Bots` 或为指定项目代建新 `Work`，并支持热换装/增员。`Master` 可按需求自动提出范式建议，但提案须展示范式 ID、版本与预览，待老板在确认卡中确认后才写入。
 - **范式生命周期与异常**：
   - **不覆盖**：资产包本体只读，项目编辑不回写资产包；资产版本更新、禁用或重新导入不改写已存在项目；新建实例与范式绑定均不得覆盖已编辑拓扑；更换候选须显式确认，且不覆盖已有拓扑或历史实例；既有实例与任务保持原样；
   - **取消 / 缺包 / 无效 / 失败**：取消不写入，项目保持原状态；无已登记范式时给出导入或启用引导；已绑定范式被禁用或删除后，既有拓扑与实例记录保持可见并标注「范式包不可用」；依赖缺失资源的继续运行或新建实例须提示缺失原因并可恢复（如重新启用或重新导入），不保证必然成功；无效范式在预览阶段说明原因并阻断确认；写入失败整体回滚，可重试或换选；
@@ -193,7 +198,7 @@ I0 (基线封板 ✅)
 - **前置依赖**：`I3`、`I5`
 - **本轮唯一主题**：
   1. **隔离任务队列与 `EngineProfile` 路由**：落地 `engine_profiles` 表、`usage_ledger_entries` 表与 Host 侧 **Agent/Bot 串并行隔离任务队列调度器**——按 `EngineProfile` 并发上限与 `WriteAccess` 锁管理同 Desk 多 Bot（如 3 个数据源采集 Bot）的串行排队或隔离并发，支持分时段主备与撞限流/额度墙自动切备，实时将 `queued / running / blocked` 与切备次数回写至 `work_item_assignments`（驱动 `Offices` 甘特图）与 `usage_ledger_entries`；
-  2. **`Kanban` 升级为成本与风险审计台**：面向成本与风险审计重构 `Kanban` 视图——① **成本审计**（按 `Project → DeskRun → DeskStage → WorkItem → Bot → Agent/Model` 诚实钻取 Token、费用与耗时，缺失值绝不伪造 `0`）；② **Agent 使用风险审计**（汇总 `read_only` 写操作拦截记录、限流/切备告警、失败率与异常高消耗任务，支持一键跳转 `Offices` 干预）。
+  2. **`Kanban` 升级为成本与风险审计台**：面向成本与风险审计重构 `Kanban` 视图——① **成本审计**（按 `Project → Work → DeskStage → WorkItem → Bot → Agent/Model` 诚实钻取 Token、费用与耗时，缺失值绝不伪造 `0`）；② **Agent 使用风险审计**（汇总 `read_only` 写操作拦截记录、限流/切备告警、失败率与异常高消耗任务，支持一键跳转 `Offices` 干预）。
 - **涉及模块**：`crates/db/migrations/`、新增 `engine_router` 与隔离队列模块、`crates/agents` 失败分类复用、`operations_desk` 账本归集、`frontend/src/components/kanban/`（成本与风险审计视图）、Bot `详情` Tab 调度配置。
 - **不动什么**：不引入违反合规红线的订阅制 CLI 反代；不伪造无协议来源的 Token 数字（`ADR-0058`）。
 - **自动化测试 + 实机截图门禁**：串/并行隔离队列单测（同受限引擎严格互斥排队、独立引擎真并发）、时段主备与撞额度切备单测、成本账本精确加和单测、`Kanban` 审计台前端单测与实机截图核验。
