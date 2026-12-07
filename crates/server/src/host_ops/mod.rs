@@ -931,7 +931,7 @@ impl ServerApplicationDomains {
             .project()
             .delete_project(&self.pool, args.id)
             .await
-            .map_err(internal_error)?;
+            .map_err(map_project_lifecycle_error)?;
         if deleted == 0 {
             return Err(ApplicationError::not_found(format!("project {}", args.id)));
         }

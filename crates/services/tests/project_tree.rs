@@ -9,7 +9,8 @@ use tempfile::TempDir;
 async fn pool() -> sqlx::SqlitePool {
     let options = SqliteConnectOptions::new()
         .filename(":memory:")
-        .create_if_missing(true);
+        .create_if_missing(true)
+        .foreign_keys(true);
     let pool = SqlitePoolOptions::new()
         .max_connections(1)
         .connect_with(options)
@@ -477,11 +478,59 @@ async fn archive_restore_duplicate_and_delete_project_lifecycle() {
     assert_eq!(archived_list.len(), 1);
     assert_eq!(archived_list[0].id, src.id);
 
+    // Archive `dup` temporarily too so `folder` has only archived projects; re-importing must restore
+    // one cleanly rather than returning an invisible archived project.
+    service.archive_project(&pool, dup.id).await.unwrap();
+    let reimported = service
+        .create_project(
+            &pool,
+            &repos,
+            CreateProject {
+                name: "量化分析".into(),
+                root_path: folder.to_string_lossy().into_owned(),
+                parent_project_id: None,
+                repositories: vec![],
+            },
+        )
+        .await
+        .unwrap();
+    assert!(
+        reimported.id == src.id || reimported.id == dup.id,
+        "re-import should reuse one of the existing projects for the folder"
+    );
+    assert!(
+        reimported.archived_at.is_none(),
+        "re-importing an archived folder must clear archived_at so it becomes visible"
+    );
+
+    // Put both into known states: restore `dup`, archive `src`, then explicitly restore `src`.
+    service.restore_project(&pool, dup.id).await.unwrap();
+    service.archive_project(&pool, src.id).await.unwrap();
     let restored = service.restore_project(&pool, src.id).await.unwrap();
     assert!(restored.archived_at.is_none());
     let active_after_restore = db::models::project::Project::find_all(&pool).await.unwrap();
     assert!(active_after_restore.iter().any(|p| p.id == src.id));
     assert!(service.list_archived_projects(&pool).await.unwrap().is_empty());
+
+    // Global home project cannot be archived or deleted.
+    let home = service.ensure_home_project(&pool, &repos).await.unwrap();
+    assert!(service.archive_project(&pool, home.id).await.is_err());
+    assert!(service.delete_project(&pool, home.id).await.is_err());
+
+    // Seed member_facts & work_item_assignments to ensure delete_project cleans up cleanly under FK enforcement.
+    sqlx::query(
+        "INSERT INTO member_facts (member_id, content, scope, updated_at, origin)
+         VALUES ('bot-src-1', 'prefers PIT', 'global', '2026-12-07T00:00:00Z', 'user')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO work_item_assignments (id, work_item_id, member_id) VALUES ('assign-src-1', 'wi-src-1', 'bot-src-1')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
 
     // 3. Delete cleans up all DB firm-domain rows while leaving local disk repository untouched.
     let deleted_rows = service.delete_project(&pool, src.id).await.unwrap();
@@ -505,4 +554,10 @@ async fn archive_restore_duplicate_and_delete_project_lifecycle() {
         .unwrap();
         assert_eq!(remaining, 0, "expected 0 orphan rows in {table}");
     }
+    let remaining_facts: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM member_facts WHERE member_id = 'bot-src-1'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(remaining_facts, 0);
 }

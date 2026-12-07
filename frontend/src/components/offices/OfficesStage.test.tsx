@@ -678,6 +678,8 @@ describe('OfficesStage', () => {
         'proj-a',
         'quant-system-实验版'
       );
+      // Must hold selection on the newly duplicated project even while `projects` refreshes asynchronously.
+      expect(mockApi.getOfficeTopology).toHaveBeenCalledWith('proj-dup-1');
     });
 
     // 2. Right-click active project -> Archive

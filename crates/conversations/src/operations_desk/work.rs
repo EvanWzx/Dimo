@@ -41,7 +41,8 @@ pub(super) async fn create_work(
 ) -> Result<WorkCreateResult, OperationsDeskError> {
     let project_id = normalize_project_id(&req.project_id)?;
     let title = normalize_non_empty(&req.title, "title")?;
-    ensure_project_active(read_pool, &project_id).await?;
+    let project_uuid = Uuid::parse_str(&project_id)
+        .map_err(|_| OperationsDeskError::not_found(format!("project '{project_id}' not found")))?;
 
     let blueprint_ref =
         resolve_blueprint_ref(read_pool, &project_id, req.flow_blueprint_ref.as_deref()).await?;
@@ -59,6 +60,9 @@ pub(super) async fn create_work(
     let now = now_utc_iso();
     let work_id = Uuid::new_v4().to_string();
     let mut tx = write_pool.begin().await.map_err(db_err)?;
+
+    // Check active/non-hidden/non-archived state inside the write transaction to close TOCTOU races.
+    ensure_project_active_in_tx(&mut tx, project_uuid, &project_id).await?;
 
     upsert_desk_stages(&mut tx, &project_id, &topology, &now).await?;
 
@@ -97,28 +101,25 @@ pub(super) async fn create_work(
     })
 }
 
-async fn ensure_project_active(
-    read_pool: &SqlitePool,
+async fn ensure_project_active_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    uuid: Uuid,
     project_id: &str,
 ) -> Result<(), OperationsDeskError> {
-    // `projects.id` is a UUID blob, so non-UUID project identifiers can never match
-    // a real project row and are rejected as unknown.
-    let uuid = Uuid::parse_str(project_id)
-        .map_err(|_| OperationsDeskError::not_found(format!("project '{project_id}' not found")))?;
-    let row: Option<(Option<String>,)> =
-        sqlx::query_as("SELECT archived_at FROM projects WHERE id = ? LIMIT 1")
+    let row: Option<(bool, Option<String>)> =
+        sqlx::query_as("SELECT hidden, archived_at FROM projects WHERE id = ? LIMIT 1")
             .bind(uuid)
-            .fetch_optional(read_pool)
+            .fetch_optional(&mut **tx)
             .await
             .map_err(db_err)?;
     match row {
-        None => Err(OperationsDeskError::not_found(format!(
+        None | Some((true, _)) => Err(OperationsDeskError::not_found(format!(
             "project '{project_id}' not found"
         ))),
-        Some((Some(_),)) => Err(OperationsDeskError::conflict(format!(
+        Some((false, Some(_))) => Err(OperationsDeskError::conflict(format!(
             "project '{project_id}' is archived; restore it before creating new work"
         ))),
-        Some((None,)) => Ok(()),
+        Some((false, None)) => Ok(()),
     }
 }
 

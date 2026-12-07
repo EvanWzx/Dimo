@@ -2203,7 +2203,7 @@
     },
     "duplicateDialog": {
       "title": "复制项目",
-      "subtitle": "复制「{{name}}」的流程拓扑、仓库绑定与岗位配置为独立新项目（不复制历史工作与记忆）。",
+      "subtitle": "复制「{{name}}」的流程拓扑与岗位配置为独立新项目（共享源项目绑定的本地目录与仓库配置，不复制历史工作与记忆）。",
       "defaultName": "{{name}}（副本）",
       "nameLabel": "新项目名称",
       "nameRequired": "请输入新项目名称后再复制。",
@@ -2215,7 +2215,7 @@
     "deleteDialog": {
       "title": "删除项目",
       "description": "确认删除项目「{{name}}」？该项目在 Dimo 中的工作流、历史工作记录与项目专属配置将被移除。",
-      "diskSafeNotice": "安全提示：此操作仅移除 Dimo 内的项目记录，不会删除你本地磁盘上的代码仓库目录或文件。",
+      "diskSafeNotice": "安全提示：此操作仅移除 Dimo 数据库中该项目的全部记录与配置，不会删除你本地磁盘上的代码仓库目录或文件。",
       "cancel": "取消",
       "confirm": "确认删除",
       "submitting": "正在删除...",

@@ -2206,7 +2206,7 @@
     },
     "duplicateDialog": {
       "title": "Duplicate Project",
-      "subtitle": "Creates an independent copy of \"{{name}}\" with its workflow topology, repo bindings, and Bot loadouts (historical works and memory are not copied).",
+      "subtitle": "Creates an independent copy of \"{{name}}\" with its workflow topology and Bot loadouts (shares the source project's local folder and repo bindings; historical works and memory are not copied).",
       "defaultName": "{{name}} (Copy)",
       "nameLabel": "New project name",
       "nameRequired": "Enter a project name to continue.",
@@ -2218,7 +2218,7 @@
     "deleteDialog": {
       "title": "Delete Project",
       "description": "Delete \"{{name}}\"? Its workflow topology, work history, and project-scoped configuration in Dimo will be removed.",
-      "diskSafeNotice": "Safe deletion: this only removes the project record from Dimo and will never delete your local repository files on disk.",
+      "diskSafeNotice": "Safe deletion: this only removes all Dimo database records and config for this project and will never delete your local repository files on disk.",
       "cancel": "Cancel",
       "confirm": "Delete Project",
       "submitting": "Deleting...",

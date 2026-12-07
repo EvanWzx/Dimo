@@ -58,17 +58,38 @@ export function OfficesStage() {
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(
     routeProjectId ?? null
   );
+  // Holds a newly duplicated/restored project id until `projects` reflects it
+  // via stream patch or query refetch, so the fallback effect never snaps back.
+  const [pendingSelectProjectId, setPendingSelectProjectId] = useState<
+    string | null
+  >(null);
+
   useEffect(() => {
     if (
       routeProjectId &&
+      !pendingSelectProjectId &&
       projects.some((project) => project.id === routeProjectId)
     ) {
       setSelectedProjectId(routeProjectId);
     }
-  }, [routeProjectId, projects]);
+  }, [routeProjectId, pendingSelectProjectId, projects]);
   // Keep selectedProjectId pointing at an active project whenever at least one
   // exists (e.g., on initial load or after archiving/deleting the active project).
   useEffect(() => {
+    if (
+      pendingSelectProjectId &&
+      projects.some((project) => project.id === pendingSelectProjectId)
+    ) {
+      setSelectedProjectId(pendingSelectProjectId);
+      setPendingSelectProjectId(null);
+      return;
+    }
+    if (pendingSelectProjectId && selectedProjectId === pendingSelectProjectId) {
+      return;
+    }
+    if (projectsLoading) {
+      return;
+    }
     if (projects.length === 0) {
       if (selectedProjectId !== null) setSelectedProjectId(null);
       return;
@@ -79,7 +100,7 @@ export function OfficesStage() {
     ) {
       setSelectedProjectId(projects[0].id);
     }
-  }, [selectedProjectId, projects]);
+  }, [selectedProjectId, pendingSelectProjectId, projects, projectsLoading]);
 
   const [splitRatio, setSplitRatio] = useState(OFFICE_SPLIT_RATIO_DEFAULT);
   const [paneMode, setPaneMode] = useState<OfficePaneMode>('split');
@@ -110,6 +131,7 @@ export function OfficesStage() {
   );
 
   const handleSelectProject = useCallback((projectId: string) => {
+    setPendingSelectProjectId(null);
     setSelectedProjectId(projectId);
     setSelectedStageKey(null);
     setSelectedWorkId(null);
@@ -187,6 +209,7 @@ export function OfficesStage() {
           name,
         });
         setDuplicateTarget(null);
+        setPendingSelectProjectId(created.id);
         setSelectedProjectId(created.id);
         setSelectedStageKey(null);
         setSelectedWorkId(null);
@@ -227,6 +250,7 @@ export function OfficesStage() {
       void restoreProject
         .mutateAsync(project.id)
         .then((restored) => {
+          setPendingSelectProjectId(restored.id);
           setSelectedProjectId(restored.id);
           setSelectedStageKey(null);
           setSelectedWorkId(null);

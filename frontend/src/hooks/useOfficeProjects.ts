@@ -10,7 +10,7 @@ import { projectsApi } from '@/lib/api/projects';
 import { OFFICE_TOPOLOGY_QUERY_ROOT } from './useOfficeTopology';
 import { OPERATIONS_DESK_SNAPSHOT_QUERY_ROOT } from './useOperationsDesk';
 
-export const ARCHIVED_PROJECTS_QUERY_KEY = ['projects', 'archived'] as const;
+export const ARCHIVED_PROJECTS_QUERY_KEY = ['archivedProjects'] as const;
 
 function useFallbackQueryClient() {
   const inheritedClient = useContext(QueryClientContext);
@@ -65,10 +65,43 @@ export function useOfficeProjects() {
     });
   };
 
+  const isActiveProjectsQuery = (query: { queryKey: readonly unknown[] }) =>
+    query.queryKey[0] === 'projects' && query.queryKey[1] !== 'archived';
+
+  const upsertActiveProjectCache = (project: Project) => {
+    queryClient.setQueriesData<unknown>(
+      { queryKey: ['projects'], predicate: isActiveProjectsQuery },
+      (current: unknown) => {
+        if (!Array.isArray(current)) return current;
+        const list = current as Project[];
+        const idx = list.findIndex((entry) => entry.id === project.id);
+        if (idx >= 0) {
+          const next = list.slice();
+          next[idx] = project;
+          return next;
+        }
+        return [project, ...list];
+      }
+    );
+  };
+
+  const removeActiveProjectCache = (id: string) => {
+    queryClient.setQueriesData<unknown>(
+      { queryKey: ['projects'], predicate: isActiveProjectsQuery },
+      (current: unknown) => {
+        if (!Array.isArray(current)) return current;
+        return (current as Project[]).filter((entry) => entry.id !== id);
+      }
+    );
+  };
+
   const archiveProject = useMutation(
     {
       mutationFn: (id: string) => projectsApi.archive(id),
-      onSuccess: () => invalidateProjectLists(),
+      onSuccess: (_archived, id) => {
+        removeActiveProjectCache(id);
+        invalidateProjectLists();
+      },
     },
     queryClient
   );
@@ -76,7 +109,10 @@ export function useOfficeProjects() {
   const restoreProject = useMutation(
     {
       mutationFn: (id: string) => projectsApi.restore(id),
-      onSuccess: () => invalidateProjectLists(),
+      onSuccess: (restored) => {
+        upsertActiveProjectCache(restored);
+        invalidateProjectLists();
+      },
     },
     queryClient
   );
@@ -85,7 +121,10 @@ export function useOfficeProjects() {
     {
       mutationFn: (params: { id: string; name: string }) =>
         projectsApi.duplicate(params.id, params.name),
-      onSuccess: () => invalidateProjectLists(),
+      onSuccess: (created) => {
+        upsertActiveProjectCache(created);
+        invalidateProjectLists();
+      },
     },
     queryClient
   );
@@ -93,7 +132,10 @@ export function useOfficeProjects() {
   const deleteProject = useMutation(
     {
       mutationFn: (id: string) => projectsApi.removePermanently(id),
-      onSuccess: () => invalidateProjectLists(),
+      onSuccess: (_void, id) => {
+        removeActiveProjectCache(id);
+        invalidateProjectLists();
+      },
     },
     queryClient
   );

@@ -221,6 +221,9 @@ impl ProjectService {
         if project.hidden {
             project = Project::set_hidden(pool, project.id, false).await?;
         }
+        if project.archived_at.is_some() {
+            project = Project::set_archived(pool, project.id, false).await?;
+        }
         if !name.trim().is_empty() && name != project.name {
             project = Project::update(
                 pool,
@@ -310,6 +313,14 @@ impl ProjectService {
     }
 
     pub async fn delete_project(&self, pool: &SqlitePool, project_id: Uuid) -> Result<u64> {
+        if let Some(project) = Project::find_by_id(pool, project_id).await?
+            && project.is_home
+        {
+            return Err(ProjectServiceError::InvalidInput(
+                "Cannot delete the global workspace project".into(),
+            ));
+        }
+
         let project_id_str = project_id.to_string();
         let mut tx = pool.begin().await?;
 
@@ -335,6 +346,43 @@ impl ProjectService {
             .bind(&project_id_str)
             .execute(&mut *tx)
             .await?;
+        // Remove any assignments/member-scoped rows referencing this project's members before deleting the members
+        // (covers both PRAGMA foreign_keys=ON and OFF cleanly).
+        sqlx::query(
+            "DELETE FROM work_item_assignments
+             WHERE member_id IN (SELECT id FROM collaboration_members WHERE project_id = ?)",
+        )
+        .bind(&project_id_str)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "DELETE FROM member_memory_distill_state
+             WHERE member_id IN (SELECT id FROM collaboration_members WHERE project_id = ?)",
+        )
+        .bind(&project_id_str)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "DELETE FROM member_facts
+             WHERE member_id IN (SELECT id FROM collaboration_members WHERE project_id = ?)",
+        )
+        .bind(&project_id_str)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "DELETE FROM member_activity
+             WHERE member_id IN (SELECT id FROM collaboration_members WHERE project_id = ?)",
+        )
+        .bind(&project_id_str)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "DELETE FROM collaboration_thread_members
+             WHERE member_id IN (SELECT id FROM collaboration_members WHERE project_id = ?)",
+        )
+        .bind(&project_id_str)
+        .execute(&mut *tx)
+        .await?;
         sqlx::query("DELETE FROM collaboration_members WHERE project_id = ?")
             .bind(&project_id_str)
             .execute(&mut *tx)
@@ -521,6 +569,9 @@ impl ProjectService {
         let source = Project::find_by_id(pool, source_project_id)
             .await?
             .ok_or(ProjectError::ProjectNotFound)?;
+        if source.hidden {
+            return Err(ProjectError::ProjectNotFound.into());
+        }
 
         let new_id = Uuid::new_v4();
         let source_id_str = source_project_id.to_string();
@@ -528,6 +579,20 @@ impl ProjectService {
         let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
 
         let mut tx = pool.begin().await?;
+
+        // Only carry over `parent_project_id` if the parent is still active (not hidden/archived).
+        let active_parent_id = match source.parent_project_id {
+            Some(parent_id) => {
+                let exists: Option<i64> = sqlx::query_scalar(
+                    "SELECT 1 FROM projects WHERE id = ? AND hidden = 0 AND archived_at IS NULL LIMIT 1",
+                )
+                .bind(parent_id)
+                .fetch_optional(&mut *tx)
+                .await?;
+                exists.map(|_| parent_id)
+            }
+            None => None,
+        };
 
         // 1. Insert new active Project row.
         sqlx::query(
@@ -539,7 +604,7 @@ impl ProjectService {
         .bind(new_id)
         .bind(trimmed_name)
         .bind(&source.root_path)
-        .bind(source.parent_project_id)
+        .bind(active_parent_id)
         .bind(&source.default_agent_working_dir)
         .bind(&source.default_main_branch)
         .execute(&mut *tx)

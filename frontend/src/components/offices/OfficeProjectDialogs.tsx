@@ -32,15 +32,18 @@ export function DuplicateProjectDialog({
   const [name, setName] = useState('');
   const [validationError, setValidationError] = useState<string | null>(null);
 
+  const targetId = project?.id ?? null;
+  const targetName = project?.name ?? '';
+
   useEffect(() => {
-    if (!project) return;
+    if (!targetId) return;
     setName(
       t('offices.duplicateDialog.defaultName', {
-        name: project.name,
+        name: targetName,
       })
     );
     setValidationError(null);
-  }, [project, t]);
+  }, [targetId, targetName, t]);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();

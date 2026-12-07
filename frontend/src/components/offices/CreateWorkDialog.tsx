@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus } from 'lucide-react';
 import type { Project } from 'shared/types';
@@ -42,8 +42,12 @@ export function CreateWorkDialog({
   const [title, setTitle] = useState('');
   const [validationError, setValidationError] = useState<string | null>(null);
 
+  const wasOpenRef = useRef(false);
+
   useEffect(() => {
-    if (!open) return;
+    const justOpened = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!justOpened) return;
     const nextProjectId =
       (defaultProjectId &&
       projects.some((project) => project.id === defaultProjectId)
