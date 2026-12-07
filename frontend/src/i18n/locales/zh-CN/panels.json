@@ -2130,6 +2130,7 @@
       "archiveEmpty": "暂无已归档项目"
     },
     "projectActions": {
+      "settings": "项目设置",
       "duplicate": "复制项目",
       "archive": "归档项目",
       "restore": "恢复使用",
@@ -2143,14 +2144,16 @@
       "paneControlsAria": "分屏显示控制",
       "collapseCanvas": "收起画布，全屏显示甘特图",
       "collapseGantt": "收起甘特图，全屏显示画布",
-      "restoreSplit": "恢复双屏"
+      "restoreSplit": "恢复双屏",
+      "projectSettings": "项目设置"
     },
     "canvas": {
       "ariaLabel": "工作流拓扑画布",
       "emptyTitle": "尚未初始化工作流拓扑",
       "emptyHint": "新建工作后，将自动初始化该项目的工作流拓扑。",
       "pendingArtifacts": "{{count}} 个交付物待审批",
-      "approvalGate": "需人工审批"
+      "approvalGate": "需人工审批",
+      "openDeskChat": "打开「{{name}}」工作群"
     },
     "gantt": {
       "ariaLabel": "工作甘特图",
@@ -2220,6 +2223,83 @@
       "confirm": "确认删除",
       "submitting": "正在删除...",
       "errorFallback": "删除项目失败"
+    },
+    "windows": {
+      "minimize": "最小化到停靠条",
+      "close": "关闭窗口",
+      "dockAria": "已最小化的办公室窗口",
+      "loadingSettings": "正在加载设定面板..."
+    },
+    "deskChat": {
+      "subtitle": "Desk 多 Bot 协作群聊",
+      "loading": "正在打开工作群...",
+      "initFailed": "初始化 Desk 工作群失败",
+      "noMembersHint": "该工位暂未指派 Bot，可在群内直接发言或问 Master 协调。",
+      "askMaster": "问 Master 进度",
+      "workspaceRequired": "当前项目尚未打开执行工作区，请先在工作区打开一次后再使用群聊。"
+    },
+    "deliverable": {
+      "subtitle": "交付物审阅与审批闸门",
+      "emptyHint": "该交接环节尚未提交具体交付物，可先问 Master 了解当前产出进展。",
+      "askMaster": "向 Master 提问",
+      "loadingProvenance": "正在加载产出溯源与群聊证据...",
+      "provenanceError": "加载交付物溯源失败",
+      "reviewFailed": "提交审批结论失败",
+      "workLabel": "所属工作",
+      "deskLabel": "产出工位",
+      "sourceBotLabel": "产出 Bot",
+      "botTraceTitle": "执行 Bot 与底层会话轨迹",
+      "noBotTrace": "暂无已登记的执行 Bot 认领轨迹。",
+      "noSessionTrace": "未关联底层 Agent 会话",
+      "deskExcerptTitle": "产出 Desk 群聊讨论摘录（只读溯源）",
+      "noDeskExcerpt": "该工位工作群暂无讨论记录。",
+      "notePlaceholder": "可选填写审批意见或打回修改要求...",
+      "requestChanges": "打回修改",
+      "approve": "批准放行",
+      "approvalState": {
+        "pending": "待审批",
+        "approved": "已批准",
+        "changes_requested": "已打回"
+      }
+    },
+    "projectSettings": {
+      "title": "项目设置",
+      "basicSection": "基础信息",
+      "nameLabel": "项目名称",
+      "pathLabel": "本地目录",
+      "noPath": "未绑定本地目录",
+      "flowSection": "工作流范式（FlowBlueprint）",
+      "stageCount": "{{count}} 个工位",
+      "noFlowBound": "尚未绑定流程范式",
+      "flowBindingSlotHint": "下一迭代将在此开放从流程库预览加载范式、及画布在线编辑能力。",
+      "botsSection": "项目内岗位 Bot",
+      "botCount": "{{count}} 个 Bot",
+      "noBots": "该项目下暂未登记专属 Bot。",
+      "inlineSettingsHint": "就地打开设定浮窗（不离开办公室）："
+    },
+    "settingsWindows": {
+      "agent": "Agent 配置",
+      "skills": "Skills 技能",
+      "mcp": "MCP 工具",
+      "assets": "资产包"
+    }
+  },
+  "floatingMaster": {
+    "dialogAria": "{{name}} 全局总管对话",
+    "subtitle": "全局常驻总管 · 跨界面随时唤起",
+    "open": "唤起 {{name}} 对话",
+    "collapse": "收起对话窗",
+    "copyPrompt": "复制提问词",
+    "copied": "已复制",
+    "clearContext": "清除上下文",
+    "readyTitle": "{{name}} 已就绪",
+    "readyHintWithProject": "点击上方可复制当前上下文提问词，或在工作区启用多助手协作后直接与总管实时对话。",
+    "readyHintNoProject": "请先选择或打开一个项目，即可随时与总管协作、查询交付物溯源或派发工作。",
+    "contextKind": {
+      "project": "项目上下文",
+      "desk": "工位上下文",
+      "deliverable": "交付物查证",
+      "work_item": "任务上下文"
     }
   }
 }

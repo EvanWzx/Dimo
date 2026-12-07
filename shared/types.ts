@@ -2681,3 +2681,13 @@ export type OfficeTopologySnapshot = { project_id: string, flow_blueprint_ref?: 
 export type WorkCreateResult = { work_id: string, topology: OfficeTopologySnapshot, };
 
 export type WorkGanttRow = { id: string, title: string, status: WorkItemStatus, created_at: string, bars: Array<GanttBar>, };
+
+export type ArtifactProvenanceAssignment = { assignment_id: string, member_id: string, member_name?: string | null, agent_session_id?: string | null, agent_task_id?: string | null, write_access: WriteAccess, claim_state: AssignmentClaimState, };
+
+export type ArtifactProvenanceMessage = { id: string, seq: number, sender_name: string, content: string, created_at: string, };
+
+export type ArtifactProvenanceView = { artifact: WorkItemArtifactView, project_id: string, work_id?: string | null, work_title?: string | null, work_item_id: string, work_item_title: string, work_item_status: WorkItemStatus, work_item_approval_note?: string | null, desk_stage_id?: string | null, desk_stage_key?: string | null, desk_stage_name?: string | null, group_space_id?: string | null, group_space_messages: Array<ArtifactProvenanceMessage>, assignments: Array<ArtifactProvenanceAssignment>, linked_talk_ids: Array<string>, };
+
+export type EnsureStageGroupSpaceResult = { stage_id: string, stage_key: string, group_space_id: string, space_name: string, };
+
+export type ReviewArtifactResult = { artifact: WorkItemArtifactView, work_item: WorkItemView, };

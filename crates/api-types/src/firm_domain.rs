@@ -798,6 +798,84 @@ pub struct WorkCreateResult {
     pub topology: OfficeTopologySnapshot,
 }
 
+/// Sanitized Desk `GroupSpace` message excerpt returned by deliverable provenance inspection (I6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ArtifactProvenanceMessage {
+    pub id: String,
+    #[ts(type = "number")]
+    pub seq: i64,
+    pub sender_name: String,
+    pub content: String,
+    pub created_at: String,
+}
+
+/// Bot execution assignment trace returned by deliverable provenance inspection (I6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ArtifactProvenanceAssignment {
+    pub assignment_id: String,
+    pub member_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub member_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_task_id: Option<String>,
+    pub write_access: WriteAccess,
+    pub claim_state: AssignmentClaimState,
+}
+
+/// Read-only deliverable provenance snapshot used by both `DeliverableReviewWindow`
+/// and `Master`'s read-only `ops_inspect_artifact_provenance` MCP tool (Iteration I6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ArtifactProvenanceView {
+    pub artifact: WorkItemArtifactView,
+    pub project_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work_title: Option<String>,
+    pub work_item_id: String,
+    pub work_item_title: String,
+    pub work_item_status: WorkItemStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work_item_approval_note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desk_stage_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desk_stage_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desk_stage_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_space_id: Option<String>,
+    #[serde(default)]
+    pub group_space_messages: Vec<ArtifactProvenanceMessage>,
+    #[serde(default)]
+    pub assignments: Vec<ArtifactProvenanceAssignment>,
+    #[serde(default)]
+    pub linked_talk_ids: Vec<String>,
+}
+
+/// Result of `ops_desk.artifact.review`: updated artifact plus refreshed parent `WorkItem`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ReviewArtifactResult {
+    pub artifact: WorkItemArtifactView,
+    pub work_item: WorkItemView,
+}
+
+/// Result of `ops_desk.stage.ensure_group_space`: Desk stage linked to a real `GroupSpace`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct EnsureStageGroupSpaceResult {
+    pub stage_id: String,
+    pub stage_key: String,
+    pub group_space_id: String,
+    pub space_name: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

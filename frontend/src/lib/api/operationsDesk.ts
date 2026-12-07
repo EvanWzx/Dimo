@@ -1,7 +1,11 @@
 import type {
+  ArtifactProvenanceView,
+  EnsureStageGroupSpaceResult,
   OfficeTopologySnapshot,
   OperationsDeskSnapshot,
+  ReviewArtifactResult,
   WorkCreateResult,
+  WorkItemArtifactApprovalState,
   WorkItemArtifactSourceKind,
   WorkItemStatus,
   WorkItemView,
@@ -195,5 +199,44 @@ export const operationsDeskApi = {
         ? { flowBlueprintRef: params.flowBlueprintRef }
         : {}),
     })) as WorkCreateResult;
+  },
+
+  async getArtifactProvenance(params: {
+    artifactId: string;
+    projectId?: string | null;
+  }): Promise<ArtifactProvenanceView> {
+    return (await getBackendTransport().call('ops_desk.artifact.provenance', {
+      artifactId: params.artifactId,
+      ...(params.projectId ? { projectId: params.projectId } : {}),
+    })) as ArtifactProvenanceView;
+  },
+
+  async reviewArtifact(params: {
+    artifactId: string;
+    decision: Exclude<WorkItemArtifactApprovalState, 'pending'>;
+    approvalNote?: string | null;
+    transitionWorkItem?: boolean;
+  }): Promise<ReviewArtifactResult> {
+    return (await getBackendTransport().call('ops_desk.artifact.review', {
+      artifactId: params.artifactId,
+      decision: params.decision,
+      ...(params.approvalNote ? { approvalNote: params.approvalNote } : {}),
+      ...(params.transitionWorkItem !== undefined
+        ? { transitionWorkItem: params.transitionWorkItem }
+        : {}),
+    })) as ReviewArtifactResult;
+  },
+
+  async ensureStageGroupSpace(params: {
+    projectId: string;
+    stageKey: string;
+  }): Promise<EnsureStageGroupSpaceResult> {
+    return (await getBackendTransport().call(
+      'ops_desk.stage.ensure_group_space',
+      {
+        projectId: params.projectId,
+        stageKey: params.stageKey,
+      }
+    )) as EnsureStageGroupSpaceResult;
   },
 };

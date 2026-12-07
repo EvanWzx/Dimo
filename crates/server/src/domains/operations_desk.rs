@@ -1,11 +1,13 @@
 //! Thin domain command adapter for `OperationsDesk` (`ops_desk.*`, Iteration I4).
 
-use api_types::{WorkItemArtifactSourceKind, WorkItemStatus, WriteAccess};
+use api_types::{
+    WorkItemArtifactApprovalState, WorkItemArtifactSourceKind, WorkItemStatus, WriteAccess,
+};
 use application::{ApplicationError, DomainCommand};
 use conversations::operations_desk::{
     AddWorkItemArtifactRequest, AssignWorkItemBotRequest, CreateWorkItemRequest,
-    CreateWorkRequest, OperationsDeskError, OperationsDeskService, TransitionWorkItemRequest,
-    operations_desk_changed_payload,
+    CreateWorkRequest, OperationsDeskError, OperationsDeskService, ReviewArtifactRequest,
+    TransitionWorkItemRequest, operations_desk_changed_payload,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -24,6 +26,9 @@ pub(crate) fn is_operations_desk_domain_command(command: DomainCommand) -> bool 
             | DomainCommand::OpsDeskWorkItemAssign
             | DomainCommand::OpsDeskWorkItemRelease
             | DomainCommand::OpsDeskArtifactAdd
+            | DomainCommand::OpsDeskArtifactProvenance
+            | DomainCommand::OpsDeskArtifactReview
+            | DomainCommand::OpsDeskStageEnsureGroupSpace
             | DomainCommand::OpsDeskTopologyGet
             | DomainCommand::OpsDeskWorkCreate
     )
@@ -148,6 +153,40 @@ struct OpsDeskArtifactAddArgs {
     relative_path: String,
     #[serde(default, alias = "source_member_id")]
     source_member_id: Option<String>,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OpsDeskArtifactProvenanceArgs {
+    #[serde(alias = "artifact_id")]
+    artifact_id: String,
+    #[serde(default, alias = "project_id")]
+    project_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OpsDeskArtifactReviewArgs {
+    #[serde(alias = "artifact_id")]
+    artifact_id: String,
+    decision: String,
+    #[serde(default, alias = "approval_note")]
+    approval_note: Option<String>,
+    #[serde(default = "default_true", alias = "transition_work_item")]
+    transition_work_item: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OpsDeskStageEnsureGroupSpaceArgs {
+    #[serde(alias = "project_id")]
+    project_id: String,
+    #[serde(alias = "stage_key")]
+    stage_key: String,
 }
 
 fn map_ops_desk_err(err: OperationsDeskError) -> ApplicationError {
@@ -308,6 +347,46 @@ pub(crate) async fn execute_operations_desk_domain_command(
                 .await
                 .map_err(map_ops_desk_err)?;
             serde_json::to_value(topology).map_err(internal_error)
+        }
+        DomainCommand::OpsDeskArtifactProvenance => {
+            let parsed: OpsDeskArtifactProvenanceArgs = parse(args)?;
+            let provenance = service
+                .inspect_artifact_provenance(&parsed.artifact_id, parsed.project_id.as_deref())
+                .await
+                .map_err(map_ops_desk_err)?;
+            serde_json::to_value(provenance).map_err(internal_error)
+        }
+        DomainCommand::OpsDeskArtifactReview => {
+            let parsed: OpsDeskArtifactReviewArgs = parse(args)?;
+            let decision = WorkItemArtifactApprovalState::parse(&parsed.decision).ok_or_else(
+                || {
+                    ApplicationError::bad_request(format!(
+                        "unrecognized WorkItemArtifactApprovalState '{}'",
+                        parsed.decision
+                    ))
+                },
+            )?;
+            let result = service
+                .review_artifact(ReviewArtifactRequest {
+                    artifact_id: parsed.artifact_id,
+                    decision,
+                    approval_note: parsed.approval_note,
+                    transition_work_item: parsed.transition_work_item,
+                })
+                .await
+                .map_err(map_ops_desk_err)?;
+            emit_ops_desk_changed(events, &result.work_item.project_id, Some(&result.work_item.id));
+            serde_json::to_value(result).map_err(internal_error)
+        }
+        DomainCommand::OpsDeskStageEnsureGroupSpace => {
+            let parsed: OpsDeskStageEnsureGroupSpaceArgs = parse(args)?;
+            let project_id = parsed.project_id.clone();
+            let result = service
+                .ensure_stage_group_space(&parsed.project_id, &parsed.stage_key)
+                .await
+                .map_err(map_ops_desk_err)?;
+            emit_ops_desk_changed(events, &project_id, None);
+            serde_json::to_value(result).map_err(internal_error)
         }
         DomainCommand::OpsDeskWorkCreate => {
             let parsed: OpsDeskWorkCreateArgs = parse(args)?;

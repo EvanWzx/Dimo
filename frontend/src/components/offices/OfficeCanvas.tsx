@@ -48,6 +48,7 @@ function toFlowNode(
     draggable: false,
     connectable: false,
     selectable: false,
+    style: { pointerEvents: 'all' },
   };
 }
 

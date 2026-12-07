@@ -698,6 +698,9 @@ domain_commands! {
     OpsDeskWorkItemAssign => "ops_desk.work_item.assign" / "conversation.write",
     OpsDeskWorkItemRelease => "ops_desk.work_item.release" / "conversation.write",
     OpsDeskArtifactAdd => "ops_desk.artifact.add" / "conversation.write",
+    OpsDeskArtifactProvenance => "ops_desk.artifact.provenance" / "conversation.read",
+    OpsDeskArtifactReview => "ops_desk.artifact.review" / "conversation.write",
+    OpsDeskStageEnsureGroupSpace => "ops_desk.stage.ensure_group_space" / "conversation.write",
 }
 
 #[async_trait]

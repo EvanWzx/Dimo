@@ -792,4 +792,36 @@ describe('OfficesStage', () => {
       'quant-system-实验版'
     );
   });
+
+  it('opens Project Settings from right-click menu as a floating window that minimizes to dock and restores', async () => {
+    const user = userEvent.setup();
+    renderStage();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('react-flow-mock')).toBeInTheDocument();
+    });
+
+    fireEvent.contextMenu(screen.getByTestId('office-project-row-proj-a'));
+    await user.click(await screen.findByRole('menuitem', { name: '项目设置' }));
+
+    const winId = 'project-settings:proj-a';
+    expect(
+      await screen.findByTestId(`office-floating-window-${winId}`)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByTestId('office-project-settings-flow')
+    ).toHaveTextContent('bp-quant');
+
+    // Minimize into the bottom dock bar, then restore cleanly.
+    await user.click(screen.getByTestId(`office-floating-minimize-${winId}`));
+    expect(
+      screen.queryByTestId(`office-floating-window-${winId}`)
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId('office-floating-dock')).toBeInTheDocument();
+
+    await user.click(screen.getByTestId(`office-floating-restore-${winId}`));
+    expect(
+      await screen.findByTestId(`office-floating-window-${winId}`)
+    ).toBeInTheDocument();
+  });
 });

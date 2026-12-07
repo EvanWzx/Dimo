@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  Settings2,
   Trash2,
 } from 'lucide-react';
 import type { Project } from 'shared/types';
@@ -21,6 +22,7 @@ interface OfficeProjectNavProps {
   selectedProjectId: string | null;
   badges: Record<string, OfficeProjectBadgeCounts>;
   onSelectProject: (projectId: string) => void;
+  onOpenProjectSettings?: (project: Project) => void;
   onDuplicateProject: (project: Project) => void;
   onArchiveProject: (project: Project) => void;
   onRestoreProject: (project: Project) => void;
@@ -38,6 +40,7 @@ export function OfficeProjectNav({
   selectedProjectId,
   badges,
   onSelectProject,
+  onOpenProjectSettings,
   onDuplicateProject,
   onArchiveProject,
   onRestoreProject,
@@ -52,6 +55,16 @@ export function OfficeProjectNav({
     project: Project
   ) => {
     const items: ProductContextMenuItem[] = [
+      ...(onOpenProjectSettings
+        ? [
+            {
+              id: 'project-settings',
+              label: t('offices.projectActions.settings'),
+              icon: Settings2,
+              onSelect: () => onOpenProjectSettings(project),
+            } satisfies ProductContextMenuItem,
+          ]
+        : []),
       {
         id: 'duplicate-project',
         label: t('offices.projectActions.duplicate'),

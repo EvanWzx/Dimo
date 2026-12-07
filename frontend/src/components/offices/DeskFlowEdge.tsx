@@ -15,6 +15,7 @@ export interface DeskFlowEdgeData {
   deliverableLabel: string;
   requiresApproval: boolean;
   edgeKind: 'flow' | 'loop';
+  onOpenDeliverable?: (edgeId: string) => void;
   [key: string]: unknown;
 }
 
@@ -72,18 +73,27 @@ export const DeskFlowEdge = memo(function DeskFlowEdge({
     return <BaseEdge id={id} path={edgePath} style={style} markerEnd={markerEnd} />;
   }
 
+  const onOpenDeliverable = data?.onOpenDeliverable;
+
   return (
     <>
       <BaseEdge id={id} path={edgePath} style={style} markerEnd={markerEnd} />
       <EdgeLabelRenderer>
-        <div
+        <button
+          type="button"
           data-testid={`office-edge-label-${id}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            onOpenDeliverable?.(id);
+          }}
           style={{
             transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
           }}
           className={cn(
-            'pointer-events-none absolute flex items-center gap-1 rounded-full border border-border bg-popover px-1.5 py-0.5 text-2xs text-muted-foreground',
-            isLoop && 'border-dashed'
+            'nodrag nopan pointer-events-auto absolute flex items-center gap-1 rounded-full border border-border bg-popover px-1.5 py-0.5 text-2xs text-muted-foreground transition-colors',
+            isLoop && 'border-dashed',
+            onOpenDeliverable &&
+              'cursor-pointer hover:border-primary/60 hover:text-foreground'
           )}
         >
           {requiresApproval ? (
@@ -95,7 +105,7 @@ export const DeskFlowEdge = memo(function DeskFlowEdge({
           {deliverableLabel ? (
             <span className="max-w-40 truncate">{deliverableLabel}</span>
           ) : null}
-        </div>
+        </button>
       </EdgeLabelRenderer>
     </>
   );

@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import { useTranslation } from 'react-i18next';
+import { MessageSquare } from 'lucide-react';
 import type { DeskStageSummary } from 'shared/types';
 import {
   MemberBotAvatar,
@@ -19,6 +20,7 @@ export interface DeskStageNodeData {
   stage: DeskStageSummary;
   selected: boolean;
   onSelect?: (stageKey: string) => void;
+  onOpenDesk?: (stageKey: string) => void;
   [key: string]: unknown;
 }
 
@@ -34,7 +36,7 @@ export const DeskStageNode = memo(function DeskStageNode({
   data,
 }: NodeProps<DeskStageFlowNode>) {
   const { t } = useTranslation('panels');
-  const { stage, selected, onSelect } = data;
+  const { stage, selected, onSelect, onOpenDesk } = data;
   const tone = deskStageStatusTone(stage.status);
   const visibleMembers = stage.member_ids.slice(0, MAX_VISIBLE_AVATARS);
   const overflowCount = stage.member_ids.length - visibleMembers.length;
@@ -44,7 +46,7 @@ export const DeskStageNode = memo(function DeskStageNode({
       data-testid={`office-desk-node-${stage.stage_key}`}
       data-selected={selected ? 'true' : 'false'}
       className={cn(
-        'settings-surface w-52 rounded-lg border text-left shadow-none transition-shadow',
+        'settings-surface pointer-events-auto relative w-52 rounded-lg border text-left shadow-none transition-shadow',
         selected
           ? 'border-primary ring-2 ring-primary/40'
           : 'border-border hover:border-primary/40'
@@ -60,6 +62,7 @@ export const DeskStageNode = memo(function DeskStageNode({
         data-testid={`office-desk-node-button-${stage.stage_key}`}
         aria-pressed={selected}
         onClick={() => onSelect?.(stage.stage_key)}
+        onDoubleClick={() => onOpenDesk?.(stage.stage_key)}
         className="flex w-full cursor-pointer flex-col gap-1.5 rounded-lg px-3 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <div className="flex items-center gap-2">
@@ -80,6 +83,9 @@ export const DeskStageNode = memo(function DeskStageNode({
             >
               {stage.pending_artifact_count}
             </span>
+          ) : null}
+          {onOpenDesk ? (
+            <span className="h-5 w-5 shrink-0" aria-hidden="true" />
           ) : null}
         </div>
         <div className="flex items-center justify-between gap-2">
@@ -118,6 +124,21 @@ export const DeskStageNode = memo(function DeskStageNode({
           ) : null}
         </div>
       </button>
+      {onOpenDesk ? (
+        <button
+          type="button"
+          data-testid={`office-desk-open-chat-${stage.stage_key}`}
+          aria-label={t('offices.canvas.openDeskChat', { name: stage.name })}
+          title={t('offices.canvas.openDeskChat', { name: stage.name })}
+          onClick={(event) => {
+            event.stopPropagation();
+            onOpenDesk(stage.stage_key);
+          }}
+          className="nodrag nopan pointer-events-auto absolute right-2 top-2 z-10 inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        >
+          <MessageSquare className="h-3.5 w-3.5" />
+        </button>
+      ) : null}
       <Handle
         type="source"
         position={Position.Right}

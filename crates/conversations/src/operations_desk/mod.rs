@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use sqlx::{FromRow, Sqlite, SqlitePool, Transaction};
 use uuid::Uuid;
 
+mod provenance;
 mod queries;
 #[cfg(test)]
 mod tests;
@@ -19,6 +20,7 @@ mod topology;
 mod topology_tests;
 mod work;
 
+pub use provenance::ReviewArtifactRequest;
 pub use work::CreateWorkRequest;
 
 pub(super) const LEGACY_SESSION_WORK_ITEM_PREFIX: &str = "legacy-session:";
@@ -281,6 +283,37 @@ impl OperationsDeskService {
         req: CreateWorkRequest,
     ) -> Result<api_types::WorkCreateResult, OperationsDeskError> {
         work::create_work(&self.read_pool, &self.write_pool, req).await
+    }
+
+    /// Read-only deliverable provenance lookup (Desk `GroupSpace` messages +
+    /// Bot `agent_session_id` / `agent_task_id` trace + linked `Talk` IDs),
+    /// strictly enforcing project isolation when `expected_project_id` is given.
+    pub async fn inspect_artifact_provenance(
+        &self,
+        artifact_id: &str,
+        expected_project_id: Option<&str>,
+    ) -> Result<api_types::ArtifactProvenanceView, OperationsDeskError> {
+        provenance::inspect_artifact_provenance(&self.read_pool, artifact_id, expected_project_id)
+            .await
+    }
+
+    /// Updates a deliverable's approval state (`approved` | `changes_requested`)
+    /// and optionally advances the owning `WorkItem`.
+    pub async fn review_artifact(
+        &self,
+        req: ReviewArtifactRequest,
+    ) -> Result<api_types::ReviewArtifactResult, OperationsDeskError> {
+        provenance::review_artifact(self, &self.write_pool, req).await
+    }
+
+    /// Idempotently links a `DeskStage` to a real `collaboration_spaces` group chat.
+    pub async fn ensure_stage_group_space(
+        &self,
+        project_id: &str,
+        stage_key: &str,
+    ) -> Result<api_types::EnsureStageGroupSpaceResult, OperationsDeskError> {
+        provenance::ensure_stage_group_space(&self.read_pool, &self.write_pool, project_id, stage_key)
+            .await
     }
 
     /// Lists `WorkItem`s for a project with optional status filter.

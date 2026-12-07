@@ -140,9 +140,11 @@ impl CompanionFeatures {
             "get_session_info" | "thread_read_history" => self.session_info || self.collaboration,
             "send_session_input" => self.session_control || self.collaboration,
             "cancel_session_turn" | "wait_for_session" => self.session_control,
-            "list_conversations" | "create_conversation" | "list_spaces" | "manage_bot" => {
-                self.collaboration
-            }
+            "list_conversations"
+            | "create_conversation"
+            | "list_spaces"
+            | "manage_bot"
+            | "ops_inspect_artifact_provenance" => self.collaboration,
             "read_space_messages"
             | "post_space_message"
             | "manage_group"
@@ -363,6 +365,7 @@ const READ_ONLY_MCP_TOOLS: &[&str] = &[
     "list_spaces",
     "read_space_messages",
     "memory_search",
+    "ops_inspect_artifact_provenance",
 ];
 
 fn annotate_read_only_tool(mut tool: Value) -> Value {
@@ -1031,7 +1034,8 @@ impl Companion {
             | "list_space_collection"
             | "add_to_space_collection"
             | "read_space_collection_item"
-            | "remove_space_collection_item" => {
+            | "remove_space_collection_item"
+            | "ops_inspect_artifact_provenance" => {
                 Ok(BrokerMessage::Collaborate(BrokerCollaborateRequest {
                     token,
                     name: name.to_string(),

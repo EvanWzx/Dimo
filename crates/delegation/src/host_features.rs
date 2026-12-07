@@ -809,6 +809,48 @@ async fn collaboration_tool(
                 .filter(|value| !value.is_empty());
             collaboration::list_spaces_for_caller(pool, caller_id, space_id).await
         }
+        "ops_inspect_artifact_provenance" => {
+            let artifact_id = text("artifact_id");
+            let explicit_project_id = arguments
+                .get("project_id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string);
+            // Enforce project isolation for non-supervisor project-scoped Bots.
+            let caller_scoped_project: Option<(Option<String>, i64)> = sqlx::query_as(
+                "SELECT m.project_id, m.is_supervisor
+                 FROM collaboration_thread_members tm
+                 JOIN collaboration_members m ON m.id = tm.member_id
+                 WHERE tm.conversation_id = ?
+                 LIMIT 1",
+            )
+            .bind(caller_id.to_string())
+            .fetch_optional(pool)
+            .await
+            .ok()
+            .flatten();
+            let enforced_project = match caller_scoped_project {
+                Some((Some(ref proj), 0)) if !proj.trim().is_empty() => {
+                    if let Some(ref requested) = explicit_project_id
+                        && requested.trim() != proj.trim()
+                    {
+                        return Err(collaboration::CollaborationError::new(
+                            "not_found",
+                            format!("artifact '{artifact_id}' not found"),
+                        ));
+                    }
+                    Some(proj.trim().to_string())
+                }
+                _ => explicit_project_id,
+            };
+            let service = conversations::operations_desk::OperationsDeskService::new(pool.clone());
+            let view = service
+                .inspect_artifact_provenance(&artifact_id, enforced_project.as_deref())
+                .await
+                .map_err(|err| collaboration::CollaborationError::new(err.code, err.message))?;
+            Ok(serde_json::to_value(view).unwrap_or_else(|_| json!({})))
+        }
         "manage_bot" => {
             manage_bot_tool(
                 pool,

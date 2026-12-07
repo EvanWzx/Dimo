@@ -328,6 +328,7 @@ pub fn is_read_safe_permission_request(request: &AgentPermissionRequest) -> bool
             | "read_space_messages"
             | "get_session_info"
             | "ask_user_question"
+            | "ops_inspect_artifact_provenance"
     )
 }
 

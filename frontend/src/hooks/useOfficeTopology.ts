@@ -195,6 +195,33 @@ export function useOfficeMemberNames(
 }
 
 /**
+ * Exposes the shared `OperationsDeskSnapshot` for a single project (reusing
+ * the exact same React Query cache entry as `useOfficeMemberNames` and
+ * `useOfficeProjectBadges` at zero extra request cost).
+ */
+export function useOfficeProjectSnapshot(projectId?: string | null) {
+  const { queryClient, inherited } = useOfficeQueryClient();
+  const normalizedProjectId = projectId?.trim() || null;
+
+  return useQuery<OperationsDeskSnapshot | null>(
+    {
+      queryKey: operationsDeskSnapshotQueryKey(
+        normalizedProjectId ?? 'none',
+        false
+      ),
+      enabled: Boolean(normalizedProjectId),
+      queryFn: async () => {
+        if (!normalizedProjectId) return null;
+        return operationsDeskApi.getSnapshot(normalizedProjectId, false);
+      },
+      staleTime: inherited ? 15_000 : 0,
+      retry: inherited ? 1 : false,
+    },
+    queryClient
+  );
+}
+
+/**
  * Lightweight per-project count badges for the Offices project navigation.
  * Shares the `operationsDeskSnapshot` query cache with the rest of the app so
  * a project already loaded elsewhere costs zero extra requests.

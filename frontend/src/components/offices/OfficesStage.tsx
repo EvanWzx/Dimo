@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AlertCircle,
@@ -8,8 +16,9 @@ import {
   PanelTopClose,
   Plus,
   Rows2,
+  Settings2,
 } from 'lucide-react';
-import type { Project } from 'shared/types';
+import type { Project, WorkItemArtifactView } from 'shared/types';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { useProject } from '@/contexts/ProjectContext';
@@ -18,19 +27,31 @@ import { useOfficeProjects } from '@/hooks/useOfficeProjects';
 import {
   useOfficeMemberNames,
   useOfficeProjectBadges,
+  useOfficeProjectSnapshot,
   useOfficeTopology,
 } from '@/hooks/useOfficeTopology';
 import { getErrorMessage } from '@/lib/modals';
 import { toast } from '@/components/ui/toast';
 import { cn } from '@/lib/utils';
 import { CreateWorkDialog } from './CreateWorkDialog';
+import { DeliverableReviewWindow } from './DeliverableReviewWindow';
+import { DeskGroupChatWindow } from './DeskGroupChatWindow';
 import { OfficeCanvas } from './OfficeCanvas';
+import {
+  OfficeFloatingWindowHost,
+  type OfficeFloatingWindowItem,
+  type OfficeFloatingWindowKind,
+} from './OfficeFloatingWindowHost';
 import { OfficeGantt } from './OfficeGantt';
 import {
   DeleteProjectDialog,
   DuplicateProjectDialog,
 } from './OfficeProjectDialogs';
 import { OfficeProjectNav } from './OfficeProjectNav';
+import {
+  OfficeProjectSettingsWindow,
+  type OfficeInlineSettingsKind,
+} from './OfficeProjectSettingsWindow';
 import { OfficeSplitHandle } from './OfficeSplitHandle';
 import {
   clampSplitRatio,
@@ -38,12 +59,101 @@ import {
   type OfficePaneMode,
 } from './officeSplit';
 
+const LazyAgentSettings = lazy(() =>
+  import('@/pages/settings/AgentSettings').then((m) => ({
+    default: m.AgentSettings,
+  }))
+);
+const LazySkillsSettings = lazy(() =>
+  import('@/pages/settings/SkillsSettings').then((m) => ({
+    default: m.SkillsSettings,
+  }))
+);
+const LazyMcpSettings = lazy(() =>
+  import('@/pages/settings/McpSettings').then((m) => ({
+    default: m.McpSettings,
+  }))
+);
+const LazyAssetPackagesSettings = lazy(() =>
+  import('@/pages/settings/AssetPackagesSettings').then((m) => ({
+    default: m.AssetPackagesSettings,
+  }))
+);
+
+type FloatingWindowSpec =
+  | {
+      id: string;
+      kind: 'desk_chat';
+      projectId: string;
+      stageKey: string;
+      title: string;
+      subtitle: string;
+      minimized: boolean;
+      zIndex: number;
+      position: { x: number; y: number };
+      width?: number;
+      height?: number;
+    }
+  | {
+      id: string;
+      kind: 'deliverable_review';
+      projectId: string;
+      edgeId?: string;
+      stageId?: string | null;
+      stageName?: string | null;
+      workItemId?: string | null;
+      initialArtifactId?: string | null;
+      title: string;
+      subtitle: string;
+      minimized: boolean;
+      zIndex: number;
+      position: { x: number; y: number };
+      width?: number;
+      height?: number;
+    }
+  | {
+      id: string;
+      kind: 'project_settings';
+      projectId: string;
+      title: string;
+      subtitle: string;
+      minimized: boolean;
+      zIndex: number;
+      position: { x: number; y: number };
+      width?: number;
+      height?: number;
+    }
+  | {
+      id: string;
+      kind: 'settings';
+      settingsKind: OfficeInlineSettingsKind;
+      title: string;
+      subtitle?: string;
+      minimized: boolean;
+      zIndex: number;
+      position: { x: number; y: number };
+      width?: number;
+      height?: number;
+    };
+
+type FloatingWindowOpenInput = FloatingWindowSpec extends infer T
+  ? T extends FloatingWindowSpec
+    ? Omit<T, 'minimized' | 'zIndex' | 'position'> & {
+        position?: { x: number; y: number };
+      }
+    : never
+  : never;
+
+interface OfficesStageProps {
+  workspaceId?: string | null;
+}
+
 /**
  * Offices split-screen sandbox: left project navigation, read-only topology
- * canvas on top, multi-run Gantt on the bottom, with a draggable split ratio
- * and linked stage/run highlighting across the two panes.
+ * canvas on top, multi-run Gantt on the bottom, with a draggable split ratio,
+ * linked stage/run highlighting, and floating Desk/Deliverable/Settings windows.
  */
-export function OfficesStage() {
+export function OfficesStage({ workspaceId = null }: OfficesStageProps = {}) {
   const { t } = useTranslation('panels');
   const { projectId: routeProjectId } = useProject();
   const { projects, isLoading: projectsLoading } = useProjects();
@@ -130,6 +240,8 @@ export function OfficesStage() {
   const projectIds = useMemo(() => projects.map((project) => project.id), [projects]);
   const badges = useOfficeProjectBadges(projectIds);
   const memberNames = useOfficeMemberNames(selectedProjectId);
+  const { data: projectSnapshot, refetch: refetchSnapshot } =
+    useOfficeProjectSnapshot(selectedProjectId);
   const {
     topology,
     isLoading: topologyLoading,
@@ -138,9 +250,158 @@ export function OfficesStage() {
     createWork,
   } = useOfficeTopology(selectedProjectId);
 
+  const [floatingWindows, setFloatingWindows] = useState<FloatingWindowSpec[]>(
+    []
+  );
+  const nextZIndexRef = useRef(10);
+
+  const openOrFocusWindow = useCallback((spec: FloatingWindowOpenInput) => {
+      setFloatingWindows((prev) => {
+        const zIndex = (nextZIndexRef.current += 1);
+        const existingIndex = prev.findIndex((win) => win.id === spec.id);
+        if (existingIndex >= 0) {
+          return prev.map((win, idx) =>
+            idx === existingIndex
+              ? ({
+                  ...win,
+                  ...spec,
+                  minimized: false,
+                  zIndex,
+                  position: win.position,
+                } as FloatingWindowSpec)
+              : win
+          );
+        }
+        const offset = (prev.length % 5) * 28;
+        const position = spec.position ?? { x: 48 + offset, y: 48 + offset };
+        return [
+          ...prev,
+          {
+            ...spec,
+            minimized: false,
+            zIndex,
+            position,
+          } as FloatingWindowSpec,
+        ];
+      });
+    },
+    []
+  );
+
+  const handleFocusWindow = useCallback((id: string) => {
+    setFloatingWindows((prev) => {
+      const zIndex = (nextZIndexRef.current += 1);
+      return prev.map((win) => (win.id === id ? { ...win, zIndex } : win));
+    });
+  }, []);
+
+  const handleMinimizeWindow = useCallback((id: string) => {
+    setFloatingWindows((prev) =>
+      prev.map((win) => (win.id === id ? { ...win, minimized: true } : win))
+    );
+  }, []);
+
+  const handleRestoreWindow = useCallback((id: string) => {
+    setFloatingWindows((prev) => {
+      const zIndex = (nextZIndexRef.current += 1);
+      return prev.map((win) =>
+        win.id === id ? { ...win, minimized: false, zIndex } : win
+      );
+    });
+  }, []);
+
+  const handleCloseWindow = useCallback((id: string) => {
+    setFloatingWindows((prev) => prev.filter((win) => win.id !== id));
+  }, []);
+
+  const handleMoveWindow = useCallback(
+    (id: string, position: { x: number; y: number }) => {
+      setFloatingWindows((prev) =>
+        prev.map((win) => (win.id === id ? { ...win, position } : win))
+      );
+    },
+    []
+  );
+
   const selectedProject = useMemo(
     () => projects.find((project) => project.id === selectedProjectId) ?? null,
     [projects, selectedProjectId]
+  );
+
+  const handleOpenDeskWindow = useCallback(
+    (stageKey: string) => {
+      if (!selectedProjectId || !topology) return;
+      const stage = topology.stages.find((s) => s.stage_key === stageKey);
+      if (!stage) return;
+      setSelectedStageKey(stageKey);
+      openOrFocusWindow({
+        id: `desk:${selectedProjectId}:${stageKey}`,
+        kind: 'desk_chat',
+        projectId: selectedProjectId,
+        stageKey,
+        title: stage.name,
+        subtitle: t('offices.deskChat.subtitle'),
+        width: 540,
+        height: 480,
+      });
+    },
+    [openOrFocusWindow, selectedProjectId, t, topology]
+  );
+
+  const handleOpenDeliverableWindow = useCallback(
+    (edgeId: string) => {
+      if (!selectedProjectId || !topology) return;
+      const edge = topology.edges.find((e) => e.id === edgeId);
+      const sourceStage = edge
+        ? topology.stages.find((s) => s.stage_key === edge.source_stage_key)
+        : null;
+      const label =
+        edge?.deliverable_label?.trim() ||
+        sourceStage?.name ||
+        t('offices.deliverable.subtitle');
+      openOrFocusWindow({
+        id: `deliverable:${selectedProjectId}:${edgeId}`,
+        kind: 'deliverable_review',
+        projectId: selectedProjectId,
+        edgeId,
+        stageId: sourceStage?.id ?? null,
+        stageName: sourceStage?.name ?? null,
+        title: label,
+        subtitle: t('offices.deliverable.subtitle'),
+        width: 520,
+        height: 500,
+      });
+    },
+    [openOrFocusWindow, selectedProjectId, t, topology]
+  );
+
+  const handleOpenProjectSettings = useCallback(
+    (project: Project) => {
+      openOrFocusWindow({
+        id: `project-settings:${project.id}`,
+        kind: 'project_settings',
+        projectId: project.id,
+        title: `${t('offices.projectSettings.title')} · ${project.name}`,
+        subtitle: project.root_path || t('offices.projectSettings.noPath'),
+        width: 560,
+        height: 540,
+      });
+    },
+    [openOrFocusWindow, t]
+  );
+
+  const handleOpenInlineSettings = useCallback(
+    (settingsKind: OfficeInlineSettingsKind) => {
+      openOrFocusWindow({
+        id: `settings:${settingsKind}`,
+        kind: 'settings',
+        settingsKind,
+        title: t(`offices.settingsWindows.${settingsKind}`),
+        width: 720,
+        height: 560,
+      });
+    },
+    [openOrFocusWindow, t]
   );
 
   const handleSelectProject = useCallback((projectId: string) => {
@@ -304,6 +565,166 @@ export function OfficesStage() {
     }
   }, [deleteProject, deleteTarget, projects, selectedProjectId, t]);
 
+  const renderedFloatingWindows = useMemo<OfficeFloatingWindowItem[]>(() => {
+    const allProjectArtifacts: WorkItemArtifactView[] =
+      projectSnapshot?.items.flatMap((item) => item.artifacts) ?? [];
+
+    return floatingWindows
+      .map((spec): OfficeFloatingWindowItem | null => {
+        if (spec.kind === 'desk_chat') {
+          const stage =
+            topology?.project_id === spec.projectId
+              ? topology.stages.find((s) => s.stage_key === spec.stageKey)
+              : null;
+          if (!stage) return null;
+          const proj =
+            projects.find((p) => p.id === spec.projectId) ?? selectedProject;
+          return {
+            id: spec.id,
+            kind: spec.kind as OfficeFloatingWindowKind,
+            title: spec.title,
+            subtitle: spec.subtitle,
+            minimized: spec.minimized,
+            zIndex: spec.zIndex,
+            position: spec.position,
+            width: spec.width,
+            height: spec.height,
+            content: (
+              <DeskGroupChatWindow
+                projectId={spec.projectId}
+                projectName={proj?.name ?? spec.projectId}
+                workspaceId={workspaceId}
+                stage={stage}
+                memberNames={memberNames}
+              />
+            ),
+          };
+        }
+
+        if (spec.kind === 'deliverable_review') {
+          const proj =
+            projects.find((p) => p.id === spec.projectId) ?? selectedProject;
+          const stageFiltered = spec.stageId
+            ? allProjectArtifacts.filter(
+                (a) => a.desk_stage_id === spec.stageId
+              )
+            : allProjectArtifacts;
+          const matchingArtifacts =
+            stageFiltered.length > 0 ? stageFiltered : allProjectArtifacts;
+          return {
+            id: spec.id,
+            kind: spec.kind,
+            title: spec.title,
+            subtitle: spec.subtitle,
+            minimized: spec.minimized,
+            zIndex: spec.zIndex,
+            position: spec.position,
+            width: spec.width,
+            height: spec.height,
+            content: (
+              <DeliverableReviewWindow
+                projectId={spec.projectId}
+                projectName={proj?.name ?? spec.projectId}
+                title={spec.title}
+                stageId={spec.stageId}
+                stageName={spec.stageName}
+                workItemId={spec.workItemId}
+                initialArtifactId={spec.initialArtifactId}
+                artifacts={matchingArtifacts}
+                onReviewed={() => {
+                  void refetch();
+                  void refetchSnapshot();
+                }}
+              />
+            ),
+          };
+        }
+
+        if (spec.kind === 'project_settings') {
+          const proj =
+            projects.find((p) => p.id === spec.projectId) ??
+            archivedProjects.find((p) => p.id === spec.projectId) ??
+            null;
+          if (!proj) return null;
+          const isCurrent = topology?.project_id === proj.id;
+          return {
+            id: spec.id,
+            kind: spec.kind,
+            title: spec.title,
+            subtitle: spec.subtitle,
+            minimized: spec.minimized,
+            zIndex: spec.zIndex,
+            position: spec.position,
+            width: spec.width,
+            height: spec.height,
+            content: (
+              <OfficeProjectSettingsWindow
+                project={proj}
+                flowBlueprintRef={
+                  isCurrent ? topology?.flow_blueprint_ref : null
+                }
+                stageCount={isCurrent ? (topology?.stages.length ?? 0) : 0}
+                bots={
+                  projectSnapshot?.project_id === proj.id
+                    ? projectSnapshot.available_bots
+                    : []
+                }
+                onOpenSettingsWindow={handleOpenInlineSettings}
+              />
+            ),
+          };
+        }
+
+        const SettingsComponent =
+          spec.settingsKind === 'agent'
+            ? LazyAgentSettings
+            : spec.settingsKind === 'skills'
+              ? LazySkillsSettings
+              : spec.settingsKind === 'mcp'
+                ? LazyMcpSettings
+                : LazyAssetPackagesSettings;
+
+        return {
+          id: spec.id,
+          kind: spec.kind,
+          title: spec.title,
+          subtitle: spec.subtitle,
+          minimized: spec.minimized,
+          zIndex: spec.zIndex,
+          position: spec.position,
+          width: spec.width,
+          height: spec.height,
+          content: (
+            <div className="min-h-0 flex-1 overflow-y-auto p-3">
+              <Suspense
+                fallback={
+                  <div className="flex h-32 items-center justify-center text-xs text-muted-foreground">
+                    {t('offices.windows.loadingSettings')}
+                  </div>
+                }
+              >
+                <SettingsComponent />
+              </Suspense>
+            </div>
+          ),
+        };
+      })
+      .filter((item): item is OfficeFloatingWindowItem => item !== null);
+  }, [
+    archivedProjects,
+    floatingWindows,
+    handleOpenInlineSettings,
+    memberNames,
+    projectSnapshot,
+    projects,
+    refetch,
+    refetchSnapshot,
+    selectedProject,
+    t,
+    topology,
+    workspaceId,
+  ]);
+
   if (!projectsLoading && projects.length === 0 && archivedProjects.length === 0) {
     return (
       <div className="flex h-full w-full items-center justify-center bg-background">
@@ -331,18 +752,33 @@ export function OfficesStage() {
         selectedProjectId={selectedProjectId}
         badges={badges}
         onSelectProject={handleSelectProject}
+        onOpenProjectSettings={handleOpenProjectSettings}
         onDuplicateProject={handleOpenDuplicate}
         onArchiveProject={handleArchiveProject}
         onRestoreProject={handleRestoreProject}
         onDeleteProject={handleOpenDelete}
       />
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="relative flex min-w-0 flex-1 flex-col">
         <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-1.5">
           <div className="flex min-w-0 items-center gap-2">
             <h1 className="truncate text-sm font-semibold text-foreground">
               {selectedProject?.name ?? t('offices.header.noSelection')}
             </h1>
+            {selectedProject ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-6 w-6 text-muted-foreground hover:text-foreground"
+                data-testid="office-header-project-settings"
+                aria-label={t('offices.header.projectSettings')}
+                title={t('offices.header.projectSettings')}
+                onClick={() => handleOpenProjectSettings(selectedProject)}
+              >
+                <Settings2 className="h-3.5 w-3.5" />
+              </Button>
+            ) : null}
           </div>
           <div className="flex items-center gap-1.5">
             <div
@@ -500,6 +936,8 @@ export function OfficesStage() {
                     edges={topology.edges}
                     selectedStageKey={selectedStageKey}
                     onSelectStage={handleSelectStageFromCanvas}
+                    onOpenDesk={handleOpenDeskWindow}
+                    onOpenDeliverable={handleOpenDeliverableWindow}
                   />
                 ) : null}
               </div>
@@ -532,6 +970,15 @@ export function OfficesStage() {
             ) : null}
           </div>
         )}
+
+        <OfficeFloatingWindowHost
+          windows={renderedFloatingWindows}
+          onFocus={handleFocusWindow}
+          onMinimize={handleMinimizeWindow}
+          onRestore={handleRestoreWindow}
+          onClose={handleCloseWindow}
+          onMove={handleMoveWindow}
+        />
       </div>
 
       <CreateWorkDialog

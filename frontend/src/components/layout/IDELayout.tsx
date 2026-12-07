@@ -45,6 +45,7 @@ import {
 import { GithubStarPrompt } from '@/components/layout/GithubStarPrompt';
 import { MobileDeviceConnectBanner } from '@/components/layout/MobileDeviceConnectBanner';
 import { StatusBar } from '@/components/layout/StatusBar';
+import { FloatingMasterWidget } from '@/components/master/FloatingMasterWidget';
 import { WorkspaceZeroProjectStage } from '@/components/layout/WorkspaceZeroProjectStage';
 import { ProjectLayoutScope, useProject } from '@/contexts/ProjectContext';
 import { useLayoutStore } from '@/stores/useLayoutStore';
@@ -1172,7 +1173,7 @@ export function IDELayout({
                     </div>
                   }
                 >
-                  <LazyOfficesStage />
+                  <LazyOfficesStage workspaceId={surfaceWorkspaceId} />
                 </Suspense>
               </div>
             </KeepAliveSurface>
@@ -1254,6 +1255,12 @@ export function IDELayout({
           {createPortal(rightPanelContent, sessionContentHost)}
         </RightPanelSlotContext.Provider>
       ) : null}
+
+      <FloatingMasterWidget
+        workspaceId={surfaceWorkspaceId}
+        projectId={projectId ?? null}
+        collaborationEnabled={collaborationEnabled}
+      />
 
       <StatusBar />
     </div>

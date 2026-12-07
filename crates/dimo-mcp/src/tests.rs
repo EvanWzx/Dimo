@@ -377,6 +377,7 @@ fn collaboration_opens_same_workspace_tools_without_session_control() {
             "create_conversation",
             "list_spaces",
             "manage_bot",
+            "ops_inspect_artifact_provenance",
         ]
     );
     assert!(!names.contains(&"read_space_messages"));
@@ -428,6 +429,7 @@ fn space_session_opens_the_full_collaboration_toolset() {
             "request_approval",
             "memory_search",
             "memory_write",
+            "ops_inspect_artifact_provenance",
         ]
     );
 }

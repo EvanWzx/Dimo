@@ -89,16 +89,17 @@ use api_types::{
     UserAgentDistributionKind, UserAgentDistributionView, UserAgentEnvironmentVariableView,
     UserAgentIntegrityKind,
     firm_domain::{
+        ArtifactProvenanceAssignment, ArtifactProvenanceMessage, ArtifactProvenanceView,
         AssembledContextPreview, AssetBundleExportItem, AssetBundleExportResult,
         AssetBundleImportResult, AssetKind, AssetPackageSyncSummary, AssetPackageView,
         AssignmentClaimState, ContextLayerPreview, Department, DeskStageEdge, DeskStageEdgeKind,
         DeskStageEdgeSpec, DeskStagePosition, DeskStageStatus, DeskStageSummary,
-        ExportSanitizeReport, ExportSanitizeSeverity, ExportSanitizeViolation, GanttBar,
-        GanttBarClaimedMember, MemberProfileView, OfficeTopologySnapshot,
-        OperationsDeskBotSummary, OperationsDeskSnapshot, ProjectContextView, PromotionScope,
-        WorkCreateResult, WorkGanttRow, WorkItemArtifactApprovalState, WorkItemArtifactSourceKind,
-        WorkItemArtifactSummary, WorkItemArtifactView, WorkItemAssignmentView, WorkItemStatus,
-        WorkItemView, WriteAccess,
+        EnsureStageGroupSpaceResult, ExportSanitizeReport, ExportSanitizeSeverity,
+        ExportSanitizeViolation, GanttBar, GanttBarClaimedMember, MemberProfileView,
+        OfficeTopologySnapshot, OperationsDeskBotSummary, OperationsDeskSnapshot,
+        ProjectContextView, PromotionScope, ReviewArtifactResult, WorkCreateResult, WorkGanttRow,
+        WorkItemArtifactApprovalState, WorkItemArtifactSourceKind, WorkItemArtifactSummary,
+        WorkItemArtifactView, WorkItemAssignmentView, WorkItemStatus, WorkItemView, WriteAccess,
     },
     pulse::{
         ApprovalOptionSpec, BotConversationScope, BotMailboxPolicy, EventActor, EventEnvelope,
@@ -793,6 +794,11 @@ fn replacement_declarations() -> BTreeMap<String, String> {
     insert_declaration::<WorkGanttRow>(&mut decls);
     insert_declaration::<OfficeTopologySnapshot>(&mut decls);
     insert_declaration::<WorkCreateResult>(&mut decls);
+    insert_declaration::<ArtifactProvenanceMessage>(&mut decls);
+    insert_declaration::<ArtifactProvenanceAssignment>(&mut decls);
+    insert_declaration::<ArtifactProvenanceView>(&mut decls);
+    insert_declaration::<ReviewArtifactResult>(&mut decls);
+    insert_declaration::<EnsureStageGroupSpaceResult>(&mut decls);
 
     insert_declaration::<Workspace>(&mut decls);
     insert_declaration::<WorkspaceWithStatus>(&mut decls);

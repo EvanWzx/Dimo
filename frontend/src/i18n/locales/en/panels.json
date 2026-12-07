@@ -2133,6 +2133,7 @@
       "archiveEmpty": "No archived projects"
     },
     "projectActions": {
+      "settings": "Project Settings",
       "duplicate": "Duplicate Project",
       "archive": "Archive Project",
       "restore": "Restore Project",
@@ -2146,14 +2147,16 @@
       "paneControlsAria": "Split pane controls",
       "collapseCanvas": "Hide canvas, show Gantt full screen",
       "collapseGantt": "Hide Gantt chart, show canvas full screen",
-      "restoreSplit": "Restore split view"
+      "restoreSplit": "Restore split view",
+      "projectSettings": "Project Settings"
     },
     "canvas": {
       "ariaLabel": "Workflow topology canvas",
       "emptyTitle": "No workflow topology yet",
       "emptyHint": "Create a work to initialize this project's workflow topology.",
       "pendingArtifacts": "{{count}} deliverables awaiting approval",
-      "approvalGate": "Requires approval"
+      "approvalGate": "Requires approval",
+      "openDeskChat": "Open {{name}} group chat"
     },
     "gantt": {
       "ariaLabel": "Work Gantt chart",
@@ -2223,6 +2226,83 @@
       "confirm": "Delete Project",
       "submitting": "Deleting...",
       "errorFallback": "Failed to delete project"
+    },
+    "windows": {
+      "minimize": "Minimize to dock",
+      "close": "Close window",
+      "dockAria": "Minimized Offices windows",
+      "loadingSettings": "Loading settings..."
+    },
+    "deskChat": {
+      "subtitle": "Desk multi-Bot group chat",
+      "loading": "Opening Desk group chat...",
+      "initFailed": "Failed to initialize Desk group chat",
+      "noMembersHint": "No Bots assigned to this Desk yet.",
+      "askMaster": "Ask Master",
+      "workspaceRequired": "Open this project in Workspace once to initialize its Desk group chat."
+    },
+    "deliverable": {
+      "subtitle": "Deliverable review & approval gate",
+      "emptyHint": "No concrete deliverable has been submitted on this hand-off yet.",
+      "askMaster": "Ask Master",
+      "loadingProvenance": "Loading deliverable provenance...",
+      "provenanceError": "Failed to load deliverable provenance",
+      "reviewFailed": "Failed to submit review decision",
+      "workLabel": "Work",
+      "deskLabel": "Desk",
+      "sourceBotLabel": "Produced by",
+      "botTraceTitle": "Bot Execution & Agent Session Trace",
+      "noBotTrace": "No Bot execution assignments recorded yet.",
+      "noSessionTrace": "No linked Agent session",
+      "deskExcerptTitle": "Desk Group Chat Excerpt (Read-only Provenance)",
+      "noDeskExcerpt": "No group chat messages recorded for this Desk yet.",
+      "notePlaceholder": "Optional approval note or requested changes...",
+      "requestChanges": "Request Changes",
+      "approve": "Approve",
+      "approvalState": {
+        "pending": "Pending",
+        "approved": "Approved",
+        "changes_requested": "Changes Requested"
+      }
+    },
+    "projectSettings": {
+      "title": "Project Settings",
+      "basicSection": "General",
+      "nameLabel": "Project",
+      "pathLabel": "Local Path",
+      "noPath": "No local directory bound",
+      "flowSection": "Workflow Blueprint (FlowBlueprint)",
+      "stageCount": "{{count}} stages",
+      "noFlowBound": "No workflow blueprint bound yet",
+      "flowBindingSlotHint": "Blueprint library loading and online topology editing unlock in the next milestone.",
+      "botsSection": "Project Bots",
+      "botCount": "{{count}} Bots",
+      "noBots": "No project-scoped Bots registered yet.",
+      "inlineSettingsHint": "Open settings in a floating window:"
+    },
+    "settingsWindows": {
+      "agent": "Agents",
+      "skills": "Skills",
+      "mcp": "MCP",
+      "assets": "Asset Packages"
+    }
+  },
+  "floatingMaster": {
+    "dialogAria": "{{name}} Global Assistant",
+    "subtitle": "Global assistant · reachable anywhere",
+    "open": "Open {{name}} chat",
+    "collapse": "Collapse chat",
+    "copyPrompt": "Copy prompt",
+    "copied": "Copied",
+    "clearContext": "Clear context",
+    "readyTitle": "{{name}} is ready",
+    "readyHintWithProject": "Copy the contextual prompt above or enable collaboration in Workspace to chat with Master live.",
+    "readyHintNoProject": "Select or open a project to collaborate with Master, inspect deliverables, or launch works.",
+    "contextKind": {
+      "project": "Project Context",
+      "desk": "Desk Context",
+      "deliverable": "Deliverable Review",
+      "work_item": "Task Context"
     }
   }
 }

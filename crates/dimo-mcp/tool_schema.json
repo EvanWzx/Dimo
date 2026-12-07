@@ -1209,5 +1209,26 @@
         }
       }
     }
+  },
+  {
+    "name": "ops_inspect_artifact_provenance",
+    "description": "Read-only deliverable provenance lookup for Master and authorized reviewers. Given an artifact_id (and optional project_id), returns the deliverable metadata, owning Work & WorkItem status, producing Desk stage, recent sanitized Desk GroupSpace messages, and producing Bot agent_session_id/agent_task_id traces without mutating any state.",
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "artifact_id"
+      ],
+      "properties": {
+        "artifact_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Canonical work_item_artifacts.id to inspect."
+        },
+        "project_id": {
+          "type": "string",
+          "description": "Optional project UUID to enforce strict project isolation."
+        }
+      }
+    }
   }
 ]
