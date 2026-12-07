@@ -9,7 +9,7 @@ import {
 import type { OfficeTopologySnapshot, OperationsDeskSnapshot } from 'shared/types';
 import {
   operationsDeskApi,
-  type OpsDeskCreateDeskRunParams,
+  type OpsDeskCreateWorkParams,
 } from '@/lib/api/operationsDesk';
 import { backendListen } from '@/lib/backendTransport';
 import {
@@ -134,11 +134,13 @@ export function useOfficeTopology(
       queryKey: [OFFICE_TOPOLOGY_QUERY_ROOT],
     });
 
-  const createRun = useMutation(
+  const createWork = useMutation(
     {
-      mutationFn: (params: OpsDeskCreateDeskRunParams) =>
-        operationsDeskApi.createDeskRun(params),
-      onSuccess: () => void invalidate(),
+      mutationFn: (params: OpsDeskCreateWorkParams) =>
+        operationsDeskApi.createWork(params),
+      onSuccess: () => {
+        invalidateOfficeQueries(queryClient);
+      },
     },
     queryClient
   );
@@ -150,7 +152,7 @@ export function useOfficeTopology(
     error: query.error,
     refetch: query.refetch,
     invalidate,
-    createRun,
+    createWork,
   };
 }
 

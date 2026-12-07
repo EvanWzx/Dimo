@@ -685,7 +685,7 @@ domain_commands! {
     AssetPackageImportZip => "asset.package.import_zip" / "plugin.write",
     AssetPackageSetEnabled => "asset.package.set_enabled" / "plugin.write",
     OpsDeskTopologyGet => "ops_desk.topology.get" / "conversation.read",
-    OpsDeskRunCreate => "ops_desk.run.create" / "conversation.write",
+    OpsDeskWorkCreate => "ops_desk.work.create" / "conversation.write",
     OpsDeskSnapshotGet => "ops_desk.snapshot.get" / "conversation.read",
     OpsDeskWorkItemList => "ops_desk.work_item.list" / "conversation.read",
     OpsDeskWorkItemGet => "ops_desk.work_item.get" / "conversation.read",

@@ -2119,7 +2119,7 @@
     }
   },
   "offices": {
-    "createRun": "新建业务实例",
+    "createWork": "新建工作",
     "loading": "正在加载项目拓扑...",
     "nav": {
       "ariaLabel": "项目导航",
@@ -2137,13 +2137,13 @@
     "canvas": {
       "ariaLabel": "工作流拓扑画布",
       "emptyTitle": "尚未初始化工作流拓扑",
-      "emptyHint": "新建业务实例后，将自动初始化该项目的工作流拓扑。",
+      "emptyHint": "新建工作后，将自动初始化该项目的工作流拓扑。",
       "pendingArtifacts": "{{count}} 个交付物待审批",
       "approvalGate": "需人工审批"
     },
     "gantt": {
-      "ariaLabel": "业务实例甘特图",
-      "emptyRun": "该实例暂无任务",
+      "ariaLabel": "工作甘特图",
+      "emptyWork": "该工作暂无子任务",
       "unscheduledTrack": "未排期",
       "pendingArtifacts": "{{count}} 个交付物待审批"
     },
@@ -2168,23 +2168,25 @@
     "empty": {
       "noProjectsTitle": "暂无项目",
       "noProjectsHint": "请先在工作区创建或导入项目，再回到办公室查看其工作流沙盘。",
-      "noRunsTitle": "该项目还没有业务实例",
-      "noRunsHint": "新建第一个业务实例，即可初始化工作流拓扑并开始跟踪任务进度。"
+      "noWorksTitle": "该项目还没有工作",
+      "noWorksHint": "新建第一项工作，即可按项目流程初始化工作流拓扑并开始跟踪各组子任务进度。"
     },
     "error": {
       "title": "加载项目拓扑失败",
       "retry": "重试"
     },
     "createDialog": {
-      "title": "新建业务实例",
-      "subtitle": "为当前项目启动一个业务运行实例；首次创建时会同时初始化工作流拓扑。",
-      "labelLabel": "实例名称",
-      "labelPlaceholder": "例如：公司 A 量化分析",
-      "labelRequired": "请输入实例名称后再创建。",
+      "title": "新建工作",
+      "subtitle": "选择目标项目并启动一项工作；项目首次启动工作时会同时初始化其工作流拓扑。",
+      "projectLabel": "所属项目（流程）",
+      "projectRequired": "请选择一个项目后再创建。",
+      "titleLabel": "工作名称",
+      "titlePlaceholder": "例如：公司 A 量化分析",
+      "titleRequired": "请输入工作名称后再创建。",
       "cancel": "取消",
-      "submit": "创建实例",
+      "submit": "创建工作",
       "submitting": "正在创建...",
-      "errorFallback": "创建业务实例失败"
+      "errorFallback": "创建工作失败"
     }
   }
 }

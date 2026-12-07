@@ -2666,7 +2666,7 @@ export type WorkItemArtifactSummary = { total_count: number, artifact_count: num
 
 export type WorkItemArtifactView = { id: string, work_item_id: string, desk_stage_id?: string | null, source_kind: WorkItemArtifactSourceKind, title: string, relative_path: string, source_member_id?: string | null, source_member_name?: string | null, approval_state: WorkItemArtifactApprovalState, created_at: string, updated_at: string, };
 
-export type WorkItemAssignmentView = { id: string, work_item_id: string, member_id: string, member_name: string, member_avatar?: string | null, department: Department, conversation_id?: string | null, workspace_id?: string | null, override_skills: Array<string>, override_mcps: Array<string>, write_access: WriteAccess, claim_state: AssignmentClaimState, created_at: string, updated_at: string, };
+export type WorkItemAssignmentView = { id: string, work_item_id: string, member_id: string, member_name: string, member_avatar?: string | null, department: Department, agent_session_id?: string | null, agent_task_id?: string | null, workspace_id?: string | null, override_skills: Array<string>, override_mcps: Array<string>, write_access: WriteAccess, claim_state: AssignmentClaimState, created_at: string, updated_at: string, };
 
 export type WorkItemView = { id: string, project_id: string, desk_stage_id?: string | null, title: string, summary: string, status: WorkItemStatus, legacy_session_id?: string | null, is_legacy_projected: boolean, approval_note?: string | null, created_by: string, created_at: string, updated_at: string, assignments: Array<WorkItemAssignmentView>, artifact_summary: WorkItemArtifactSummary, artifacts: Array<WorkItemArtifactView>, };
 
@@ -2692,4 +2692,8 @@ export type GanttBar = { work_item_id: string, desk_stage_id: string, title: str
 
 export type GanttBarClaimedMember = { member_id: string, claim_state: AssignmentClaimState, };
 
-export type OfficeTopologySnapshot = { project_id: string, flow_blueprint_ref?: string | null, stages: Array<DeskStageSummary>, edges: Array<DeskStageEdge>, runs: Array<DeskRunGanttRow>, };
+export type OfficeTopologySnapshot = { project_id: string, flow_blueprint_ref?: string | null, stages: Array<DeskStageSummary>, edges: Array<DeskStageEdge>, works: Array<WorkGanttRow>, };
+
+export type WorkCreateResult = { work_id: string, topology: OfficeTopologySnapshot, };
+
+export type WorkGanttRow = { id: string, title: string, status: WorkItemStatus, created_at: string, bars: Array<GanttBar>, };

@@ -138,7 +138,8 @@ async fn create_assign_concurrent_bots_and_full_approval_loop() {
         .assign_bot(AssignWorkItemBotRequest {
             work_item_id: item.id.clone(),
             member_id: "bot-dev".to_string(),
-            conversation_id: None,
+            agent_session_id: None,
+            agent_task_id: None,
             workspace_id: None,
             override_skills: vec![],
             override_mcps: vec![],
@@ -154,7 +155,8 @@ async fn create_assign_concurrent_bots_and_full_approval_loop() {
         .assign_bot(AssignWorkItemBotRequest {
             work_item_id: item.id.clone(),
             member_id: "bot-rev".to_string(),
-            conversation_id: None,
+            agent_session_id: None,
+            agent_task_id: None,
             workspace_id: None,
             override_skills: vec![],
             override_mcps: vec![],
@@ -170,7 +172,8 @@ async fn create_assign_concurrent_bots_and_full_approval_loop() {
         .assign_bot(AssignWorkItemBotRequest {
             work_item_id: item.id.clone(),
             member_id: "bot-rev".to_string(),
-            conversation_id: Some("conv-rev-1".to_string()),
+            agent_session_id: Some("agent-sess-rev-1".to_string()),
+            agent_task_id: Some("agent-task-rev-1".to_string()),
             workspace_id: None,
             override_skills: vec!["local/skill/factor-audit@1.0.0".to_string()],
             override_mcps: vec!["readonly-market-research".to_string()],
@@ -187,6 +190,11 @@ async fn create_assign_concurrent_bots_and_full_approval_loop() {
         .find(|a| a.member_id == "bot-rev")
         .expect("reviewer assignment");
     assert_eq!(rev_assign.write_access, WriteAccess::ReadOnly);
+    assert_eq!(
+        rev_assign.agent_session_id.as_deref(),
+        Some("agent-sess-rev-1")
+    );
+    assert_eq!(rev_assign.agent_task_id.as_deref(), Some("agent-task-rev-1"));
     assert_eq!(
         rev_assign.override_skills,
         vec!["local/skill/factor-audit@1.0.0".to_string()]
@@ -311,7 +319,8 @@ async fn create_assign_concurrent_bots_and_full_approval_loop() {
         .assign_bot(AssignWorkItemBotRequest {
             work_item_id: item.id.clone(),
             member_id: "bot-rev".to_string(),
-            conversation_id: None,
+            agent_session_id: None,
+            agent_task_id: None,
             workspace_id: None,
             override_skills: vec![],
             override_mcps: vec![],
@@ -391,7 +400,8 @@ async fn enforces_cross_project_bot_isolation_archived_guards_and_concurrent_cla
         service.assign_bot(AssignWorkItemBotRequest {
             work_item_id: item.id.clone(),
             member_id: "bot-a".to_string(),
-            conversation_id: None,
+            agent_session_id: None,
+            agent_task_id: None,
             workspace_id: None,
             override_skills: vec![],
             override_mcps: vec![],
@@ -401,7 +411,8 @@ async fn enforces_cross_project_bot_isolation_archived_guards_and_concurrent_cla
         service.assign_bot(AssignWorkItemBotRequest {
             work_item_id: item.id.clone(),
             member_id: "bot-global".to_string(),
-            conversation_id: None,
+            agent_session_id: None,
+            agent_task_id: None,
             workspace_id: None,
             override_skills: vec![],
             override_mcps: vec![],
@@ -411,7 +422,8 @@ async fn enforces_cross_project_bot_isolation_archived_guards_and_concurrent_cla
         service.assign_bot(AssignWorkItemBotRequest {
             work_item_id: item.id.clone(),
             member_id: "bot-b".to_string(),
-            conversation_id: None,
+            agent_session_id: None,
+            agent_task_id: None,
             workspace_id: None,
             override_skills: vec![],
             override_mcps: vec![],
@@ -806,7 +818,8 @@ async fn member_readonly_lock_and_project_rebind_reconcile_assignments() {
         .assign_bot(AssignWorkItemBotRequest {
             work_item_id: item.id.clone(),
             member_id: "bot-orphan".to_string(),
-            conversation_id: None,
+            agent_session_id: None,
+            agent_task_id: None,
             workspace_id: None,
             override_skills: Vec::new(),
             override_mcps: Vec::new(),

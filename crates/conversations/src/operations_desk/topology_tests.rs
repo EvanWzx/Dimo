@@ -20,6 +20,8 @@ const I4_MIGRATION_SQL: &str =
     include_str!("../../../db/migrations/20261205010000_operations_desk.sql");
 const I5_MIGRATION_SQL: &str =
     include_str!("../../../db/migrations/20261205020000_desk_topology.sql");
+const I5_ALIGN_MIGRATION_SQL: &str =
+    include_str!("../../../db/migrations/20261207010000_align_work_talk_and_project_archive.sql");
 
 async fn raw_memory_pool() -> SqlitePool {
     let options = SqliteConnectOptions::from_str("sqlite::memory:")
@@ -64,10 +66,10 @@ async fn seed_member(
     .expect("seed member");
 }
 
-fn create_run_request(project_id: &str, run_label: &str) -> CreateDeskRunRequest {
-    CreateDeskRunRequest {
+fn create_work_request(project_id: &str, title: &str) -> CreateWorkRequest {
+    CreateWorkRequest {
         project_id: project_id.to_string(),
-        run_label: run_label.to_string(),
+        title: title.to_string(),
         flow_blueprint_ref: None,
     }
 }
@@ -77,7 +79,7 @@ async fn run_status_of(service: &OperationsDeskService, project_id: &str) -> Wor
         .get_topology(project_id)
         .await
         .expect("topology")
-        .runs[0]
+        .works[0]
         .status
 }
 
@@ -130,7 +132,7 @@ async fn drive_to_completed(service: &OperationsDeskService, work_item_id: &str)
 async fn migration_applies_to_fresh_database_with_topology_tables_and_gantt_columns() {
     let pool = setup_pool().await;
 
-    for table in ["desk_runs", "desk_stages"] {
+    for table in ["works", "desk_stages", "talk_work_links"] {
         let found: Option<String> =
             sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
                 .bind(table)
@@ -141,7 +143,7 @@ async fn migration_applies_to_fresh_database_with_topology_tables_and_gantt_colu
     }
 
     for column in [
-        "desk_run_id",
+        "work_id",
         "planned_start_at",
         "planned_end_at",
         "started_at",
@@ -157,26 +159,24 @@ async fn migration_applies_to_fresh_database_with_topology_tables_and_gantt_colu
         assert_eq!(count, 1, "work_items missing column {column}");
     }
 
-    // Nullable desk_run_id accepts both NULL and a concrete run reference.
+    // Nullable work_id accepts both NULL and a concrete work reference.
+    sqlx::query("INSERT INTO works (id, project_id, title) VALUES ('work-x', 'proj-x', '标的 A')")
+        .execute(&pool)
+        .await
+        .expect("insert work");
     sqlx::query(
-        "INSERT INTO desk_runs (id, project_id, run_label) VALUES ('run-x', 'proj-x', '标的 A')",
+        "INSERT INTO work_items (id, project_id, title, work_id)
+         VALUES ('wi-x', 'proj-x', 't', 'work-x')",
     )
     .execute(&pool)
     .await
-    .expect("insert run");
-    sqlx::query(
-        "INSERT INTO work_items (id, project_id, title, desk_run_id)
-         VALUES ('wi-x', 'proj-x', 't', 'run-x')",
-    )
-    .execute(&pool)
-    .await
-    .expect("insert work item with run ref");
+    .expect("insert work item with work ref");
     let bound: Option<String> =
-        sqlx::query_scalar("SELECT desk_run_id FROM work_items WHERE id = 'wi-x'")
+        sqlx::query_scalar("SELECT work_id FROM work_items WHERE id = 'wi-x'")
             .fetch_one(&pool)
             .await
-            .expect("read desk_run_id");
-    assert_eq!(bound.as_deref(), Some("run-x"));
+            .expect("read work_id");
+    assert_eq!(bound.as_deref(), Some("work-x"));
 
     // An I4-shaped row (NULL in every new column) keeps working through the
     // pre-I5 service surface on the fully migrated schema.
@@ -194,7 +194,7 @@ async fn migration_applies_to_fresh_database_with_topology_tables_and_gantt_colu
         .expect("I4-shaped work item loads through service");
     assert_eq!(view.status, WorkItemStatus::Queued);
     let timing: (Option<String>, Option<String>, Option<String>) = sqlx::query_as(
-        "SELECT desk_run_id, started_at, completed_at FROM work_items WHERE id = 'wi-i4-shape'",
+        "SELECT work_id, started_at, completed_at FROM work_items WHERE id = 'wi-i4-shape'",
     )
     .fetch_one(&pool)
     .await
@@ -205,6 +205,12 @@ async fn migration_applies_to_fresh_database_with_topology_tables_and_gantt_colu
 #[tokio::test]
 async fn migration_applies_on_i4_state_db_and_existing_rows_keep_working() {
     let pool = raw_memory_pool().await;
+
+    // Minimal projects table so the I5-align migration can add `archived_at`.
+    sqlx::query("CREATE TABLE projects (id BLOB PRIMARY KEY, name TEXT NOT NULL)")
+        .execute(&pool)
+        .await
+        .expect("seed projects table");
 
     // Bring the database to the exact I4 operations-desk state first.
     sqlx::raw_sql(I4_MIGRATION_SQL)
@@ -218,23 +224,58 @@ async fn migration_applies_on_i4_state_db_and_existing_rows_keep_working() {
     .execute(&pool)
     .await
     .expect("insert I4-era work item");
+    sqlx::query(
+        "INSERT INTO work_item_assignments (id, work_item_id, member_id, conversation_id)
+         VALUES ('assign-i4', 'wi-legacy', 'bot-1', 'legacy-agent-sess')",
+    )
+    .execute(&pool)
+    .await
+    .expect("insert I4-era assignment");
 
     // Applying the I5 migration on top must succeed and preserve the row.
     sqlx::raw_sql(I5_MIGRATION_SQL)
         .execute(&pool)
         .await
         .expect("apply I5 migration on I4 state");
+    sqlx::query(
+        "INSERT INTO desk_runs (id, project_id, run_label)
+         VALUES ('run-pre-align', 'proj-i4', '升级前业务实例')",
+    )
+    .execute(&pool)
+    .await
+    .expect("insert pre-align desk_run");
 
-    let (title, desk_run_id, started_at): (String, Option<String>, Option<String>) =
-        sqlx::query_as(
-            "SELECT title, desk_run_id, started_at FROM work_items WHERE id = 'wi-legacy'",
-        )
-        .fetch_one(&pool)
+    // Applying the I5-align migration must preserve existing rows under renamed tables/columns.
+    sqlx::raw_sql(I5_ALIGN_MIGRATION_SQL)
+        .execute(&pool)
         .await
-        .expect("read I4-era row after migration");
+        .expect("apply I5-align migration on I5 state");
+
+    let (title, work_id, started_at): (String, Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT title, work_id, started_at FROM work_items WHERE id = 'wi-legacy'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("read I4-era row after migration");
     assert_eq!(title, "I4 时代任务单");
-    assert_eq!(desk_run_id, None, "I4-era rows keep NULL desk_run_id");
+    assert_eq!(work_id, None, "I4-era rows keep NULL work_id");
     assert_eq!(started_at, None, "I4-era rows keep NULL started_at");
+
+    let migrated_work_title: String =
+        sqlx::query_scalar("SELECT title FROM works WHERE id = 'run-pre-align'")
+            .fetch_one(&pool)
+            .await
+            .expect("read migrated work title");
+    assert_eq!(migrated_work_title, "升级前业务实例");
+
+    let (sess, task): (Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT agent_session_id, agent_task_id FROM work_item_assignments WHERE id = 'assign-i4'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("read migrated assignment columns");
+    assert_eq!(sess.as_deref(), Some("legacy-agent-sess"));
+    assert_eq!(task, None);
 
     // desk_stages enforces the locked status values and the (project_id, stage_key) uniqueness.
     sqlx::query(
@@ -276,7 +317,7 @@ async fn run_create_instantiates_quant_analysis_topology_with_loop_edge() {
     let project_id = project_uuid.to_string();
 
     let result = service
-        .create_desk_run(create_run_request(&project_id, "公司 A 量化分析"))
+        .create_work(create_work_request(&project_id, "公司 A 量化分析"))
         .await
         .expect("create desk run");
 
@@ -359,10 +400,10 @@ async fn run_create_instantiates_quant_analysis_topology_with_loop_edge() {
     assert_eq!(ids_a, ids_b, "edge ids must be deterministic");
 
     // One run row with one queued work item per stage; no fabricated schedule data.
-    assert_eq!(topology.runs.len(), 1);
-    let run = &topology.runs[0];
-    assert_eq!(run.id, result.run_id);
-    assert_eq!(run.run_label, "公司 A 量化分析");
+    assert_eq!(topology.works.len(), 1);
+    let run = &topology.works[0];
+    assert_eq!(run.id, result.work_id);
+    assert_eq!(run.title, "公司 A 量化分析");
     assert_eq!(run.status, WorkItemStatus::Queued);
     assert_eq!(run.bars.len(), 3);
     for bar in &run.bars {
@@ -385,15 +426,15 @@ async fn run_create_second_call_is_idempotent_for_stages_and_creates_independent
     let project_id = project_uuid.to_string();
 
     let first = service
-        .create_desk_run(create_run_request(&project_id, "公司 A 量化分析"))
+        .create_work(create_work_request(&project_id, "公司 A 量化分析"))
         .await
         .expect("first run");
     let second = service
-        .create_desk_run(create_run_request(&project_id, "公司 B 量化分析"))
+        .create_work(create_work_request(&project_id, "公司 B 量化分析"))
         .await
         .expect("second run");
 
-    assert_ne!(first.run_id, second.run_id);
+    assert_ne!(first.work_id, second.work_id);
 
     let topology = service.get_topology(&project_id).await.expect("topology");
     assert_eq!(
@@ -412,13 +453,13 @@ async fn run_create_second_call_is_idempotent_for_stages_and_creates_independent
     assert_eq!(topology.edges.len(), 3, "edges must not be duplicated");
 
     assert_eq!(
-        topology.runs.len(),
+        topology.works.len(),
         2,
         "two independent business runs coexist"
     );
-    assert_eq!(topology.runs[0].run_label, "公司 A 量化分析");
-    assert_eq!(topology.runs[1].run_label, "公司 B 量化分析");
-    for run in &topology.runs {
+    assert_eq!(topology.works[0].title, "公司 A 量化分析");
+    assert_eq!(topology.works[1].title, "公司 B 量化分析");
+    for run in &topology.works {
         assert_eq!(
             run.bars.len(),
             3,
@@ -426,9 +467,9 @@ async fn run_create_second_call_is_idempotent_for_stages_and_creates_independent
         );
     }
 
-    // Work item rows are independent per run (3 stages x 2 runs = 6 run-linked items).
+    // Work item rows are independent per work (3 stages x 2 works = 6 work-linked items).
     let item_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM work_items WHERE project_id = ? AND desk_run_id IS NOT NULL",
+        "SELECT COUNT(*) FROM work_items WHERE project_id = ? AND work_id IS NOT NULL",
     )
     .bind(&project_id)
     .fetch_one(&pool)
@@ -449,7 +490,7 @@ async fn run_create_isolates_stages_runs_and_work_items_between_projects() {
     let project_b_id = project_b.to_string();
 
     service
-        .create_desk_run(create_run_request(&project_a_id, "公司 A 量化分析"))
+        .create_work(create_work_request(&project_a_id, "公司 A 量化分析"))
         .await
         .expect("run for project A");
 
@@ -459,11 +500,11 @@ async fn run_create_isolates_stages_runs_and_work_items_between_projects() {
         .expect("topology for untouched project B");
     assert!(topology_b.stages.is_empty());
     assert!(topology_b.edges.is_empty());
-    assert!(topology_b.runs.is_empty());
+    assert!(topology_b.works.is_empty());
     assert_eq!(topology_b.flow_blueprint_ref, None);
 
     service
-        .create_desk_run(create_run_request(&project_b_id, "标的 X 监测"))
+        .create_work(create_work_request(&project_b_id, "标的 X 监测"))
         .await
         .expect("run for project B");
 
@@ -471,13 +512,13 @@ async fn run_create_isolates_stages_runs_and_work_items_between_projects() {
         .get_topology(&project_a_id)
         .await
         .expect("topology for project A");
-    assert_eq!(topology_a.runs.len(), 1);
-    assert_eq!(topology_a.runs[0].run_label, "公司 A 量化分析");
+    assert_eq!(topology_a.works.len(), 1);
+    assert_eq!(topology_a.works[0].title, "公司 A 量化分析");
     assert!(
         topology_a
-            .runs
+            .works
             .iter()
-            .all(|run| run.run_label != "标的 X 监测"),
+            .all(|run| run.title != "标的 X 监测"),
         "project A must never see project B runs"
     );
 
@@ -485,8 +526,8 @@ async fn run_create_isolates_stages_runs_and_work_items_between_projects() {
         .get_topology(&project_b_id)
         .await
         .expect("topology for project B");
-    assert_eq!(topology_b.runs.len(), 1);
-    assert_eq!(topology_b.runs[0].run_label, "标的 X 监测");
+    assert_eq!(topology_b.works.len(), 1);
+    assert_eq!(topology_b.works[0].title, "标的 X 监测");
 
     // Stage rows are physically separate per project even though stage keys match.
     let stage_ids_a: Vec<String> = topology_a.stages.iter().map(|s| s.id.clone()).collect();
@@ -503,14 +544,14 @@ async fn run_create_rejects_unknown_project_and_blank_run_label() {
     let service = OperationsDeskService::new(pool.clone());
 
     let unknown = service
-        .create_desk_run(create_run_request(&Uuid::new_v4().to_string(), "公司 A"))
+        .create_work(create_work_request(&Uuid::new_v4().to_string(), "公司 A"))
         .await
         .expect_err("unknown project must be rejected");
     assert_eq!(unknown.code, "not_found");
     assert!(unknown.message.contains("not found"));
 
     let non_uuid = service
-        .create_desk_run(create_run_request("proj-not-a-uuid", "公司 A"))
+        .create_work(create_work_request("proj-not-a-uuid", "公司 A"))
         .await
         .expect_err("non-uuid project id can never match a project row");
     assert_eq!(non_uuid.code, "not_found");
@@ -518,18 +559,30 @@ async fn run_create_rejects_unknown_project_and_blank_run_label() {
     let project_uuid = Uuid::new_v4();
     seed_project(&pool, project_uuid, "quant-analysis").await;
     let blank = service
-        .create_desk_run(create_run_request(&project_uuid.to_string(), "   "))
+        .create_work(create_work_request(&project_uuid.to_string(), "   "))
         .await
-        .expect_err("blank run_label must be rejected");
+        .expect_err("blank title must be rejected");
     assert_eq!(blank.code, "invalid_argument");
-    assert!(blank.message.contains("run_label"));
+    assert!(blank.message.contains("title"));
+
+    // Archived projects reject new works with conflict.
+    sqlx::query("UPDATE projects SET archived_at = '2026-12-07T00:00:00Z' WHERE id = ?")
+        .bind(project_uuid)
+        .execute(&pool)
+        .await
+        .expect("archive project");
+    let archived = service
+        .create_work(create_work_request(&project_uuid.to_string(), "归档测试"))
+        .await
+        .expect_err("archived project must reject new work");
+    assert_eq!(archived.code, "conflict");
 
     // Neither rejection may leave partial rows behind.
-    let runs: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM desk_runs")
+    let works: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM works")
         .fetch_one(&pool)
         .await
-        .expect("count runs");
-    assert_eq!(runs, 0);
+        .expect("count works");
+    assert_eq!(works, 0);
 }
 
 #[tokio::test]
@@ -541,9 +594,9 @@ async fn run_create_rejects_unregistered_explicit_blueprint_and_honors_registere
     let project_id = project_uuid.to_string();
 
     let missing = service
-        .create_desk_run(CreateDeskRunRequest {
+        .create_work(CreateWorkRequest {
             project_id: project_id.clone(),
-            run_label: "公司 A".to_string(),
+            title: "公司 A".to_string(),
             flow_blueprint_ref: Some("local/flow_blueprint/does-not-exist@1.0.0".to_string()),
         })
         .await
@@ -584,9 +637,9 @@ async fn run_create_rejects_unregistered_explicit_blueprint_and_honors_registere
     .expect("register custom blueprint");
 
     let created = service
-        .create_desk_run(CreateDeskRunRequest {
+        .create_work(CreateWorkRequest {
             project_id: project_id.clone(),
-            run_label: "公司 C".to_string(),
+            title: "公司 C".to_string(),
             flow_blueprint_ref: Some("local/flow_blueprint/two-step@1.0.0".to_string()),
         })
         .await
@@ -688,7 +741,7 @@ async fn topology_member_ids_match_blueprint_departments_within_project_only() {
     .await;
 
     service
-        .create_desk_run(create_run_request(&project_id, "公司 A 量化分析"))
+        .create_work(create_work_request(&project_id, "公司 A 量化分析"))
         .await
         .expect("create run");
     let topology = service.get_topology(&project_id).await.expect("topology");
@@ -750,11 +803,11 @@ async fn gantt_aggregation_groups_bars_by_stage_with_claims_and_pending_artifact
     .await;
 
     let created = service
-        .create_desk_run(create_run_request(&project_id, "公司 A 量化分析"))
+        .create_work(create_work_request(&project_id, "公司 A 量化分析"))
         .await
         .expect("create run");
     let topology = created.topology;
-    let run = &topology.runs[0];
+    let run = &topology.works[0];
 
     // Bars are grouped contiguously in stage-topology order.
     let stage_order: Vec<String> = run
@@ -780,7 +833,8 @@ async fn gantt_aggregation_groups_bars_by_stage_with_claims_and_pending_artifact
         .assign_bot(AssignWorkItemBotRequest {
             work_item_id: first_bar.work_item_id.clone(),
             member_id: "bot-collector".to_string(),
-            conversation_id: None,
+            agent_session_id: None,
+            agent_task_id: None,
             workspace_id: None,
             override_skills: vec![],
             override_mcps: vec![],
@@ -793,7 +847,8 @@ async fn gantt_aggregation_groups_bars_by_stage_with_claims_and_pending_artifact
         .assign_bot(AssignWorkItemBotRequest {
             work_item_id: first_bar.work_item_id.clone(),
             member_id: "bot-analyst".to_string(),
-            conversation_id: None,
+            agent_session_id: None,
+            agent_task_id: None,
             workspace_id: None,
             override_skills: vec![],
             override_mcps: vec![],
@@ -827,7 +882,7 @@ async fn gantt_aggregation_groups_bars_by_stage_with_claims_and_pending_artifact
 
     let snapshot: OfficeTopologySnapshot =
         service.get_topology(&project_id).await.expect("topology");
-    let run = &snapshot.runs[0];
+    let run = &snapshot.works[0];
     let bar_one = &run.bars[0];
     assert_eq!(bar_one.claimed_member_ids.len(), 2);
     assert!(
@@ -871,22 +926,22 @@ async fn gantt_aggregation_groups_bars_by_stage_with_claims_and_pending_artifact
         .get_topology(&project_id)
         .await
         .expect("topology after release");
-    let bar_one = &snapshot.runs[0].bars[0];
+    let bar_one = &snapshot.works[0].bars[0];
     assert_eq!(bar_one.claimed_member_ids.len(), 1);
     assert_eq!(bar_one.claimed_member_ids[0].member_id, "bot-collector");
 }
 
 #[test]
-fn derive_run_status_surfaces_rework_with_locked_precedence() {
-    use super::topology::derive_run_status;
+fn derive_work_status_surfaces_rework_with_locked_precedence() {
+    use super::topology::derive_work_status;
 
     // Rule 1: any pending_approval wins over everything else.
     assert_eq!(
-        derive_run_status(&[WorkItemStatus::Active, WorkItemStatus::PendingApproval]),
+        derive_work_status(&[WorkItemStatus::Active, WorkItemStatus::PendingApproval]),
         WorkItemStatus::PendingApproval
     );
     assert_eq!(
-        derive_run_status(&[
+        derive_work_status(&[
             WorkItemStatus::PendingApproval,
             WorkItemStatus::ChangesRequested
         ]),
@@ -895,46 +950,46 @@ fn derive_run_status_surfaces_rework_with_locked_precedence() {
 
     // Rule 2: changes_requested outranks active and completed — rework stays visible.
     assert_eq!(
-        derive_run_status(&[WorkItemStatus::ChangesRequested, WorkItemStatus::Completed]),
+        derive_work_status(&[WorkItemStatus::ChangesRequested, WorkItemStatus::Completed]),
         WorkItemStatus::ChangesRequested
     );
     assert_eq!(
-        derive_run_status(&[WorkItemStatus::Active, WorkItemStatus::ChangesRequested]),
+        derive_work_status(&[WorkItemStatus::Active, WorkItemStatus::ChangesRequested]),
         WorkItemStatus::ChangesRequested
     );
     assert_eq!(
-        derive_run_status(&[WorkItemStatus::Queued, WorkItemStatus::ChangesRequested]),
+        derive_work_status(&[WorkItemStatus::Queued, WorkItemStatus::ChangesRequested]),
         WorkItemStatus::ChangesRequested
     );
 
     // Rule 3: active outranks queued/completed mixes but loses to rework/approval.
     assert_eq!(
-        derive_run_status(&[WorkItemStatus::Completed, WorkItemStatus::Active]),
+        derive_work_status(&[WorkItemStatus::Completed, WorkItemStatus::Active]),
         WorkItemStatus::Active
     );
     assert_eq!(
-        derive_run_status(&[WorkItemStatus::Active, WorkItemStatus::Queued]),
+        derive_work_status(&[WorkItemStatus::Active, WorkItemStatus::Queued]),
         WorkItemStatus::Active
     );
 
     // Rule 4: non-empty and all completed/archived yields completed.
     assert_eq!(
-        derive_run_status(&[WorkItemStatus::Completed, WorkItemStatus::Archived]),
+        derive_work_status(&[WorkItemStatus::Completed, WorkItemStatus::Archived]),
         WorkItemStatus::Completed
     );
     assert_eq!(
-        derive_run_status(&[WorkItemStatus::Archived]),
+        derive_work_status(&[WorkItemStatus::Archived]),
         WorkItemStatus::Completed
     );
 
     // Rule 5: everything else — empty runs, queued-only, or completed-but-not-all.
-    assert_eq!(derive_run_status(&[]), WorkItemStatus::Queued);
+    assert_eq!(derive_work_status(&[]), WorkItemStatus::Queued);
     assert_eq!(
-        derive_run_status(&[WorkItemStatus::Queued]),
+        derive_work_status(&[WorkItemStatus::Queued]),
         WorkItemStatus::Queued
     );
     assert_eq!(
-        derive_run_status(&[WorkItemStatus::Completed, WorkItemStatus::Queued]),
+        derive_work_status(&[WorkItemStatus::Completed, WorkItemStatus::Queued]),
         WorkItemStatus::Queued
     );
 }
@@ -983,10 +1038,10 @@ async fn run_status_follows_locked_precedence_through_state_machine() {
     let project_id = project_uuid.to_string();
 
     let created = service
-        .create_desk_run(create_run_request(&project_id, "公司 A 量化分析"))
+        .create_work(create_work_request(&project_id, "公司 A 量化分析"))
         .await
         .expect("create run");
-    let bar_ids: Vec<String> = created.topology.runs[0]
+    let bar_ids: Vec<String> = created.topology.works[0]
         .bars
         .iter()
         .map(|bar| bar.work_item_id.clone())
@@ -1090,7 +1145,7 @@ async fn topology_get_returns_empty_snapshot_for_project_without_topology() {
         .expect("empty topology is a valid read");
     assert!(topology.stages.is_empty());
     assert!(topology.edges.is_empty());
-    assert!(topology.runs.is_empty());
+    assert!(topology.works.is_empty());
     assert_eq!(topology.flow_blueprint_ref, None);
 }
 
@@ -1112,7 +1167,7 @@ async fn run_create_honors_project_context_blueprint_binding() {
     // The multi-model-dev blueprint is not registered in asset_packages here, so
     // resolution must fail loudly rather than silently falling back to the default.
     let err = service
-        .create_desk_run(create_run_request(&project_id, "公司 A"))
+        .create_work(create_work_request(&project_id, "公司 A"))
         .await
         .expect_err("unregistered project-context blueprint must surface");
     assert_eq!(err.code, "not_found");
@@ -1135,7 +1190,7 @@ async fn run_create_honors_project_context_blueprint_binding() {
     .expect("register multi-model-dev blueprint");
 
     let created = service
-        .create_desk_run(create_run_request(&project_id, "公司 A"))
+        .create_work(create_work_request(&project_id, "公司 A"))
         .await
         .expect("run from project-context blueprint");
     assert_eq!(
@@ -1163,7 +1218,7 @@ async fn stage_status_is_derived_live_from_work_items_across_all_runs() {
     let project_id = project_uuid.to_string();
 
     let created = service
-        .create_desk_run(create_run_request(&project_id, "公司 A 量化分析"))
+        .create_work(create_work_request(&project_id, "公司 A 量化分析"))
         .await
         .expect("create run");
     let stage_of = |key: &str| {
@@ -1177,7 +1232,7 @@ async fn stage_status_is_derived_live_from_work_items_across_all_runs() {
             .clone()
     };
     let bar_at = |stage_id: &str| {
-        created.topology.runs[0]
+        created.topology.works[0]
             .bars
             .iter()
             .find(|bar| bar.desk_stage_id == stage_id)
@@ -1244,10 +1299,10 @@ async fn stage_status_is_derived_live_from_work_items_across_all_runs() {
     // Cross-run aggregation: a second independent run's queued items must not drag
     // the delivered desk away from completed while its first-run item stays archived-free.
     let second = service
-        .create_desk_run(create_run_request(&project_id, "公司 B 量化分析"))
+        .create_work(create_work_request(&project_id, "公司 B 量化分析"))
         .await
         .expect("create second run");
-    assert_eq!(second.topology.runs.len(), 2);
+    assert_eq!(second.topology.works.len(), 2);
     let topology = service.get_topology(&project_id).await.expect("topology");
     let advice_status = topology
         .stages
@@ -1262,7 +1317,7 @@ async fn stage_status_is_derived_live_from_work_items_across_all_runs() {
     );
 
     // Rework in ANY run activates the desk even when other items already delivered.
-    let second_advice_item = second.topology.runs[1]
+    let second_advice_item = second.topology.works[1]
         .bars
         .iter()
         .find(|bar| bar.desk_stage_id == position_advice)
@@ -1293,7 +1348,7 @@ async fn stage_status_snapshot_ignores_the_stored_status_column() {
     let project_id = project_uuid.to_string();
 
     let created = service
-        .create_desk_run(create_run_request(&project_id, "公司 A 量化分析"))
+        .create_work(create_work_request(&project_id, "公司 A 量化分析"))
         .await
         .expect("create run");
     let stage_ids: Vec<String> = created
@@ -1342,11 +1397,11 @@ async fn topology_pending_artifact_count_ignores_archived_work_items() {
     let project_id = project_uuid.to_string();
 
     let created = service
-        .create_desk_run(create_run_request(&project_id, "公司 A 量化分析"))
+        .create_work(create_work_request(&project_id, "公司 A 量化分析"))
         .await
         .expect("create run");
     let first_stage_id = created.topology.stages[0].id.clone();
-    let first_item_id = created.topology.runs[0].bars[0].work_item_id.clone();
+    let first_item_id = created.topology.works[0].bars[0].work_item_id.clone();
 
     service
         .add_artifact(AddWorkItemArtifactRequest {
@@ -1375,11 +1430,11 @@ async fn topology_pending_artifact_count_ignores_archived_work_items() {
 
     let after_archive = service.get_topology(&project_id).await.expect("topology");
     assert_eq!(after_archive.stages[0].pending_artifact_count, 0);
-    assert_eq!(after_archive.runs[0].bars[0].pending_artifact_count, 0);
+    assert_eq!(after_archive.works[0].bars[0].pending_artifact_count, 0);
 
     // Even if a legacy/raw pending artifact row sits on a completed item, both
     // stage and Gantt bar pending counts exclude completed items.
-    let second_item_id = created.topology.runs[0].bars[1].work_item_id.clone();
+    let second_item_id = created.topology.works[0].bars[1].work_item_id.clone();
     sqlx::query("UPDATE work_items SET status = 'completed' WHERE id = ?")
         .bind(&second_item_id)
         .execute(&pool)
@@ -1397,5 +1452,5 @@ async fn topology_pending_artifact_count_ignores_archived_work_items() {
 
     let after_completed = service.get_topology(&project_id).await.expect("topology");
     assert_eq!(after_completed.stages[1].pending_artifact_count, 0);
-    assert_eq!(after_completed.runs[0].bars[1].pending_artifact_count, 0);
+    assert_eq!(after_completed.works[0].bars[1].pending_artifact_count, 0);
 }

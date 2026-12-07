@@ -1360,6 +1360,71 @@ mod tests {
                 .expect("count artifacts");
         assert_eq!(assign_cnt, 0);
         assert_eq!(art_cnt, 0);
+
+        // Verify I5 alignment migration: works, work_items.work_id, work_item_assignments.agent_session_id/agent_task_id,
+        // talk_work_links, and projects.archived_at.
+        let proj_id = Uuid::new_v4();
+        sqlx::query("INSERT INTO projects (id, name, archived_at) VALUES (?, 'quant-proj', NULL)")
+            .bind(proj_id)
+            .execute(&pool)
+            .await
+            .expect("insert project with archived_at");
+
+        sqlx::query("INSERT INTO works (id, project_id, title) VALUES ('work-1', ?, '公司 A 量化')")
+            .bind(proj_id.to_string())
+            .execute(&pool)
+            .await
+            .expect("insert work");
+
+        sqlx::query(
+            "INSERT INTO work_items (id, project_id, work_id, title)
+             VALUES ('wi-2', ?, 'work-1', '数据收集 · 公司 A 量化')",
+        )
+        .bind(proj_id.to_string())
+        .execute(&pool)
+        .await
+        .expect("insert work_item linked to work");
+
+        sqlx::query(
+            "INSERT INTO work_item_assignments (id, work_item_id, member_id, agent_session_id, agent_task_id)
+             VALUES ('assign-2', 'wi-2', 'member-dev-1', 'agent-sess-1', 'agent-task-1')",
+        )
+        .execute(&pool)
+        .await
+        .expect("insert assignment with agent_session_id & agent_task_id");
+
+        sqlx::query(
+            "INSERT INTO talk_work_links (id, project_id, talk_id, work_id)
+             VALUES ('twl-1', ?, 'talk-master-1', 'work-1')",
+        )
+        .bind(proj_id.to_string())
+        .execute(&pool)
+        .await
+        .expect("insert talk_work_link");
+
+        // FK prevents deleting a work while work_items still reference it.
+        let fk_blocked = sqlx::query("DELETE FROM works WHERE id = 'work-1'")
+            .execute(&pool)
+            .await;
+        assert!(
+            fk_blocked.is_err(),
+            "deleting work referenced by work_items must fail FK check"
+        );
+
+        // Removing the referencing work_item lets work deletion succeed and cascades talk_work_links.
+        sqlx::query("DELETE FROM work_items WHERE id = 'wi-2'")
+            .execute(&pool)
+            .await
+            .expect("delete referencing work_item");
+        sqlx::query("DELETE FROM works WHERE id = 'work-1'")
+            .execute(&pool)
+            .await
+            .expect("delete work");
+        let twl_cnt: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM talk_work_links")
+            .fetch_one(&pool)
+            .await
+            .expect("count talk_work_links");
+        assert_eq!(twl_cnt, 0);
     }
 
     #[tokio::test]

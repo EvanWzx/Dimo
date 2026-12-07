@@ -1,13 +1,13 @@
 //! Read projection for the `Offices` topology snapshot (`ops_desk.topology.get`):
-//! `DeskStage` canvas nodes, flattened `flow`/`loop` edges, and per-`DeskRun`
+//! `DeskStage` canvas nodes, flattened `flow`/`loop` edges, and per-`Work`
 //! Gantt rows with `WorkItem` bars — all strictly scoped to one project.
 
 use std::collections::HashMap;
 
 use api_types::{
-    AssignmentClaimState, Department, DeskRunGanttRow, DeskStageEdge, DeskStageEdgeKind,
-    DeskStagePosition, DeskStageStatus, DeskStageSummary, GanttBar, GanttBarClaimedMember,
-    OfficeTopologySnapshot, WorkItemStatus,
+    AssignmentClaimState, Department, DeskStageEdge, DeskStageEdgeKind, DeskStagePosition,
+    DeskStageStatus, DeskStageSummary, GanttBar, GanttBarClaimedMember, OfficeTopologySnapshot,
+    WorkGanttRow, WorkItemStatus,
 };
 use sqlx::{FromRow, SqlitePool};
 
@@ -26,16 +26,16 @@ struct DeskStageRow {
 }
 
 #[derive(FromRow)]
-struct DeskRunRow {
+struct WorkRow {
     id: String,
-    run_label: String,
+    title: String,
     created_at: String,
 }
 
 #[derive(FromRow)]
 struct GanttWorkItemRow {
     id: String,
-    desk_run_id: Option<String>,
+    work_id: Option<String>,
     desk_stage_id: Option<String>,
     title: String,
     status: String,
@@ -52,12 +52,12 @@ struct GanttAssignmentRow {
     claim_state: String,
 }
 
-/// Derives a run-level status from its `WorkItem` statuses without a new enum.
+/// Derives a work-level status from its `WorkItem` statuses without a new enum.
 /// Precedence (first match wins): any `pending_approval`; then any `changes_requested`
 /// (boss-requested rework must stay visible instead of masquerading as `queued`);
-/// then any `active`; then a non-empty run whose items are all `completed`/`archived`
-/// is `completed`; everything else (including empty runs) is `queued`.
-pub(super) fn derive_run_status(statuses: &[WorkItemStatus]) -> WorkItemStatus {
+/// then any `active`; then a non-empty work whose items are all `completed`/`archived`
+/// is `completed`; everything else (including empty works) is `queued`.
+pub(super) fn derive_work_status(statuses: &[WorkItemStatus]) -> WorkItemStatus {
     if statuses.contains(&WorkItemStatus::PendingApproval) {
         return WorkItemStatus::PendingApproval;
     }
@@ -182,20 +182,20 @@ pub(super) async fn load_topology_snapshot(
         });
     }
 
-    let runs = load_gantt_runs(read_pool, &canonical_project_id).await?;
+    let works = load_gantt_works(read_pool, &canonical_project_id).await?;
 
     Ok(OfficeTopologySnapshot {
         project_id: canonical_project_id,
         flow_blueprint_ref,
         stages,
         edges,
-        runs,
+        works,
     })
 }
 
 /// The snapshot-level blueprint ref describes where the project's stage topology
 /// came from: the project's declared `ProjectContext` binding wins, otherwise the
-/// most recent run that carried a ref.
+/// most recent work that carried a ref.
 async fn resolve_snapshot_blueprint_ref(
     read_pool: &SqlitePool,
     project_id: &str,
@@ -215,8 +215,8 @@ async fn resolve_snapshot_blueprint_ref(
         return Ok(Some(reference));
     }
 
-    let run_ref: Option<String> = sqlx::query_scalar(
-        "SELECT flow_blueprint_ref FROM desk_runs
+    let work_ref: Option<String> = sqlx::query_scalar(
+        "SELECT flow_blueprint_ref FROM works
          WHERE project_id = ? AND flow_blueprint_ref IS NOT NULL
          ORDER BY created_at DESC, rowid DESC
          LIMIT 1",
@@ -226,7 +226,7 @@ async fn resolve_snapshot_blueprint_ref(
     .await
     .map_err(db_err)?
     .flatten();
-    Ok(run_ref
+    Ok(work_ref
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty()))
 }
@@ -332,14 +332,14 @@ async fn load_stage_work_item_statuses(
     Ok(grouped)
 }
 
-async fn load_gantt_runs(
+async fn load_gantt_works(
     read_pool: &SqlitePool,
     project_id: &str,
-) -> Result<Vec<DeskRunGanttRow>, OperationsDeskError> {
+) -> Result<Vec<WorkGanttRow>, OperationsDeskError> {
     // `rowid` tiebreak keeps same-millisecond rows in strict insertion order.
-    let run_rows: Vec<DeskRunRow> = sqlx::query_as(
-        "SELECT id, run_label, created_at
-         FROM desk_runs
+    let work_rows: Vec<WorkRow> = sqlx::query_as(
+        "SELECT id, title, created_at
+         FROM works
          WHERE project_id = ?
          ORDER BY created_at ASC, rowid ASC",
     )
@@ -347,16 +347,16 @@ async fn load_gantt_runs(
     .fetch_all(read_pool)
     .await
     .map_err(db_err)?;
-    if run_rows.is_empty() {
+    if work_rows.is_empty() {
         return Ok(Vec::new());
     }
 
     let item_rows: Vec<GanttWorkItemRow> = sqlx::query_as(
-        "SELECT wi.id, wi.desk_run_id, wi.desk_stage_id, wi.title, wi.status,
+        "SELECT wi.id, wi.work_id, wi.desk_stage_id, wi.title, wi.status,
                 wi.planned_start_at, wi.planned_end_at, wi.started_at, wi.completed_at
          FROM work_items wi
-         JOIN desk_runs dr ON dr.id = wi.desk_run_id
-         WHERE dr.project_id = ?
+         JOIN works w ON w.id = wi.work_id
+         WHERE w.project_id = ?
          ORDER BY wi.created_at ASC, wi.rowid ASC",
     )
     .bind(project_id)
@@ -368,8 +368,8 @@ async fn load_gantt_runs(
         "SELECT a.work_item_id, a.member_id, a.claim_state
          FROM work_item_assignments a
          JOIN work_items wi ON wi.id = a.work_item_id
-         JOIN desk_runs dr ON dr.id = wi.desk_run_id
-         WHERE dr.project_id = ? AND a.claim_state != 'released'
+         JOIN works w ON w.id = wi.work_id
+         WHERE w.project_id = ? AND a.claim_state != 'released'
          ORDER BY a.created_at ASC",
     )
     .bind(project_id)
@@ -381,8 +381,8 @@ async fn load_gantt_runs(
         "SELECT art.work_item_id, COUNT(*) AS pending_count
          FROM work_item_artifacts art
          JOIN work_items wi ON wi.id = art.work_item_id
-         JOIN desk_runs dr ON dr.id = wi.desk_run_id
-         WHERE dr.project_id = ?
+         JOIN works w ON w.id = wi.work_id
+         WHERE w.project_id = ?
            AND wi.status NOT IN ('completed', 'archived')
            AND art.approval_state = 'pending'
          GROUP BY art.work_item_id",
@@ -410,10 +410,10 @@ async fn load_gantt_runs(
 
     let stage_order = load_stage_sort_order(read_pool, project_id).await?;
 
-    let mut bars_by_run: HashMap<String, Vec<(i64, GanttBar)>> = HashMap::new();
-    let mut statuses_by_run: HashMap<String, Vec<WorkItemStatus>> = HashMap::new();
+    let mut bars_by_work: HashMap<String, Vec<(i64, GanttBar)>> = HashMap::new();
+    let mut statuses_by_work: HashMap<String, Vec<WorkItemStatus>> = HashMap::new();
     for row in item_rows {
-        let Some(run_id) = row.desk_run_id.clone() else {
+        let Some(work_id) = row.work_id.clone() else {
             continue;
         };
         let Some(desk_stage_id) = row
@@ -429,8 +429,8 @@ async fn load_gantt_runs(
                 row.status, row.id
             ))
         })?;
-        statuses_by_run
-            .entry(run_id.clone())
+        statuses_by_work
+            .entry(work_id.clone())
             .or_default()
             .push(status);
         let sort_order = stage_order.get(&desk_stage_id).copied().unwrap_or(i64::MAX);
@@ -439,7 +439,7 @@ async fn load_gantt_runs(
             .cloned()
             .unwrap_or_default();
         let pending_artifact_count = pending_by_item.get(&row.id).copied().unwrap_or(0);
-        bars_by_run.entry(run_id).or_default().push((
+        bars_by_work.entry(work_id).or_default().push((
             sort_order,
             GanttBar {
                 work_item_id: row.id,
@@ -456,9 +456,9 @@ async fn load_gantt_runs(
         ));
     }
 
-    let mut runs = Vec::with_capacity(run_rows.len());
-    for run in run_rows {
-        let mut bars = bars_by_run.remove(&run.id).unwrap_or_default();
+    let mut works = Vec::with_capacity(work_rows.len());
+    for work in work_rows {
+        let mut bars = bars_by_work.remove(&work.id).unwrap_or_default();
         // Bars stay grouped by `desk_stage_id` in stage-topology order so the Gantt
         // lane renders contiguous stage blocks without re-sorting client-side.
         bars.sort_by(|(order_a, bar_a), (order_b, bar_b)| {
@@ -467,16 +467,16 @@ async fn load_gantt_runs(
                 .then_with(|| bar_a.desk_stage_id.cmp(&bar_b.desk_stage_id))
                 .then_with(|| bar_a.work_item_id.cmp(&bar_b.work_item_id))
         });
-        let statuses = statuses_by_run.remove(&run.id).unwrap_or_default();
-        runs.push(DeskRunGanttRow {
-            id: run.id,
-            run_label: run.run_label,
-            status: derive_run_status(&statuses),
-            created_at: run.created_at,
+        let statuses = statuses_by_work.remove(&work.id).unwrap_or_default();
+        works.push(WorkGanttRow {
+            id: work.id,
+            title: work.title,
+            status: derive_work_status(&statuses),
+            created_at: work.created_at,
             bars: bars.into_iter().map(|(_, bar)| bar).collect(),
         });
     }
-    Ok(runs)
+    Ok(works)
 }
 
 async fn load_stage_sort_order(

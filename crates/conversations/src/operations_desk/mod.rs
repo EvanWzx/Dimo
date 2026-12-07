@@ -11,15 +11,15 @@ use serde_json::{Value, json};
 use sqlx::{FromRow, Sqlite, SqlitePool, Transaction};
 use uuid::Uuid;
 
-mod desk_run;
 mod queries;
 #[cfg(test)]
 mod tests;
 mod topology;
 #[cfg(test)]
 mod topology_tests;
+mod work;
 
-pub use desk_run::CreateDeskRunRequest;
+pub use work::CreateWorkRequest;
 
 pub(super) const LEGACY_SESSION_WORK_ITEM_PREFIX: &str = "legacy-session:";
 
@@ -212,7 +212,8 @@ pub struct TransitionWorkItemRequest {
 pub struct AssignWorkItemBotRequest {
     pub work_item_id: String,
     pub member_id: String,
-    pub conversation_id: Option<String>,
+    pub agent_session_id: Option<String>,
+    pub agent_task_id: Option<String>,
     pub workspace_id: Option<String>,
     pub override_skills: Vec<String>,
     pub override_mcps: Vec<String>,
@@ -273,13 +274,13 @@ impl OperationsDeskService {
         topology::load_topology_snapshot(&self.read_pool, project_id).await
     }
 
-    /// Creates one business `DeskRun` instance and initializes the project's
+    /// Creates one business `Work` instance and initializes the project's
     /// `DeskStage` topology from a `FlowBlueprint` in a single transaction.
-    pub async fn create_desk_run(
+    pub async fn create_work(
         &self,
-        req: CreateDeskRunRequest,
-    ) -> Result<api_types::DeskRunCreateResult, OperationsDeskError> {
-        desk_run::create_desk_run(&self.read_pool, &self.write_pool, req).await
+        req: CreateWorkRequest,
+    ) -> Result<api_types::WorkCreateResult, OperationsDeskError> {
+        work::create_work(&self.read_pool, &self.write_pool, req).await
     }
 
     /// Lists `WorkItem`s for a project with optional status filter.
@@ -374,6 +375,7 @@ impl OperationsDeskService {
                 &work_item_id,
                 &project_id,
                 &member_id,
+                None,
                 None,
                 None,
                 Vec::new(),
@@ -520,7 +522,8 @@ impl OperationsDeskService {
             &work_item_id,
             &item_project_id,
             &member_id,
-            req.conversation_id.as_deref(),
+            req.agent_session_id.as_deref(),
+            req.agent_task_id.as_deref(),
             req.workspace_id.as_deref(),
             req.override_skills,
             req.override_mcps,
@@ -684,7 +687,8 @@ impl OperationsDeskService {
         work_item_id: &str,
         item_project_id: &str,
         member_id: &str,
-        conversation_id: Option<&str>,
+        agent_session_id: Option<&str>,
+        agent_task_id: Option<&str>,
         workspace_id: Option<&str>,
         override_skills: Vec<String>,
         override_mcps: Vec<String>,
@@ -729,7 +733,11 @@ impl OperationsDeskService {
             None => member_write_access,
         };
 
-        let conv_opt = conversation_id
+        let session_opt = agent_session_id
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let task_opt = agent_task_id
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string);
@@ -765,7 +773,8 @@ impl OperationsDeskService {
             sqlx::query(
                 "UPDATE work_item_assignments
                  SET claim_state = 'claimed',
-                     conversation_id = COALESCE(?, conversation_id),
+                     agent_session_id = COALESCE(?, agent_session_id),
+                     agent_task_id = COALESCE(?, agent_task_id),
                      workspace_id = COALESCE(?, workspace_id),
                      override_skills_json = ?,
                      override_mcps_json = ?,
@@ -773,7 +782,8 @@ impl OperationsDeskService {
                      updated_at = ?
                  WHERE id = ?",
             )
-            .bind(&conv_opt)
+            .bind(&session_opt)
+            .bind(&task_opt)
             .bind(&ws_opt)
             .bind(&skills_json)
             .bind(&mcps_json)
@@ -789,15 +799,16 @@ impl OperationsDeskService {
         let assignment_id = Uuid::new_v4().to_string();
         sqlx::query(
             "INSERT INTO work_item_assignments (
-                id, work_item_id, member_id, conversation_id, workspace_id,
+                id, work_item_id, member_id, agent_session_id, agent_task_id, workspace_id,
                 override_skills_json, override_mcps_json, write_access,
                 claim_state, created_at, updated_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'claimed', ?, ?)",
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'claimed', ?, ?)",
         )
         .bind(&assignment_id)
         .bind(work_item_id)
         .bind(member_id)
-        .bind(&conv_opt)
+        .bind(&session_opt)
+        .bind(&task_opt)
         .bind(&ws_opt)
         .bind(&skills_json)
         .bind(&mcps_json)

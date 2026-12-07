@@ -2,9 +2,9 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ShieldCheck } from 'lucide-react';
 import type {
-  DeskRunGanttRow,
   DeskStageSummary,
   GanttBar,
+  WorkGanttRow,
 } from 'shared/types';
 import {
   MemberBotAvatar,
@@ -21,11 +21,11 @@ import {
 } from './officeStatusMeta';
 
 interface OfficeGanttProps {
-  runs: DeskRunGanttRow[];
+  works: WorkGanttRow[];
   stages: DeskStageSummary[];
   selectedStageKey: string | null;
-  selectedRunId: string | null;
-  onSelectBar: (stageKey: string, runId: string) => void;
+  selectedWorkId: string | null;
+  onSelectBar: (stageKey: string, workId: string) => void;
   memberNames: Record<string, string>;
 }
 
@@ -117,14 +117,14 @@ function buildStageLanes(
   return [...lanes.values()].sort((a, b) => a.orderIndex - b.orderIndex);
 }
 
-function computeTimeDomain(runs: DeskRunGanttRow[]): {
+function computeTimeDomain(works: WorkGanttRow[]): {
   minMs: number;
   maxMs: number;
 } | null {
   let minMs = Number.POSITIVE_INFINITY;
   let maxMs = Number.NEGATIVE_INFINITY;
-  for (const run of runs) {
-    for (const bar of run.bars) {
+  for (const work of works) {
+    for (const bar of work.bars) {
       const span = resolveBarTimeSpan(bar);
       if (!span) continue;
       minMs = Math.min(minMs, span.startMs);
@@ -157,12 +157,12 @@ function claimedMemberLabel(
 interface GanttBarBlockProps {
   bar: GanttBar;
   stageKey: string;
-  runId: string;
+  workId: string;
   selected: boolean;
   memberNames: Record<string, string>;
   style?: React.CSSProperties;
   className?: string;
-  onSelect: (stageKey: string, runId: string) => void;
+  onSelect: (stageKey: string, workId: string) => void;
   statusLabel: string;
   pendingLabel?: string;
 }
@@ -170,7 +170,7 @@ interface GanttBarBlockProps {
 function GanttBarBlock({
   bar,
   stageKey,
-  runId,
+  workId,
   selected,
   memberNames,
   style,
@@ -187,11 +187,11 @@ function GanttBarBlock({
       type="button"
       data-testid={`office-gantt-bar-${bar.work_item_id}`}
       data-stage-key={stageKey}
-      data-run-id={runId}
+      data-work-id={workId}
       data-selected={selected ? 'true' : 'false'}
       aria-pressed={selected}
       title={`${bar.title} · ${statusLabel}`}
-      onClick={() => onSelect(stageKey, runId)}
+      onClick={() => onSelect(stageKey, workId)}
       style={style}
       className={cn(
         'flex h-6 min-w-0 items-center gap-1.5 overflow-hidden rounded-md border px-1.5 text-left text-2xs transition-colors',
@@ -239,28 +239,28 @@ function GanttBarBlock({
 }
 
 /**
- * Multi-instance Gantt: one row per `DeskRun`, stage-grouped lanes ordered by
+ * Multi-work Gantt: one row per `Work`, stage-grouped lanes ordered by
  * the topology stage order, plus a clearly labeled unscheduled track for bars
  * that carry no real timestamps.
  */
 export function OfficeGantt({
-  runs,
+  works,
   stages,
   selectedStageKey,
-  selectedRunId,
+  selectedWorkId,
   onSelectBar,
   memberNames,
 }: OfficeGanttProps) {
   const { t } = useTranslation('panels');
 
-  const lanesByRun = useMemo(
+  const lanesByWork = useMemo(
     () =>
       new Map(
-        runs.map((run) => [run.id, buildStageLanes(run.bars, stages)] as const)
+        works.map((work) => [work.id, buildStageLanes(work.bars, stages)] as const)
       ),
-    [runs, stages]
+    [works, stages]
   );
-  const domain = useMemo(() => computeTimeDomain(runs), [runs]);
+  const domain = useMemo(() => computeTimeDomain(works), [works]);
   // When `domain` is null every bar landed in the unscheduled track, so no
   // scheduled lane renders and this fallback is never actually used.
   const domainMinMs = domain?.minMs ?? 0;
@@ -286,35 +286,35 @@ export function OfficeGantt({
         </div>
       ) : null}
 
-      {runs.map((run) => {
-        const lanes = lanesByRun.get(run.id) ?? [];
+      {works.map((work) => {
+        const lanes = lanesByWork.get(work.id) ?? [];
         const unscheduledBars = lanes.flatMap((lane) => lane.unscheduled);
-        const runTone = workItemStatusTone(run.status);
-        const runSelected = run.id === selectedRunId;
+        const workTone = workItemStatusTone(work.status);
+        const workSelected = work.id === selectedWorkId;
 
         return (
           <section
-            key={run.id}
-            data-testid={`office-gantt-run-${run.id}`}
-            data-selected={runSelected ? 'true' : 'false'}
+            key={work.id}
+            data-testid={`office-gantt-work-${work.id}`}
+            data-selected={workSelected ? 'true' : 'false'}
             className={cn(
               'shrink-0 border-b border-border px-3 py-2',
-              runSelected && 'bg-accent/30'
+              workSelected && 'bg-accent/30'
             )}
           >
             <div className="mb-1.5 flex items-center gap-2">
               <span className="min-w-0 truncate text-sm font-semibold text-foreground">
-                {run.run_label}
+                {work.title}
               </span>
               <span
-                data-testid={`office-gantt-run-status-${run.id}`}
+                data-testid={`office-gantt-work-status-${work.id}`}
                 className={cn(
                   'inline-flex items-center rounded-full px-1.5 py-0.5 text-2xs font-medium',
-                  officeToneFillClass(runTone),
-                  officeToneTextClass(runTone)
+                  officeToneFillClass(workTone),
+                  officeToneTextClass(workTone)
                 )}
               >
-                {t(workItemStatusLabelKey(run.status))}
+                {t(workItemStatusLabelKey(work.status))}
               </span>
             </div>
 
@@ -323,7 +323,7 @@ export function OfficeGantt({
                 lane.scheduled.length === 0 && lane.unscheduled.length === 0
             ) ? (
               <p className="py-1 text-2xs text-muted-foreground">
-                {t('offices.gantt.emptyRun')}
+                {t('offices.gantt.emptyWork')}
               </p>
             ) : null}
 
@@ -331,7 +331,7 @@ export function OfficeGantt({
               lane.scheduled.length === 0 ? null : (
                 <div
                   key={lane.stageId}
-                  data-testid={`office-gantt-lane-${run.id}-${lane.stageKey}`}
+                  data-testid={`office-gantt-lane-${work.id}-${lane.stageKey}`}
                   data-stage-key={lane.stageKey}
                   className="flex items-center gap-2 py-0.5"
                 >
@@ -359,7 +359,7 @@ export function OfficeGantt({
                           key={bar.work_item_id}
                           bar={bar}
                           stageKey={lane.stageKey}
-                          runId={run.id}
+                          workId={work.id}
                           selected={lane.stageKey === selectedStageKey}
                           memberNames={memberNames}
                           onSelect={onSelectBar}
@@ -388,12 +388,12 @@ export function OfficeGantt({
                     'shrink-0 pt-0.5 text-2xs font-medium text-muted-foreground',
                     LANE_LABEL_WIDTH
                   )}
-                  data-testid={`office-gantt-unscheduled-label-${run.id}`}
+                  data-testid={`office-gantt-unscheduled-label-${work.id}`}
                 >
                   {t('offices.gantt.unscheduledTrack')}
                 </div>
                 <div
-                  data-testid={`office-gantt-unscheduled-${run.id}`}
+                  data-testid={`office-gantt-unscheduled-${work.id}`}
                   className="flex min-w-0 flex-1 flex-wrap gap-1"
                 >
                   {unscheduledBars.map((bar) => {
@@ -406,7 +406,7 @@ export function OfficeGantt({
                         key={bar.work_item_id}
                         bar={bar}
                         stageKey={stageKey}
-                        runId={run.id}
+                        workId={work.id}
                         selected={stageKey === selectedStageKey}
                         memberNames={memberNames}
                         onSelect={onSelectBar}

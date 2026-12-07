@@ -5,12 +5,12 @@ import userEvent from '@testing-library/user-event';
 import { HotkeysProvider } from 'react-hotkeys-hook';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
-  DeskRunGanttRow,
   DeskStageEdge,
   DeskStageSummary,
   OfficeTopologySnapshot,
   OperationsDeskSnapshot,
   Project,
+  WorkGanttRow,
 } from 'shared/types';
 import { OPERATIONS_DESK_CHANGED_EVENT } from '@/hooks/useOperationsDesk';
 import { OfficesStage } from './OfficesStage';
@@ -20,7 +20,7 @@ const { pushListeners, mockApi, mockBackendListen, mockUseProject, mockUseProjec
     pushListeners: new Map<string, Set<(payload: unknown) => void>>(),
     mockApi: {
       getOfficeTopology: vi.fn(),
-      createDeskRun: vi.fn(),
+      createWork: vi.fn(),
       getSnapshot: vi.fn(),
     },
     mockBackendListen: vi.fn(),
@@ -136,10 +136,10 @@ function makeEdge(overrides: Partial<DeskStageEdge>): DeskStageEdge {
   };
 }
 
-function makeRun(overrides: Partial<DeskRunGanttRow>): DeskRunGanttRow {
+function makeWork(overrides: Partial<WorkGanttRow>): WorkGanttRow {
   return {
-    id: 'run-x',
-    run_label: 'Run X',
+    id: 'work-x',
+    title: 'Work X',
     status: 'active',
     created_at: '2026-01-09T08:00:00Z',
     bars: [],
@@ -194,10 +194,10 @@ function buildTopology(projectId: string): OfficeTopologySnapshot {
         deliverable_label: '打回修订',
       }),
     ],
-    runs: [
-      makeRun({
-        id: 'run-1',
-        run_label: '公司 A 量化分析',
+    works: [
+      makeWork({
+        id: 'work-1',
+        title: '公司 A 量化分析',
         status: 'active',
         bars: [
           {
@@ -238,9 +238,9 @@ function buildTopology(projectId: string): OfficeTopologySnapshot {
           },
         ],
       }),
-      makeRun({
-        id: 'run-2',
-        run_label: '公司 B 回测',
+      makeWork({
+        id: 'work-2',
+        title: '公司 B 回测',
         status: 'queued',
       }),
     ],
@@ -347,9 +347,9 @@ describe('OfficesStage', () => {
     mockApi.getSnapshot.mockImplementation(async (projectId: string) =>
       buildSnapshot(projectId)
     );
-    mockApi.createDeskRun.mockImplementation(
-      async (params: { projectId: string; runLabel: string }) => ({
-        run_id: 'run-new',
+    mockApi.createWork.mockImplementation(
+      async (params: { projectId: string; title: string }) => ({
+        work_id: 'work-new',
         topology: buildTopology(params.projectId),
       })
     );
@@ -383,23 +383,23 @@ describe('OfficesStage', () => {
     );
 
     // Gantt rows grouped by stage order: intake lane before analysis lane.
-    const run1 = screen.getByTestId('office-gantt-run-run-1');
-    const lanes = within(run1)
+    const work1 = screen.getByTestId('office-gantt-work-work-1');
+    const lanes = within(work1)
       .getAllByTestId(/^office-gantt-lane-/)
       .map((el) => el.getAttribute('data-stage-key'));
     expect(lanes).toEqual(['intake', 'analysis']);
 
     // NULL-time bar lands in the labeled unscheduled track, never fabricated.
-    const unscheduled = screen.getByTestId('office-gantt-unscheduled-run-1');
+    const unscheduled = screen.getByTestId('office-gantt-unscheduled-work-1');
     expect(
       within(unscheduled).getByTestId('office-gantt-bar-wi-3')
     ).toBeInTheDocument();
     expect(
-      screen.getByTestId('office-gantt-unscheduled-label-run-1')
+      screen.getByTestId('office-gantt-unscheduled-label-work-1')
     ).toBeInTheDocument();
 
-    // Run rows render newest ordering from the backend payload.
-    expect(screen.getByTestId('office-gantt-run-run-2')).toBeInTheDocument();
+    // Work rows render ordering from the backend payload.
+    expect(screen.getByTestId('office-gantt-work-work-2')).toBeInTheDocument();
   });
 
   it('switches projects and loads the newly selected topology', async () => {
@@ -492,7 +492,7 @@ describe('OfficesStage', () => {
     expect(screen.getByTestId('office-canvas-pane')).toBeInTheDocument();
   });
 
-  it('rejects blank run labels, creates valid runs, and refreshes topology', async () => {
+  it('rejects blank work titles, creates valid works across projects, and refreshes topology', async () => {
     const user = userEvent.setup();
     renderStage();
 
@@ -501,36 +501,41 @@ describe('OfficesStage', () => {
     });
     const topologyCallsBefore = mockApi.getOfficeTopology.mock.calls.length;
 
-    await user.click(screen.getByTestId('office-create-run-btn'));
-    const dialog = await screen.findByTestId('create-desk-run-dialog');
+    await user.click(screen.getByTestId('office-create-work-btn'));
+    const dialog = await screen.findByTestId('create-work-dialog');
 
     // Blank submission is rejected locally without hitting the backend.
-    await user.click(within(dialog).getByTestId('create-desk-run-submit'));
+    await user.click(within(dialog).getByTestId('create-work-submit'));
     expect(
-      await screen.findByTestId('create-desk-run-error')
+      await screen.findByTestId('create-work-error')
     ).toBeInTheDocument();
-    expect(mockApi.createDeskRun).not.toHaveBeenCalled();
+    expect(mockApi.createWork).not.toHaveBeenCalled();
 
-    // Valid submission hits the backend with the trimmed label and refreshes.
+    // Selecting a different project and submitting switches Offices to that project.
+    await user.selectOptions(
+      within(dialog).getByTestId('create-work-project'),
+      'proj-b'
+    );
     await user.type(
-      within(dialog).getByTestId('create-desk-run-label'),
+      within(dialog).getByTestId('create-work-title'),
       '  公司 C 压力测试  '
     );
-    await user.click(within(dialog).getByTestId('create-desk-run-submit'));
+    await user.click(within(dialog).getByTestId('create-work-submit'));
     await waitFor(() => {
-      expect(mockApi.createDeskRun).toHaveBeenCalledWith({
-        projectId: 'proj-a',
-        runLabel: '公司 C 压力测试',
+      expect(mockApi.createWork).toHaveBeenCalledWith({
+        projectId: 'proj-b',
+        title: '公司 C 压力测试',
       });
     });
     await waitFor(() => {
+      expect(mockApi.getOfficeTopology).toHaveBeenCalledWith('proj-b');
       expect(mockApi.getOfficeTopology.mock.calls.length).toBeGreaterThan(
         topologyCallsBefore
       );
     });
     await waitFor(() => {
       expect(
-        screen.queryByTestId('create-desk-run-dialog')
+        screen.queryByTestId('create-work-dialog')
       ).not.toBeInTheDocument();
     });
   });
@@ -556,15 +561,15 @@ describe('OfficesStage', () => {
     });
   });
 
-  it('shows the empty-runs state with a create CTA when no runs exist', async () => {
+  it('shows the empty-works state with a create CTA when no works exist', async () => {
     mockApi.getOfficeTopology.mockImplementation(async (projectId: string) => ({
       ...buildTopology(projectId),
-      runs: [],
+      works: [],
     }));
     renderStage();
 
     await waitFor(() => {
-      expect(screen.getByTestId('office-empty-create-run')).toBeInTheDocument();
+      expect(screen.getByTestId('office-empty-create-work')).toBeInTheDocument();
     });
     expect(screen.queryByTestId('react-flow-mock')).not.toBeInTheDocument();
   });

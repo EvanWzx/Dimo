@@ -545,7 +545,9 @@ pub struct WorkItemAssignmentView {
     pub member_avatar: Option<String>,
     pub department: Department,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub conversation_id: Option<String>,
+    pub agent_session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_task_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace_id: Option<String>,
     #[serde(default)]
@@ -734,7 +736,7 @@ pub struct GanttBarClaimedMember {
     pub claim_state: AssignmentClaimState,
 }
 
-/// One Gantt bar = one `WorkItem` belonging to a `DeskRun`, grouped under its `desk_stage_id`.
+/// One Gantt bar = one `WorkItem` belonging to a `Work`, grouped under its `desk_stage_id`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct GanttBar {
@@ -756,23 +758,24 @@ pub struct GanttBar {
     pub pending_artifact_count: u32,
 }
 
-/// One business run instance (one Gantt row, e.g. "公司 A 量化分析").
+/// One business `Work` instance (one Gantt row, e.g. "公司 A 量化分析").
 ///
-/// `status` is derived from the run's `WorkItem` statuses with no new enum:
-/// any `pending_approval` yields `pending_approval`; else any `active` yields `active`;
-/// else at least one item and all `completed`/`archived` yields `completed`; else `queued`.
+/// `status` is derived from the work's `WorkItem` statuses with no new enum:
+/// any `pending_approval` yields `pending_approval`; else any `changes_requested`
+/// yields `changes_requested`; else any `active` yields `active`; else at least
+/// one item and all `completed`/`archived` yields `completed`; else `queued`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
-pub struct DeskRunGanttRow {
+pub struct WorkGanttRow {
     pub id: String,
-    pub run_label: String,
+    pub title: String,
     pub status: WorkItemStatus,
     pub created_at: String,
     #[serde(default)]
     pub bars: Vec<GanttBar>,
 }
 
-/// Full `Offices` topology snapshot: canvas stages + edges above, multi-run Gantt below.
+/// Full `Offices` topology snapshot: canvas stages + edges above, multi-work Gantt below.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct OfficeTopologySnapshot {
@@ -784,14 +787,14 @@ pub struct OfficeTopologySnapshot {
     #[serde(default)]
     pub edges: Vec<DeskStageEdge>,
     #[serde(default)]
-    pub runs: Vec<DeskRunGanttRow>,
+    pub works: Vec<WorkGanttRow>,
 }
 
-/// Result of `ops_desk.run.create`: the new business run id plus the refreshed topology snapshot.
+/// Result of `ops_desk.work.create`: the new `Work` id plus the refreshed topology snapshot.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
-pub struct DeskRunCreateResult {
-    pub run_id: String,
+pub struct WorkCreateResult {
+    pub work_id: String,
     pub topology: OfficeTopologySnapshot,
 }
 

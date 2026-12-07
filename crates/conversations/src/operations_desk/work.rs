@@ -1,8 +1,8 @@
-//! Write path for `ops_desk.run.create` (Iteration I5): idempotently instantiates
+//! Write path for `ops_desk.work.create` (Iteration I5): idempotently instantiates
 //! the project's `DeskStage` topology from a `FlowBlueprint` and opens one new
-//! business `DeskRun` with one initial queued `WorkItem` per stage — atomically.
+//! business `Work` with one initial queued `WorkItem` per stage — atomically.
 
-use api_types::{DeskRunCreateResult, WorkItemStatus};
+use api_types::{WorkCreateResult, WorkItemStatus};
 use sqlx::SqlitePool;
 use uuid::Uuid;
 
@@ -14,34 +14,34 @@ use crate::asset_registry::flow_blueprint::{
     resolve_flow_blueprint_topology,
 };
 
-/// Request payload for creating one business run instance (`ops_desk.run.create`).
+/// Request payload for creating one business `Work` instance (`ops_desk.work.create`).
 #[derive(Debug, Clone, Default)]
-pub struct CreateDeskRunRequest {
+pub struct CreateWorkRequest {
     pub project_id: String,
-    pub run_label: String,
+    pub title: String,
     pub flow_blueprint_ref: Option<String>,
 }
 
-/// Creates one `DeskRun` business instance for the project.
+/// Creates one `Work` business instance for the project.
 ///
 /// Atomic transaction contents:
 /// 1. idempotent upsert of the project's `desk_stages` by `(project_id, stage_key)`
-///    (repeat runs never duplicate stages or edges; runtime columns `status` and
+///    (repeat works never duplicate stages or edges; runtime columns `status` and
 ///    `group_space_id` are deliberately not overwritten);
-/// 2. exactly one new `desk_runs` row for this business instance;
-/// 3. exactly one initial `queued` `WorkItem` per stage, linked to both the run
-///    and the stage, titled `"<stage name> · <run label>"`.
+/// 2. exactly one new `works` row for this business instance;
+/// 3. exactly one initial `queued` `WorkItem` per stage, linked to both the work
+///    and the stage, titled `"<stage name> · <work title>"`.
 ///
 /// `planned_start_at` / `planned_end_at` stay NULL because the blueprint declares
 /// no concrete durations — schedule data is never fabricated.
-pub(super) async fn create_desk_run(
+pub(super) async fn create_work(
     read_pool: &SqlitePool,
     write_pool: &SqlitePool,
-    req: CreateDeskRunRequest,
-) -> Result<DeskRunCreateResult, OperationsDeskError> {
+    req: CreateWorkRequest,
+) -> Result<WorkCreateResult, OperationsDeskError> {
     let project_id = normalize_project_id(&req.project_id)?;
-    let run_label = normalize_non_empty(&req.run_label, "run_label")?;
-    ensure_project_exists(read_pool, &project_id).await?;
+    let title = normalize_non_empty(&req.title, "title")?;
+    ensure_project_active(read_pool, &project_id).await?;
 
     let blueprint_ref =
         resolve_blueprint_ref(read_pool, &project_id, req.flow_blueprint_ref.as_deref()).await?;
@@ -57,18 +57,18 @@ pub(super) async fn create_desk_run(
         })?;
 
     let now = now_utc_iso();
-    let run_id = Uuid::new_v4().to_string();
+    let work_id = Uuid::new_v4().to_string();
     let mut tx = write_pool.begin().await.map_err(db_err)?;
 
     upsert_desk_stages(&mut tx, &project_id, &topology, &now).await?;
 
     sqlx::query(
-        "INSERT INTO desk_runs (id, project_id, run_label, flow_blueprint_ref, created_at, updated_at)
+        "INSERT INTO works (id, project_id, title, flow_blueprint_ref, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?)",
     )
-    .bind(&run_id)
+    .bind(&work_id)
     .bind(&project_id)
-    .bind(&run_label)
+    .bind(&title)
     .bind(&blueprint_ref)
     .bind(&now)
     .bind(&now)
@@ -80,8 +80,8 @@ pub(super) async fn create_desk_run(
     insert_initial_work_items(
         &mut tx,
         &project_id,
-        &run_id,
-        &run_label,
+        &work_id,
+        &title,
         &topology,
         &stage_ids,
         &now,
@@ -91,13 +91,13 @@ pub(super) async fn create_desk_run(
     tx.commit().await.map_err(db_err)?;
 
     let topology_snapshot = topology::load_topology_snapshot(read_pool, &project_id).await?;
-    Ok(DeskRunCreateResult {
-        run_id,
+    Ok(WorkCreateResult {
+        work_id,
         topology: topology_snapshot,
     })
 }
 
-async fn ensure_project_exists(
+async fn ensure_project_active(
     read_pool: &SqlitePool,
     project_id: &str,
 ) -> Result<(), OperationsDeskError> {
@@ -105,17 +105,21 @@ async fn ensure_project_exists(
     // a real project row and are rejected as unknown.
     let uuid = Uuid::parse_str(project_id)
         .map_err(|_| OperationsDeskError::not_found(format!("project '{project_id}' not found")))?;
-    let exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM projects WHERE id = ? LIMIT 1")
-        .bind(uuid)
-        .fetch_optional(read_pool)
-        .await
-        .map_err(db_err)?;
-    if exists.is_none() {
-        return Err(OperationsDeskError::not_found(format!(
+    let row: Option<(Option<String>,)> =
+        sqlx::query_as("SELECT archived_at FROM projects WHERE id = ? LIMIT 1")
+            .bind(uuid)
+            .fetch_optional(read_pool)
+            .await
+            .map_err(db_err)?;
+    match row {
+        None => Err(OperationsDeskError::not_found(format!(
             "project '{project_id}' not found"
-        )));
+        ))),
+        Some((Some(_),)) => Err(OperationsDeskError::conflict(format!(
+            "project '{project_id}' is archived; restore it before creating new work"
+        ))),
+        Some((None,)) => Ok(()),
     }
-    Ok(())
 }
 
 /// Blueprint ref resolution order: explicit command argument, then the project's
@@ -217,8 +221,8 @@ async fn load_stage_ids_in_tx(
 async fn insert_initial_work_items(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     project_id: &str,
-    run_id: &str,
-    run_label: &str,
+    work_id: &str,
+    work_title: &str,
     topology: &FlowBlueprintTopology,
     stage_ids: &std::collections::HashMap<String, String>,
     now: &str,
@@ -230,17 +234,17 @@ async fn insert_initial_work_items(
                 stage.stage_key
             )));
         };
-        let title = format!("{} · {}", stage.name, run_label);
+        let title = format!("{} · {}", stage.name, work_title);
         sqlx::query(
             "INSERT INTO work_items (
-                id, project_id, desk_stage_id, desk_run_id, title, summary, status,
+                id, project_id, desk_stage_id, work_id, title, summary, status,
                 legacy_session_id, approval_note, created_by, created_at, updated_at
              ) VALUES (?, ?, ?, ?, ?, '', ?, NULL, NULL, 'user', ?, ?)",
         )
         .bind(Uuid::new_v4().to_string())
         .bind(project_id)
         .bind(stage_id)
-        .bind(run_id)
+        .bind(work_id)
         .bind(&title)
         .bind(WorkItemStatus::Queued.as_str())
         .bind(now)

@@ -2122,7 +2122,7 @@
     }
   },
   "offices": {
-    "createRun": "New Business Run",
+    "createWork": "New Work",
     "loading": "Loading project topology...",
     "nav": {
       "ariaLabel": "Project navigation",
@@ -2140,13 +2140,13 @@
     "canvas": {
       "ariaLabel": "Workflow topology canvas",
       "emptyTitle": "No workflow topology yet",
-      "emptyHint": "Create a business run to initialize this project's workflow topology.",
+      "emptyHint": "Create a work to initialize this project's workflow topology.",
       "pendingArtifacts": "{{count}} deliverables awaiting approval",
       "approvalGate": "Requires approval"
     },
     "gantt": {
-      "ariaLabel": "Business run Gantt chart",
-      "emptyRun": "No work items in this run yet",
+      "ariaLabel": "Work Gantt chart",
+      "emptyWork": "No tasks in this work yet",
       "unscheduledTrack": "Unscheduled",
       "pendingArtifacts": "{{count}} deliverables awaiting approval"
     },
@@ -2171,23 +2171,25 @@
     "empty": {
       "noProjectsTitle": "No projects yet",
       "noProjectsHint": "Create or import a project in the Workspace first, then inspect its workflow here.",
-      "noRunsTitle": "No business runs in this project yet",
-      "noRunsHint": "Create the first business run to initialize the workflow topology and start tracking work."
+      "noWorksTitle": "No works in this project yet",
+      "noWorksHint": "Create the first work to initialize the workflow topology and start tracking desk tasks."
     },
     "error": {
       "title": "Failed to load project topology",
       "retry": "Retry"
     },
     "createDialog": {
-      "title": "New Business Run",
-      "subtitle": "Starts a business run for this project; the first run also initializes the workflow topology.",
-      "labelLabel": "Run label",
-      "labelPlaceholder": "e.g. Company A quant analysis",
-      "labelRequired": "Enter a run label to continue.",
+      "title": "New Work",
+      "subtitle": "Select a project flow and launch a work; the first work also initializes the workflow topology.",
+      "projectLabel": "Project (Flow)",
+      "projectRequired": "Select a project to continue.",
+      "titleLabel": "Work name",
+      "titlePlaceholder": "e.g. Company A quant analysis",
+      "titleRequired": "Enter a work name to continue.",
       "cancel": "Cancel",
-      "submit": "Create Run",
+      "submit": "Create Work",
       "submitting": "Creating...",
-      "errorFallback": "Failed to create the business run"
+      "errorFallback": "Failed to create the work"
     }
   }
 }

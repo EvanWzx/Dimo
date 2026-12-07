@@ -3,8 +3,8 @@
 use api_types::{WorkItemArtifactSourceKind, WorkItemStatus, WriteAccess};
 use application::{ApplicationError, DomainCommand};
 use conversations::operations_desk::{
-    AddWorkItemArtifactRequest, AssignWorkItemBotRequest, CreateDeskRunRequest,
-    CreateWorkItemRequest, OperationsDeskError, OperationsDeskService, TransitionWorkItemRequest,
+    AddWorkItemArtifactRequest, AssignWorkItemBotRequest, CreateWorkItemRequest,
+    CreateWorkRequest, OperationsDeskError, OperationsDeskService, TransitionWorkItemRequest,
     operations_desk_changed_payload,
 };
 use serde::Deserialize;
@@ -25,7 +25,7 @@ pub(crate) fn is_operations_desk_domain_command(command: DomainCommand) -> bool 
             | DomainCommand::OpsDeskWorkItemRelease
             | DomainCommand::OpsDeskArtifactAdd
             | DomainCommand::OpsDeskTopologyGet
-            | DomainCommand::OpsDeskRunCreate
+            | DomainCommand::OpsDeskWorkCreate
     )
 }
 
@@ -92,8 +92,10 @@ struct OpsDeskWorkItemAssignArgs {
     work_item_id: String,
     #[serde(alias = "member_id")]
     member_id: String,
-    #[serde(default, alias = "conversation_id")]
-    conversation_id: Option<String>,
+    #[serde(default, alias = "agent_session_id")]
+    agent_session_id: Option<String>,
+    #[serde(default, alias = "agent_task_id")]
+    agent_task_id: Option<String>,
     #[serde(default, alias = "workspace_id")]
     workspace_id: Option<String>,
     #[serde(default, alias = "override_skills")]
@@ -124,11 +126,10 @@ struct OpsDeskTopologyGetArgs {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct OpsDeskRunCreateArgs {
+struct OpsDeskWorkCreateArgs {
     #[serde(alias = "project_id")]
     project_id: String,
-    #[serde(alias = "run_label")]
-    run_label: String,
+    title: String,
     #[serde(default, alias = "flow_blueprint_ref")]
     flow_blueprint_ref: Option<String>,
 }
@@ -255,7 +256,8 @@ pub(crate) async fn execute_operations_desk_domain_command(
                 .assign_bot(AssignWorkItemBotRequest {
                     work_item_id: parsed.work_item_id,
                     member_id: parsed.member_id,
-                    conversation_id: parsed.conversation_id,
+                    agent_session_id: parsed.agent_session_id,
+                    agent_task_id: parsed.agent_task_id,
                     workspace_id: parsed.workspace_id,
                     override_skills: parsed.override_skills,
                     override_mcps: parsed.override_mcps,
@@ -307,13 +309,13 @@ pub(crate) async fn execute_operations_desk_domain_command(
                 .map_err(map_ops_desk_err)?;
             serde_json::to_value(topology).map_err(internal_error)
         }
-        DomainCommand::OpsDeskRunCreate => {
-            let parsed: OpsDeskRunCreateArgs = parse(args)?;
+        DomainCommand::OpsDeskWorkCreate => {
+            let parsed: OpsDeskWorkCreateArgs = parse(args)?;
             let project_id = parsed.project_id.clone();
             let result = service
-                .create_desk_run(CreateDeskRunRequest {
+                .create_work(CreateWorkRequest {
                     project_id: parsed.project_id,
-                    run_label: parsed.run_label,
+                    title: parsed.title,
                     flow_blueprint_ref: parsed.flow_blueprint_ref,
                 })
                 .await
@@ -447,7 +449,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn adapter_dispatches_topology_get_and_run_create_with_snake_and_camel_args() {
+    async fn adapter_dispatches_topology_get_and_work_create_with_snake_and_camel_args() {
         let pool = setup_test_pool().await;
         let project_uuid = uuid::Uuid::new_v4();
         sqlx::query("INSERT INTO projects (id, name) VALUES (?, ?)")
@@ -461,25 +463,25 @@ mod tests {
         let events = HostEventBus::new();
         let mut rx = events.subscribe();
 
-        // run.create accepts snake_case args and emits the invalidation event.
+        // work.create accepts snake_case args and emits the invalidation event.
         let created = execute_operations_desk_domain_command(
             &service,
             &events,
-            DomainCommand::OpsDeskRunCreate,
+            DomainCommand::OpsDeskWorkCreate,
             json!({
                 "project_id": project_id,
-                "run_label": "公司 A 量化分析"
+                "title": "公司 A 量化分析"
             }),
         )
         .await
-        .expect("run.create via adapter");
-        assert!(created["run_id"].is_string());
+        .expect("work.create via adapter");
+        assert!(created["work_id"].is_string());
         assert_eq!(
             created["topology"]["stages"].as_array().map(Vec::len),
             Some(3)
         );
         assert_eq!(
-            created["topology"]["runs"][0]["run_label"],
+            created["topology"]["works"][0]["title"],
             "公司 A 量化分析"
         );
         assert_eq!(
@@ -494,7 +496,7 @@ mod tests {
             .count();
         assert_eq!(loop_edge_count, 1);
 
-        let ev = rx.recv().await.expect("event emitted on run.create");
+        let ev = rx.recv().await.expect("event emitted on work.create");
         assert_eq!(ev.channel, OPERATIONS_DESK_CHANGED_EVENT);
         assert_eq!(ev.payload["project_id"], project_id);
 
@@ -509,13 +511,13 @@ mod tests {
         .expect("topology.get via adapter");
         assert_eq!(topology["project_id"], project_id);
         assert_eq!(topology["stages"].as_array().map(Vec::len), Some(3));
-        assert_eq!(topology["runs"].as_array().map(Vec::len), Some(1));
+        assert_eq!(topology["works"].as_array().map(Vec::len), Some(1));
         assert_eq!(
             topology["stages"][0]["status"], "pending",
             "stage status serializes to the locked snake_case values"
         );
         assert_eq!(
-            topology["runs"][0]["bars"][0]["status"], "queued",
+            topology["works"][0]["bars"][0]["status"], "queued",
             "work item status serializes to the locked snake_case values"
         );
 
@@ -523,23 +525,23 @@ mod tests {
         let unknown = execute_operations_desk_domain_command(
             &service,
             &events,
-            DomainCommand::OpsDeskRunCreate,
+            DomainCommand::OpsDeskWorkCreate,
             json!({
                 "projectId": uuid::Uuid::new_v4().to_string(),
-                "runLabel": "公司 B"
+                "title": "公司 B"
             }),
         )
         .await;
         assert!(unknown.is_err());
 
-        // Blank run labels are rejected before any row is written.
+        // Blank titles are rejected before any row is written.
         let blank = execute_operations_desk_domain_command(
             &service,
             &events,
-            DomainCommand::OpsDeskRunCreate,
+            DomainCommand::OpsDeskWorkCreate,
             json!({
                 "projectId": project_id,
-                "runLabel": "  "
+                "title": "  "
             }),
         )
         .await;

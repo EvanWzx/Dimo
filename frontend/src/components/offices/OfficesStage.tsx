@@ -20,7 +20,7 @@ import {
 } from '@/hooks/useOfficeTopology';
 import { getErrorMessage } from '@/lib/modals';
 import { cn } from '@/lib/utils';
-import { CreateDeskRunDialog } from './CreateDeskRunDialog';
+import { CreateWorkDialog } from './CreateWorkDialog';
 import { OfficeCanvas } from './OfficeCanvas';
 import { OfficeGantt } from './OfficeGantt';
 import { OfficeProjectNav } from './OfficeProjectNav';
@@ -58,7 +58,7 @@ export function OfficesStage() {
   const [splitRatio, setSplitRatio] = useState(OFFICE_SPLIT_RATIO_DEFAULT);
   const [paneMode, setPaneMode] = useState<OfficePaneMode>('split');
   const [selectedStageKey, setSelectedStageKey] = useState<string | null>(null);
-  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [selectedWorkId, setSelectedWorkId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const splitContainerRef = useRef<HTMLDivElement | null>(null);
@@ -71,7 +71,7 @@ export function OfficesStage() {
     isLoading: topologyLoading,
     error: topologyError,
     refetch,
-    createRun,
+    createWork,
   } = useOfficeTopology(selectedProjectId);
 
   const selectedProject = useMemo(
@@ -82,33 +82,33 @@ export function OfficesStage() {
   const handleSelectProject = useCallback((projectId: string) => {
     setSelectedProjectId(projectId);
     setSelectedStageKey(null);
-    setSelectedRunId(null);
+    setSelectedWorkId(null);
   }, []);
 
   const handleSelectStageFromCanvas = useCallback(
     (stageKey: string) => {
       if (selectedStageKey === stageKey) {
         setSelectedStageKey(null);
-        setSelectedRunId(null);
+        setSelectedWorkId(null);
       } else {
         setSelectedStageKey(stageKey);
-        setSelectedRunId(null);
+        setSelectedWorkId(null);
       }
     },
     [selectedStageKey]
   );
 
   const handleSelectBar = useCallback(
-    (stageKey: string, runId: string) => {
-      if (selectedStageKey === stageKey && selectedRunId === runId) {
+    (stageKey: string, workId: string) => {
+      if (selectedStageKey === stageKey && selectedWorkId === workId) {
         setSelectedStageKey(null);
-        setSelectedRunId(null);
+        setSelectedWorkId(null);
       } else {
         setSelectedStageKey(stageKey);
-        setSelectedRunId(runId);
+        setSelectedWorkId(workId);
       }
     },
-    [selectedStageKey, selectedRunId]
+    [selectedStageKey, selectedWorkId]
   );
 
   const handleRatioChange = useCallback((next: number) => {
@@ -116,14 +116,20 @@ export function OfficesStage() {
   }, []);
 
   const handleCreateSubmit = useCallback(
-    async (payload: { runLabel: string }): Promise<boolean> => {
-      if (!selectedProjectId) return false;
+    async (payload: { projectId: string; title: string }): Promise<boolean> => {
+      const targetProjectId = payload.projectId.trim();
+      if (!targetProjectId) return false;
       setCreateError(null);
       try {
-        await createRun.mutateAsync({
-          projectId: selectedProjectId,
-          runLabel: payload.runLabel,
+        await createWork.mutateAsync({
+          projectId: targetProjectId,
+          title: payload.title,
         });
+        if (targetProjectId !== selectedProjectId) {
+          setSelectedProjectId(targetProjectId);
+          setSelectedStageKey(null);
+          setSelectedWorkId(null);
+        }
         setCreateOpen(false);
         return true;
       } catch (err) {
@@ -133,7 +139,7 @@ export function OfficesStage() {
         return false;
       }
     },
-    [createRun, selectedProjectId, t]
+    [createWork, selectedProjectId, t]
   );
 
   if (!projectsLoading && projects.length === 0) {
@@ -148,7 +154,7 @@ export function OfficesStage() {
     );
   }
 
-  const hasRuns = (topology?.runs.length ?? 0) > 0;
+  const hasWorks = (topology?.works.length ?? 0) > 0;
   const showCanvas = paneMode !== 'gantt_only';
   const showGantt = paneMode !== 'canvas_only';
 
@@ -230,15 +236,15 @@ export function OfficesStage() {
               type="button"
               size="sm"
               className="h-7 gap-1 px-2.5 text-xs"
-              data-testid="office-create-run-btn"
-              disabled={!selectedProjectId}
+              data-testid="office-create-work-btn"
+              disabled={projects.length === 0}
               onClick={() => {
                 setCreateError(null);
                 setCreateOpen(true);
               }}
             >
               <Plus className="h-3.5 w-3.5" />
-              {t('offices.createRun')}
+              {t('offices.createWork')}
             </Button>
           </div>
         </header>
@@ -272,25 +278,25 @@ export function OfficesStage() {
           >
             {t('offices.loading')}
           </div>
-        ) : !hasRuns ? (
+        ) : !hasWorks ? (
           <div className="flex min-h-0 flex-1 items-center justify-center p-6">
             <EmptyState
               icon={<ChartGantt />}
-              title={t('offices.empty.noRunsTitle')}
-              description={t('offices.empty.noRunsHint')}
+              title={t('offices.empty.noWorksTitle')}
+              description={t('offices.empty.noWorksHint')}
               action={
                 <Button
                   type="button"
                   size="sm"
                   className="gap-1"
-                  data-testid="office-empty-create-run"
+                  data-testid="office-empty-create-work"
                   onClick={() => {
                     setCreateError(null);
                     setCreateOpen(true);
                   }}
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  {t('offices.createRun')}
+                  {t('offices.createWork')}
                 </Button>
               }
             />
@@ -339,10 +345,10 @@ export function OfficesStage() {
               >
                 {topology ? (
                   <OfficeGantt
-                    runs={topology.runs}
+                    works={topology.works}
                     stages={topology.stages}
                     selectedStageKey={selectedStageKey}
-                    selectedRunId={selectedRunId}
+                    selectedWorkId={selectedWorkId}
                     onSelectBar={handleSelectBar}
                     memberNames={memberNames}
                   />
@@ -353,9 +359,11 @@ export function OfficesStage() {
         )}
       </div>
 
-      <CreateDeskRunDialog
+      <CreateWorkDialog
         open={createOpen}
-        isSubmitting={createRun.isPending}
+        projects={projects}
+        defaultProjectId={selectedProjectId}
+        isSubmitting={createWork.isPending}
         errorMessage={createError}
         onClose={() => setCreateOpen(false)}
         onSubmit={handleCreateSubmit}

@@ -1,7 +1,7 @@
 import type {
-  DeskRunCreateResult,
   OfficeTopologySnapshot,
   OperationsDeskSnapshot,
+  WorkCreateResult,
   WorkItemArtifactSourceKind,
   WorkItemStatus,
   WorkItemView,
@@ -29,7 +29,8 @@ export interface OpsDeskTransitionWorkItemParams {
 export interface OpsDeskAssignBotParams {
   workItemId: string;
   memberId: string;
-  conversationId?: string | null;
+  agentSessionId?: string | null;
+  agentTaskId?: string | null;
   workspaceId?: string | null;
   overrideSkills?: string[];
   overrideMcps?: string[];
@@ -51,9 +52,9 @@ export interface OpsDeskAddArtifactParams {
   sourceMemberId?: string | null;
 }
 
-export interface OpsDeskCreateDeskRunParams {
+export interface OpsDeskCreateWorkParams {
   projectId: string;
-  runLabel: string;
+  title: string;
   flowBlueprintRef?: string | null;
 }
 
@@ -131,9 +132,10 @@ export const operationsDeskApi = {
       {
         workItemId: params.workItemId,
         memberId: params.memberId,
-        ...(params.conversationId
-          ? { conversationId: params.conversationId }
+        ...(params.agentSessionId
+          ? { agentSessionId: params.agentSessionId }
           : {}),
+        ...(params.agentTaskId ? { agentTaskId: params.agentTaskId } : {}),
         ...(params.workspaceId ? { workspaceId: params.workspaceId } : {}),
         ...(params.overrideSkills && params.overrideSkills.length > 0
           ? { overrideSkills: params.overrideSkills }
@@ -183,15 +185,15 @@ export const operationsDeskApi = {
     })) as OfficeTopologySnapshot;
   },
 
-  async createDeskRun(
-    params: OpsDeskCreateDeskRunParams
-  ): Promise<DeskRunCreateResult> {
-    return (await getBackendTransport().call('ops_desk.run.create', {
+  async createWork(
+    params: OpsDeskCreateWorkParams
+  ): Promise<WorkCreateResult> {
+    return (await getBackendTransport().call('ops_desk.work.create', {
       projectId: params.projectId,
-      runLabel: params.runLabel,
+      title: params.title,
       ...(params.flowBlueprintRef
         ? { flowBlueprintRef: params.flowBlueprintRef }
         : {}),
-    })) as DeskRunCreateResult;
+    })) as WorkCreateResult;
   },
 };
