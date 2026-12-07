@@ -290,3 +290,219 @@ async fn migrate_keeps_containing_repo_as_parent() {
         1
     );
 }
+
+#[tokio::test]
+async fn archive_restore_duplicate_and_delete_project_lifecycle() {
+    let root = TempDir::new().unwrap();
+    let folder = root.path().join("quant-flow");
+    fs::create_dir_all(&folder).unwrap();
+    GitService::new()
+        .initialize_repo_with_main_branch(&folder)
+        .unwrap();
+    let sentinel_file = folder.join("sentinel.txt");
+    fs::write(&sentinel_file, "must never be deleted").unwrap();
+
+    let pool = pool().await;
+    let service = ProjectService::new();
+    let repos = RepoService::new();
+
+    let src = service
+        .create_project(
+            &pool,
+            &repos,
+            CreateProject {
+                name: "量化分析".into(),
+                root_path: folder.to_string_lossy().into_owned(),
+                parent_project_id: None,
+                repositories: vec![db::models::project_repo::CreateProjectRepo {
+                    display_name: "quant-flow".into(),
+                    git_repo_path: folder.to_string_lossy().into_owned(),
+                }],
+            },
+        )
+        .await
+        .unwrap();
+    let src_id_str = src.id.to_string();
+
+    // Seed ProjectContext (including isolated_memory_root), DeskStage, project Bot + Layer 5 memory,
+    // and historical Work + WorkItem + Talk link.
+    sqlx::query(
+        "INSERT INTO project_contexts (
+            project_id, flow_blueprint_ref, mounted_domain_packs_json,
+            constitution_paths_json, private_rules_md, isolated_memory_root
+         ) VALUES (?, 'local/flow_blueprint/quant-analysis@1.0.0', '[\"pack-a\"]', '[\"AGENTS.md\"]', '# Rules', '/private/mem/src')",
+    )
+    .bind(&src_id_str)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO desk_stages (
+            id, project_id, stage_key, name, status, group_space_id,
+            edges_json, position_json, exit_contract_json, sort_order
+         ) VALUES ('st-src-1', ?, 'data_collection', '数据收集组', 'active', 'space-src-1',
+                   '[{\"target_stage_key\":\"analysis\",\"edge_kind\":\"flow\"}]', '{\"x\":10,\"y\":20}', '{\"gate\":true}', 1)",
+    )
+    .bind(&src_id_str)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO collaboration_members (
+            id, name, role_id, agent, model, created_at, project_id, department,
+            write_access, mounted_skills_json, mounted_mcps_json, memory_enabled
+         ) VALUES ('bot-src-1', '研究员小北', 'researcher', 'codex', 'gpt-5', '2026-12-05T00:00:00Z',
+                   ?, 'research', 'read_only', '[\"skill-1\"]', '[\"mcp-1\"]', 1)",
+    )
+    .bind(&src_id_str)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO works (id, project_id, title) VALUES ('work-src-1', ?, '公司 A 量化分析')",
+    )
+    .bind(&src_id_str)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO work_items (id, project_id, desk_stage_id, work_id, title)
+         VALUES ('wi-src-1', ?, 'st-src-1', 'work-src-1', '数据收集 · 公司 A')",
+    )
+    .bind(&src_id_str)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO talk_work_links (id, project_id, talk_id, work_id)
+         VALUES ('twl-src-1', ?, 'talk-1', 'work-src-1')",
+    )
+    .bind(&src_id_str)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // 1. Duplicate project -> copies repo bindings, context (without memory root), stages (reset), and bots,
+    //    and NEVER copies works, work_items, or talk_work_links.
+    let dup = service
+        .duplicate_project(&pool, src.id, "  量化分析-副本  ")
+        .await
+        .expect("duplicate project");
+    assert_ne!(dup.id, src.id);
+    assert_eq!(dup.name, "量化分析-副本");
+    assert_eq!(dup.root_path, src.root_path);
+    assert!(dup.archived_at.is_none());
+    let dup_id_str = dup.id.to_string();
+
+    let dup_repos = db::models::project_repo::ProjectRepo::find_repos_for_project(&pool, dup.id)
+        .await
+        .unwrap();
+    assert_eq!(dup_repos.len(), 1);
+
+    let (bp, packs, rules, mem_root): (Option<String>, String, String, Option<String>) =
+        sqlx::query_as(
+            "SELECT flow_blueprint_ref, mounted_domain_packs_json, private_rules_md, isolated_memory_root
+             FROM project_contexts WHERE project_id = ?",
+        )
+        .bind(&dup_id_str)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(bp.as_deref(), Some("local/flow_blueprint/quant-analysis@1.0.0"));
+    assert_eq!(packs, "[\"pack-a\"]");
+    assert_eq!(rules, "# Rules");
+    assert_eq!(mem_root, None, "duplicate must never reuse source isolated_memory_root");
+
+    let dup_stage: (String, String, String, Option<String>) = sqlx::query_as(
+        "SELECT id, stage_key, status, group_space_id FROM desk_stages WHERE project_id = ?",
+    )
+    .bind(&dup_id_str)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_ne!(dup_stage.0, "st-src-1");
+    assert_eq!(dup_stage.1, "data_collection");
+    assert_eq!(dup_stage.2, "pending");
+    assert_eq!(dup_stage.3, None);
+
+    let dup_bot: (String, String, String, String) = sqlx::query_as(
+        "SELECT id, name, write_access, mounted_skills_json FROM collaboration_members WHERE project_id = ?",
+    )
+    .bind(&dup_id_str)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_ne!(dup_bot.0, "bot-src-1");
+    assert_eq!(dup_bot.1, "研究员小北");
+    assert_eq!(dup_bot.2, "read_only");
+    assert_eq!(dup_bot.3, "[\"skill-1\"]");
+
+    let dup_works: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM works WHERE project_id = ?")
+        .bind(&dup_id_str)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let dup_items: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM work_items WHERE project_id = ?")
+            .bind(&dup_id_str)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let dup_links: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM talk_work_links WHERE project_id = ?")
+            .bind(&dup_id_str)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!((dup_works, dup_items, dup_links), (0, 0, 0));
+
+    // Blank duplicate name rejected.
+    assert!(service.duplicate_project(&pool, src.id, "   ").await.is_err());
+
+    // 2. Archive moves project out of active list and into archived library; Restore brings it back.
+    let archived = service.archive_project(&pool, src.id).await.unwrap();
+    assert!(archived.archived_at.is_some());
+    assert!(!archived.hidden);
+
+    let active_after_archive = db::models::project::Project::find_all(&pool).await.unwrap();
+    assert!(active_after_archive.iter().all(|p| p.id != src.id));
+    assert!(active_after_archive.iter().any(|p| p.id == dup.id));
+
+    let archived_list = service.list_archived_projects(&pool).await.unwrap();
+    assert_eq!(archived_list.len(), 1);
+    assert_eq!(archived_list[0].id, src.id);
+
+    let restored = service.restore_project(&pool, src.id).await.unwrap();
+    assert!(restored.archived_at.is_none());
+    let active_after_restore = db::models::project::Project::find_all(&pool).await.unwrap();
+    assert!(active_after_restore.iter().any(|p| p.id == src.id));
+    assert!(service.list_archived_projects(&pool).await.unwrap().is_empty());
+
+    // 3. Delete cleans up all DB firm-domain rows while leaving local disk repository untouched.
+    let deleted_rows = service.delete_project(&pool, src.id).await.unwrap();
+    assert_eq!(deleted_rows, 1);
+    assert!(sentinel_file.exists(), "local repository files must never be deleted");
+
+    for table in [
+        "talk_work_links",
+        "work_items",
+        "works",
+        "desk_stages",
+        "project_contexts",
+        "collaboration_members",
+    ] {
+        let remaining: i64 = sqlx::query_scalar(&format!(
+            "SELECT COUNT(*) FROM {table} WHERE project_id = ?"
+        ))
+        .bind(&src_id_str)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(remaining, 0, "expected 0 orphan rows in {table}");
+    }
+}

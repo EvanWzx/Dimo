@@ -9,20 +9,27 @@ import {
   Plus,
   Rows2,
 } from 'lucide-react';
+import type { Project } from 'shared/types';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { useProject } from '@/contexts/ProjectContext';
 import { useProjects } from '@/hooks/useProjects';
+import { useOfficeProjects } from '@/hooks/useOfficeProjects';
 import {
   useOfficeMemberNames,
   useOfficeProjectBadges,
   useOfficeTopology,
 } from '@/hooks/useOfficeTopology';
 import { getErrorMessage } from '@/lib/modals';
+import { toast } from '@/components/ui/toast';
 import { cn } from '@/lib/utils';
 import { CreateWorkDialog } from './CreateWorkDialog';
 import { OfficeCanvas } from './OfficeCanvas';
 import { OfficeGantt } from './OfficeGantt';
+import {
+  DeleteProjectDialog,
+  DuplicateProjectDialog,
+} from './OfficeProjectDialogs';
 import { OfficeProjectNav } from './OfficeProjectNav';
 import { OfficeSplitHandle } from './OfficeSplitHandle';
 import {
@@ -40,20 +47,39 @@ export function OfficesStage() {
   const { t } = useTranslation('panels');
   const { projectId: routeProjectId } = useProject();
   const { projects, isLoading: projectsLoading } = useProjects();
+  const {
+    archivedProjects,
+    archiveProject,
+    restoreProject,
+    duplicateProject,
+    deleteProject,
+  } = useOfficeProjects();
 
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(
     routeProjectId ?? null
   );
   useEffect(() => {
-    if (routeProjectId) setSelectedProjectId(routeProjectId);
-  }, [routeProjectId]);
-  // No routed project (the Offices tab is global): land on the first project
-  // so the sandbox is never a dead end.
+    if (
+      routeProjectId &&
+      projects.some((project) => project.id === routeProjectId)
+    ) {
+      setSelectedProjectId(routeProjectId);
+    }
+  }, [routeProjectId, projects]);
+  // Keep selectedProjectId pointing at an active project whenever at least one
+  // exists (e.g., on initial load or after archiving/deleting the active project).
   useEffect(() => {
-    if (!routeProjectId && !selectedProjectId && projects.length > 0) {
+    if (projects.length === 0) {
+      if (selectedProjectId !== null) setSelectedProjectId(null);
+      return;
+    }
+    if (
+      !selectedProjectId ||
+      !projects.some((project) => project.id === selectedProjectId)
+    ) {
       setSelectedProjectId(projects[0].id);
     }
-  }, [routeProjectId, selectedProjectId, projects]);
+  }, [selectedProjectId, projects]);
 
   const [splitRatio, setSplitRatio] = useState(OFFICE_SPLIT_RATIO_DEFAULT);
   const [paneMode, setPaneMode] = useState<OfficePaneMode>('split');
@@ -61,6 +87,10 @@ export function OfficesStage() {
   const [selectedWorkId, setSelectedWorkId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [duplicateTarget, setDuplicateTarget] = useState<Project | null>(null);
+  const [duplicateError, setDuplicateError] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Project | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const splitContainerRef = useRef<HTMLDivElement | null>(null);
 
   const projectIds = useMemo(() => projects.map((project) => project.id), [projects]);
@@ -142,7 +172,102 @@ export function OfficesStage() {
     [createWork, selectedProjectId, t]
   );
 
-  if (!projectsLoading && projects.length === 0) {
+  const handleOpenDuplicate = useCallback((project: Project) => {
+    setDuplicateError(null);
+    setDuplicateTarget(project);
+  }, []);
+
+  const handleDuplicateSubmit = useCallback(
+    async (name: string): Promise<boolean> => {
+      if (!duplicateTarget) return false;
+      setDuplicateError(null);
+      try {
+        const created = await duplicateProject.mutateAsync({
+          id: duplicateTarget.id,
+          name,
+        });
+        setDuplicateTarget(null);
+        setSelectedProjectId(created.id);
+        setSelectedStageKey(null);
+        setSelectedWorkId(null);
+        return true;
+      } catch (err) {
+        setDuplicateError(
+          getErrorMessage(err, t('offices.duplicateDialog.errorFallback'))
+        );
+        return false;
+      }
+    },
+    [duplicateProject, duplicateTarget, t]
+  );
+
+  const handleArchiveProject = useCallback(
+    (project: Project) => {
+      void archiveProject
+        .mutateAsync(project.id)
+        .then(() => {
+          if (selectedProjectId === project.id) {
+            const next = projects.find((entry) => entry.id !== project.id);
+            setSelectedProjectId(next?.id ?? null);
+            setSelectedStageKey(null);
+            setSelectedWorkId(null);
+          }
+        })
+        .catch((err) => {
+          toast.error(
+            getErrorMessage(err, t('offices.projectActions.archiveError'))
+          );
+        });
+    },
+    [archiveProject, projects, selectedProjectId, t]
+  );
+
+  const handleRestoreProject = useCallback(
+    (project: Project) => {
+      void restoreProject
+        .mutateAsync(project.id)
+        .then((restored) => {
+          setSelectedProjectId(restored.id);
+          setSelectedStageKey(null);
+          setSelectedWorkId(null);
+        })
+        .catch((err) => {
+          toast.error(
+            getErrorMessage(err, t('offices.projectActions.restoreError'))
+          );
+        });
+    },
+    [restoreProject, t]
+  );
+
+  const handleOpenDelete = useCallback((project: Project) => {
+    setDeleteError(null);
+    setDeleteTarget(project);
+  }, []);
+
+  const handleDeleteConfirm = useCallback(async (): Promise<boolean> => {
+    if (!deleteTarget) return false;
+    setDeleteError(null);
+    try {
+      const removedId = deleteTarget.id;
+      await deleteProject.mutateAsync(removedId);
+      setDeleteTarget(null);
+      if (selectedProjectId === removedId) {
+        const next = projects.find((entry) => entry.id !== removedId);
+        setSelectedProjectId(next?.id ?? null);
+        setSelectedStageKey(null);
+        setSelectedWorkId(null);
+      }
+      return true;
+    } catch (err) {
+      setDeleteError(
+        getErrorMessage(err, t('offices.deleteDialog.errorFallback'))
+      );
+      return false;
+    }
+  }, [deleteProject, deleteTarget, projects, selectedProjectId, t]);
+
+  if (!projectsLoading && projects.length === 0 && archivedProjects.length === 0) {
     return (
       <div className="flex h-full w-full items-center justify-center bg-background">
         <EmptyState
@@ -165,9 +290,14 @@ export function OfficesStage() {
     >
       <OfficeProjectNav
         projects={projects}
+        archivedProjects={archivedProjects}
         selectedProjectId={selectedProjectId}
         badges={badges}
         onSelectProject={handleSelectProject}
+        onDuplicateProject={handleOpenDuplicate}
+        onArchiveProject={handleArchiveProject}
+        onRestoreProject={handleRestoreProject}
+        onDeleteProject={handleOpenDelete}
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -249,7 +379,15 @@ export function OfficesStage() {
           </div>
         </header>
 
-        {topologyError ? (
+        {projects.length === 0 && archivedProjects.length > 0 ? (
+          <div className="flex min-h-0 flex-1 items-center justify-center p-6">
+            <EmptyState
+              icon={<Building2 />}
+              title={t('offices.empty.allArchivedTitle')}
+              description={t('offices.empty.allArchivedHint')}
+            />
+          </div>
+        ) : topologyError ? (
           <div className="flex min-h-0 flex-1 items-center justify-center p-6">
             <EmptyState
               icon={<AlertCircle />}
@@ -367,6 +505,22 @@ export function OfficesStage() {
         errorMessage={createError}
         onClose={() => setCreateOpen(false)}
         onSubmit={handleCreateSubmit}
+      />
+
+      <DuplicateProjectDialog
+        project={duplicateTarget}
+        isSubmitting={duplicateProject.isPending}
+        errorMessage={duplicateError}
+        onClose={() => setDuplicateTarget(null)}
+        onSubmit={handleDuplicateSubmit}
+      />
+
+      <DeleteProjectDialog
+        project={deleteTarget}
+        isSubmitting={deleteProject.isPending}
+        errorMessage={deleteError}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={handleDeleteConfirm}
       />
     </div>
   );

@@ -22,6 +22,8 @@ use super::{
     repo::{RepoError, RepoService},
 };
 
+static CREATE_PROJECT_GUARD: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 #[derive(Debug, Error)]
 pub enum ProjectServiceError {
     #[error(transparent)]
@@ -56,6 +58,8 @@ pub enum ProjectServiceError {
     ParentNotFound,
     #[error("A project is one folder. Import extra Git folders as separate projects.")]
     MultiRepoRetired,
+    #[error("{0}")]
+    InvalidInput(String),
 }
 
 pub type Result<T> = std::result::Result<T, ProjectServiceError>;
@@ -120,6 +124,8 @@ impl ProjectService {
         } else {
             return Err(ProjectServiceError::RootPathRequired);
         };
+
+        let _create_guard = CREATE_PROJECT_GUARD.lock().await;
 
         if let Some(existing) = Project::find_any_by_root_path(pool, &root_path).await? {
             return self
@@ -304,7 +310,50 @@ impl ProjectService {
     }
 
     pub async fn delete_project(&self, pool: &SqlitePool, project_id: Uuid) -> Result<u64> {
-        let rows_affected = Project::delete(pool, project_id).await?;
+        let project_id_str = project_id.to_string();
+        let mut tx = pool.begin().await?;
+
+        // Clean up firm-domain records keyed by canonical TEXT project_id (no SQLite FK to BLOB projects.id).
+        // `work_items` must be deleted before `works` because `work_items.work_id` references `works(id)`.
+        sqlx::query("DELETE FROM talk_work_links WHERE project_id = ?")
+            .bind(&project_id_str)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM work_items WHERE project_id = ?")
+            .bind(&project_id_str)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM works WHERE project_id = ?")
+            .bind(&project_id_str)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM desk_stages WHERE project_id = ?")
+            .bind(&project_id_str)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM project_contexts WHERE project_id = ?")
+            .bind(&project_id_str)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM collaboration_members WHERE project_id = ?")
+            .bind(&project_id_str)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "UPDATE projects
+             SET parent_project_id = NULL, updated_at = datetime('now', 'subsec')
+             WHERE parent_project_id = ?",
+        )
+        .bind(project_id)
+        .execute(&mut *tx)
+        .await?;
+
+        let result = sqlx::query("DELETE FROM projects WHERE id = ?")
+            .bind(project_id)
+            .execute(&mut *tx)
+            .await?;
+        let rows_affected = result.rows_affected();
+        tx.commit().await?;
 
         if let Err(e) = Repo::delete_orphaned(pool).await {
             tracing::error!("Failed to delete orphaned repos: {}", e);
@@ -425,6 +474,240 @@ impl ProjectService {
             .ok_or(ProjectError::ProjectNotFound)?;
         Project::clear_parent_for_children(pool, project.id).await?;
         Ok(Project::set_hidden(pool, project.id, true).await?)
+    }
+
+    pub async fn list_archived_projects(&self, pool: &SqlitePool) -> Result<Vec<Project>> {
+        Ok(Project::find_archived(pool).await?)
+    }
+
+    pub async fn archive_project(&self, pool: &SqlitePool, project_id: Uuid) -> Result<Project> {
+        let project = Project::find_by_id(pool, project_id)
+            .await?
+            .ok_or(ProjectError::ProjectNotFound)?;
+        if project.is_home {
+            return Err(ProjectServiceError::InvalidInput(
+                "Cannot archive the global workspace project".into(),
+            ));
+        }
+        Project::clear_parent_for_children(pool, project.id).await?;
+        Ok(Project::set_archived(pool, project.id, true).await?)
+    }
+
+    pub async fn restore_project(&self, pool: &SqlitePool, project_id: Uuid) -> Result<Project> {
+        let project = Project::find_by_id(pool, project_id)
+            .await?
+            .ok_or(ProjectError::ProjectNotFound)?;
+        Ok(Project::set_archived(pool, project.id, false).await?)
+    }
+
+    /// Transactionally duplicates a `Project` as an independent workflow container:
+    /// copies Project config, repo bindings (`project_repos`), `project_contexts`
+    /// (excluding `isolated_memory_root`), `desk_stages` topology (reset to `pending`
+    /// with `group_space_id = NULL`), and project-scoped `collaboration_members`
+    /// Layer 1-3 loadouts. Never copies historical `works`, `work_items`,
+    /// `talk_work_links`, `member_memory`, or execution sessions.
+    pub async fn duplicate_project(
+        &self,
+        pool: &SqlitePool,
+        source_project_id: Uuid,
+        new_name: &str,
+    ) -> Result<Project> {
+        let trimmed_name = new_name.trim();
+        if trimmed_name.is_empty() {
+            return Err(ProjectServiceError::InvalidInput(
+                "Project name cannot be empty".into(),
+            ));
+        }
+        let source = Project::find_by_id(pool, source_project_id)
+            .await?
+            .ok_or(ProjectError::ProjectNotFound)?;
+
+        let new_id = Uuid::new_v4();
+        let source_id_str = source_project_id.to_string();
+        let new_id_str = new_id.to_string();
+        let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+
+        let mut tx = pool.begin().await?;
+
+        // 1. Insert new active Project row.
+        sqlx::query(
+            "INSERT INTO projects (
+                id, name, root_path, parent_project_id, hidden, archived_at,
+                default_agent_working_dir, default_main_branch
+             ) VALUES (?, ?, ?, ?, 0, NULL, ?, ?)",
+        )
+        .bind(new_id)
+        .bind(trimmed_name)
+        .bind(&source.root_path)
+        .bind(source.parent_project_id)
+        .bind(&source.default_agent_working_dir)
+        .bind(&source.default_main_branch)
+        .execute(&mut *tx)
+        .await?;
+
+        // 2. Copy repo bindings (`project_repos`).
+        let repo_ids: Vec<Uuid> =
+            sqlx::query_scalar("SELECT repo_id FROM project_repos WHERE project_id = ?")
+                .bind(source_project_id)
+                .fetch_all(&mut *tx)
+                .await?;
+        for repo_id in repo_ids {
+            sqlx::query("INSERT INTO project_repos (id, project_id, repo_id) VALUES (?, ?, ?)")
+                .bind(Uuid::new_v4())
+                .bind(new_id)
+                .bind(repo_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+
+        // 3. Copy `project_contexts` (never reuse `isolated_memory_root`).
+        let context_row: Option<(Option<String>, String, String, String)> = sqlx::query_as(
+            "SELECT flow_blueprint_ref, mounted_domain_packs_json,
+                    constitution_paths_json, private_rules_md
+             FROM project_contexts
+             WHERE project_id = ?
+             LIMIT 1",
+        )
+        .bind(&source_id_str)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some((flow_blueprint_ref, domain_packs, constitutions, private_rules)) = context_row {
+            sqlx::query(
+                "INSERT INTO project_contexts (
+                    project_id, flow_blueprint_ref, mounted_domain_packs_json,
+                    constitution_paths_json, private_rules_md, isolated_memory_root, updated_at
+                 ) VALUES (?, ?, ?, ?, ?, NULL, ?)",
+            )
+            .bind(&new_id_str)
+            .bind(&flow_blueprint_ref)
+            .bind(&domain_packs)
+            .bind(&constitutions)
+            .bind(&private_rules)
+            .bind(&now)
+            .execute(&mut *tx)
+            .await?;
+        }
+
+        // 4. Copy `desk_stages` topology with fresh IDs, `status = 'pending'`, `group_space_id = NULL`.
+        let stage_rows: Vec<(String, String, String, String, String, i64)> = sqlx::query_as(
+            "SELECT stage_key, name, edges_json, position_json, exit_contract_json, sort_order
+             FROM desk_stages
+             WHERE project_id = ?
+             ORDER BY sort_order ASC, created_at ASC, id ASC",
+        )
+        .bind(&source_id_str)
+        .fetch_all(&mut *tx)
+        .await?;
+        for (stage_key, stage_name, edges_json, position_json, exit_contract_json, sort_order) in
+            stage_rows
+        {
+            sqlx::query(
+                "INSERT INTO desk_stages (
+                    id, project_id, stage_key, name, status, group_space_id,
+                    edges_json, position_json, exit_contract_json, sort_order,
+                    created_at, updated_at
+                 ) VALUES (?, ?, ?, ?, 'pending', NULL, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(Uuid::new_v4().to_string())
+            .bind(&new_id_str)
+            .bind(&stage_key)
+            .bind(&stage_name)
+            .bind(&edges_json)
+            .bind(&position_json)
+            .bind(&exit_contract_json)
+            .bind(sort_order)
+            .bind(&now)
+            .bind(&now)
+            .execute(&mut *tx)
+            .await?;
+        }
+
+        // 5. Copy project-scoped `collaboration_members` Layer 1-3 loadouts (never copy Layer 5 `member_memory`).
+        #[allow(clippy::type_complexity)]
+        let member_rows: Vec<(
+            String,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            String,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            i64,
+            String,
+            Option<String>,
+            String,
+            String,
+            i64,
+        )> = sqlx::query_as(
+            "SELECT name, avatar, role_id, agent, model, write_access,
+                    mode_id, config_values, persona_prompt, color, is_supervisor,
+                    department, engine_profile_id, mounted_skills_json, mounted_mcps_json,
+                    memory_enabled
+             FROM collaboration_members
+             WHERE project_id = ?
+             ORDER BY created_at ASC, id ASC",
+        )
+        .bind(&source_id_str)
+        .fetch_all(&mut *tx)
+        .await?;
+        for (
+            name,
+            avatar,
+            role_id,
+            agent,
+            model,
+            write_access,
+            mode_id,
+            config_values,
+            persona_prompt,
+            color,
+            is_supervisor,
+            department,
+            engine_profile_id,
+            mounted_skills_json,
+            mounted_mcps_json,
+            memory_enabled,
+        ) in member_rows
+        {
+            sqlx::query(
+                "INSERT INTO collaboration_members (
+                    id, name, avatar, role_id, agent, model, created_at,
+                    write_access, mode_id, config_values, persona_prompt, color, is_supervisor,
+                    project_id, department, engine_profile_id, mounted_skills_json,
+                    mounted_mcps_json, memory_enabled
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(Uuid::new_v4().to_string())
+            .bind(&name)
+            .bind(&avatar)
+            .bind(&role_id)
+            .bind(&agent)
+            .bind(&model)
+            .bind(&now)
+            .bind(&write_access)
+            .bind(&mode_id)
+            .bind(&config_values)
+            .bind(&persona_prompt)
+            .bind(&color)
+            .bind(is_supervisor)
+            .bind(&new_id_str)
+            .bind(&department)
+            .bind(&engine_profile_id)
+            .bind(&mounted_skills_json)
+            .bind(&mounted_mcps_json)
+            .bind(memory_enabled)
+            .execute(&mut *tx)
+            .await?;
+        }
+
+        tx.commit().await?;
+
+        Ok(Project::find_by_id(pool, new_id)
+            .await?
+            .ok_or(ProjectError::ProjectNotFound)?)
     }
 
     pub async fn set_project_parent(

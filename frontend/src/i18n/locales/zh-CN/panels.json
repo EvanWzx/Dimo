@@ -2125,7 +2125,18 @@
       "ariaLabel": "项目导航",
       "header": "项目",
       "pendingApprovals": "{{count}} 项待审批",
-      "activeItems": "{{count}} 个活跃任务"
+      "activeItems": "{{count}} 个活跃任务",
+      "archiveLibrary": "归档库",
+      "archiveEmpty": "暂无已归档项目"
+    },
+    "projectActions": {
+      "duplicate": "复制项目",
+      "archive": "归档项目",
+      "restore": "恢复使用",
+      "delete": "删除项目",
+      "globalProjectProtected": "全局默认工作区不支持归档或删除",
+      "archiveError": "归档项目失败",
+      "restoreError": "恢复项目失败"
     },
     "header": {
       "noSelection": "请选择项目",
@@ -2168,6 +2179,8 @@
     "empty": {
       "noProjectsTitle": "暂无项目",
       "noProjectsHint": "请先在工作区创建或导入项目，再回到办公室查看其工作流沙盘。",
+      "allArchivedTitle": "所有项目均已归档",
+      "allArchivedHint": "可在左侧底部「归档库」中恢复项目继续使用，或在工作区新建项目。",
       "noWorksTitle": "该项目还没有工作",
       "noWorksHint": "新建第一项工作，即可按项目流程初始化工作流拓扑并开始跟踪各组子任务进度。"
     },
@@ -2187,6 +2200,26 @@
       "submit": "创建工作",
       "submitting": "正在创建...",
       "errorFallback": "创建工作失败"
+    },
+    "duplicateDialog": {
+      "title": "复制项目",
+      "subtitle": "复制「{{name}}」的流程拓扑、仓库绑定与岗位配置为独立新项目（不复制历史工作与记忆）。",
+      "defaultName": "{{name}}（副本）",
+      "nameLabel": "新项目名称",
+      "nameRequired": "请输入新项目名称后再复制。",
+      "cancel": "取消",
+      "submit": "确认复制",
+      "submitting": "正在复制...",
+      "errorFallback": "复制项目失败"
+    },
+    "deleteDialog": {
+      "title": "删除项目",
+      "description": "确认删除项目「{{name}}」？该项目在 Dimo 中的工作流、历史工作记录与项目专属配置将被移除。",
+      "diskSafeNotice": "安全提示：此操作仅移除 Dimo 内的项目记录，不会删除你本地磁盘上的代码仓库目录或文件。",
+      "cancel": "取消",
+      "confirm": "确认删除",
+      "submitting": "正在删除...",
+      "errorFallback": "删除项目失败"
     }
   }
 }

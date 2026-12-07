@@ -50,9 +50,9 @@ pub mod project_patch {
         })])
     }
 
-    /// Live project list only contains visible projects. Hiding unlists.
+    /// Live project list only contains active visible projects. Hiding or archiving unlists.
     pub fn sync_visible(project: &Project, inserted: bool) -> Patch {
-        if project.hidden {
+        if project.hidden || project.archived_at.is_some() {
             remove(project.id)
         } else if inserted {
             add(project)
@@ -203,6 +203,7 @@ mod tests {
             root_path: r"C:\tmp\StallerLab".into(),
             parent_project_id: None,
             hidden,
+            archived_at: None,
             is_git: true,
             default_agent_working_dir: None,
             default_main_branch: None,
@@ -215,6 +216,20 @@ mod tests {
     #[test]
     fn hiding_a_project_emits_a_remove_patch() {
         let project = sample_project(true);
+        let patch = project_patch::sync_visible(&project, false);
+        assert_eq!(patch.0.len(), 1);
+        match &patch.0[0] {
+            PatchOperation::Remove(op) => {
+                assert_eq!(op.path.as_str(), format!("/projects/{}", project.id));
+            }
+            other => panic!("expected remove, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn archiving_a_project_emits_a_remove_patch() {
+        let mut project = sample_project(false);
+        project.archived_at = Some("2026-12-07T00:00:00Z".into());
         let patch = project_patch::sync_visible(&project, false);
         assert_eq!(patch.0.len(), 1);
         match &patch.0[0] {

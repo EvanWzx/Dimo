@@ -36,6 +36,20 @@ use uuid::Uuid;
 
 use crate::domains::{ServerApplicationDomains, internal_error, parse, serialize};
 
+fn map_project_lifecycle_error(
+    error: services::services::project::ProjectServiceError,
+) -> ApplicationError {
+    use db::models::project::ProjectError;
+    use services::services::project::ProjectServiceError;
+    match error {
+        ProjectServiceError::Project(ProjectError::ProjectNotFound) => {
+            ApplicationError::not_found(error.to_string())
+        }
+        ProjectServiceError::InvalidInput(_) => ApplicationError::bad_request(error.to_string()),
+        other => internal_error(other),
+    }
+}
+
 impl ServerApplicationDomains {
     pub(crate) async fn host_ops(
         &self,
@@ -52,6 +66,10 @@ impl ServerApplicationDomains {
             DomainCommand::ProjectDeleteRepository => self.delete_project_repository(args).await,
             DomainCommand::ProjectPreviewImport => self.preview_project_import(args).await,
             DomainCommand::ProjectHide => self.hide_project(args).await,
+            DomainCommand::ProjectArchive => self.archive_project(args).await,
+            DomainCommand::ProjectRestore => self.restore_project(args).await,
+            DomainCommand::ProjectDuplicate => self.duplicate_project(args).await,
+            DomainCommand::ProjectListArchived => self.list_archived_projects().await,
             DomainCommand::ProjectSetParent => self.set_project_parent(args).await,
             DomainCommand::ProjectInitGit => self.init_project_git(args).await,
             DomainCommand::ProjectGitChildren => self.get_project_git_children(args).await,
@@ -702,6 +720,55 @@ impl ServerApplicationDomains {
                 .hide_project(&self.pool, args.id)
                 .await
                 .map_err(|error| ApplicationError::bad_request(error.to_string()))?,
+        )
+    }
+
+    async fn list_archived_projects(&self) -> Result<Value, ApplicationError> {
+        serialize(
+            self.deployment
+                .project()
+                .list_archived_projects(&self.pool)
+                .await
+                .map_err(internal_error)?,
+        )
+    }
+
+    async fn archive_project(&self, args: Value) -> Result<Value, ApplicationError> {
+        let args: IdArgs = parse(args)?;
+        serialize(
+            self.deployment
+                .project()
+                .archive_project(&self.pool, args.id)
+                .await
+                .map_err(map_project_lifecycle_error)?,
+        )
+    }
+
+    async fn restore_project(&self, args: Value) -> Result<Value, ApplicationError> {
+        let args: IdArgs = parse(args)?;
+        serialize(
+            self.deployment
+                .project()
+                .restore_project(&self.pool, args.id)
+                .await
+                .map_err(map_project_lifecycle_error)?,
+        )
+    }
+
+    async fn duplicate_project(&self, args: Value) -> Result<Value, ApplicationError> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct DuplicateProjectArgs {
+            id: Uuid,
+            name: String,
+        }
+        let args: DuplicateProjectArgs = parse(args)?;
+        serialize(
+            self.deployment
+                .project()
+                .duplicate_project(&self.pool, args.id, &args.name)
+                .await
+                .map_err(map_project_lifecycle_error)?,
         )
     }
 

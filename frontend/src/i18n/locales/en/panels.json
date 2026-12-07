@@ -2128,7 +2128,18 @@
       "ariaLabel": "Project navigation",
       "header": "Projects",
       "pendingApprovals": "{{count}} awaiting approval",
-      "activeItems": "{{count}} active work items"
+      "activeItems": "{{count}} active work items",
+      "archiveLibrary": "Archive Library",
+      "archiveEmpty": "No archived projects"
+    },
+    "projectActions": {
+      "duplicate": "Duplicate Project",
+      "archive": "Archive Project",
+      "restore": "Restore Project",
+      "delete": "Delete Project",
+      "globalProjectProtected": "The global workspace project cannot be archived or deleted",
+      "archiveError": "Failed to archive project",
+      "restoreError": "Failed to restore project"
     },
     "header": {
       "noSelection": "Select a project",
@@ -2171,6 +2182,8 @@
     "empty": {
       "noProjectsTitle": "No projects yet",
       "noProjectsHint": "Create or import a project in the Workspace first, then inspect its workflow here.",
+      "allArchivedTitle": "All projects are archived",
+      "allArchivedHint": "Restore a project from the Archive Library at the bottom left, or create a new project in the Workspace.",
       "noWorksTitle": "No works in this project yet",
       "noWorksHint": "Create the first work to initialize the workflow topology and start tracking desk tasks."
     },
@@ -2190,6 +2203,26 @@
       "submit": "Create Work",
       "submitting": "Creating...",
       "errorFallback": "Failed to create the work"
+    },
+    "duplicateDialog": {
+      "title": "Duplicate Project",
+      "subtitle": "Creates an independent copy of \"{{name}}\" with its workflow topology, repo bindings, and Bot loadouts (historical works and memory are not copied).",
+      "defaultName": "{{name}} (Copy)",
+      "nameLabel": "New project name",
+      "nameRequired": "Enter a project name to continue.",
+      "cancel": "Cancel",
+      "submit": "Duplicate",
+      "submitting": "Duplicating...",
+      "errorFallback": "Failed to duplicate project"
+    },
+    "deleteDialog": {
+      "title": "Delete Project",
+      "description": "Delete \"{{name}}\"? Its workflow topology, work history, and project-scoped configuration in Dimo will be removed.",
+      "diskSafeNotice": "Safe deletion: this only removes the project record from Dimo and will never delete your local repository files on disk.",
+      "cancel": "Cancel",
+      "confirm": "Delete Project",
+      "submitting": "Deleting...",
+      "errorFallback": "Failed to delete project"
     }
   }
 }

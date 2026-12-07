@@ -26,6 +26,9 @@ pub struct Project {
     pub root_path: String,
     pub parent_project_id: Option<Uuid>,
     pub hidden: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub archived_at: Option<String>,
     pub is_git: bool,
     pub default_agent_working_dir: Option<String>,
     pub default_main_branch: Option<String>,
@@ -93,6 +96,7 @@ const PROJECT_SELECT: &str = r#"
         root_path,
         parent_project_id,
         hidden,
+        archived_at,
         EXISTS(SELECT 1 FROM project_repos pr WHERE pr.project_id = projects.id) AS is_git,
         default_agent_working_dir,
         default_main_branch,
@@ -112,9 +116,11 @@ impl Project {
     }
 
     pub async fn count(pool: &SqlitePool) -> Result<i64, sqlx::Error> {
-        let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM projects WHERE hidden = 0")
-            .fetch_one(pool)
-            .await?;
+        let total: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM projects WHERE hidden = 0 AND archived_at IS NULL",
+        )
+        .fetch_one(pool)
+        .await?;
         let hidden = plugin_scratch_project_ids(pool).await?.len() as i64;
         Ok((total - hidden).max(0))
     }
@@ -128,7 +134,18 @@ impl Project {
 
     pub async fn find_all(pool: &SqlitePool) -> Result<Vec<Self>, sqlx::Error> {
         let projects = sqlx::query_as::<_, Project>(&format!(
-            "{PROJECT_SELECT} WHERE hidden = 0 ORDER BY created_at DESC"
+            "{PROJECT_SELECT} WHERE hidden = 0 AND archived_at IS NULL ORDER BY created_at DESC"
+        ))
+        .fetch_all(pool)
+        .await?;
+        Ok(Self::with_home_flags(
+            exclude_plugin_scratch_projects(pool, projects).await?,
+        ))
+    }
+
+    pub async fn find_archived(pool: &SqlitePool) -> Result<Vec<Self>, sqlx::Error> {
+        let projects = sqlx::query_as::<_, Project>(&format!(
+            "{PROJECT_SELECT} WHERE hidden = 0 AND archived_at IS NOT NULL ORDER BY archived_at DESC, updated_at DESC"
         ))
         .fetch_all(pool)
         .await?;
@@ -162,6 +179,7 @@ impl Project {
             "{PROJECT_SELECT}
              WHERE parent_project_id = ?
                AND hidden = 0
+               AND archived_at IS NULL
                AND EXISTS(SELECT 1 FROM project_repos pr WHERE pr.project_id = projects.id)
              ORDER BY name COLLATE NOCASE"
         ))
@@ -184,7 +202,7 @@ impl Project {
         root_path: &str,
     ) -> Result<Option<Self>, sqlx::Error> {
         sqlx::query_as::<_, Project>(&format!(
-            "{PROJECT_SELECT} WHERE root_path = ? ORDER BY hidden ASC, updated_at DESC LIMIT 1"
+            "{PROJECT_SELECT} WHERE root_path = ? ORDER BY hidden ASC, archived_at IS NOT NULL ASC, updated_at DESC LIMIT 1"
         ))
         .bind(root_path)
         .fetch_optional(pool)
@@ -207,6 +225,7 @@ impl Project {
                     root_path,
                     parent_project_id,
                     hidden,
+                    archived_at,
                     0 AS is_git,
                     default_agent_working_dir,
                     default_main_branch,
@@ -261,6 +280,37 @@ impl Project {
         .bind(id)
         .execute(pool)
         .await?;
+        Self::find_by_id(pool, id)
+            .await?
+            .ok_or(sqlx::Error::RowNotFound)
+    }
+
+    pub async fn set_archived(
+        pool: &SqlitePool,
+        id: Uuid,
+        archived: bool,
+    ) -> Result<Self, sqlx::Error> {
+        if archived {
+            sqlx::query(
+                "UPDATE projects
+                 SET archived_at = COALESCE(archived_at, datetime('now', 'subsec')),
+                     updated_at = datetime('now', 'subsec')
+                 WHERE id = ?",
+            )
+            .bind(id)
+            .execute(pool)
+            .await?;
+        } else {
+            sqlx::query(
+                "UPDATE projects
+                 SET archived_at = NULL,
+                     updated_at = datetime('now', 'subsec')
+                 WHERE id = ?",
+            )
+            .bind(id)
+            .execute(pool)
+            .await?;
+        }
         Self::find_by_id(pool, id)
             .await?
             .ok_or(sqlx::Error::RowNotFound)

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HotkeysProvider } from 'react-hotkeys-hook';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,24 +12,42 @@ import type {
   Project,
   WorkGanttRow,
 } from 'shared/types';
+import { AppContextMenuHost } from '@/components/context-menu';
 import { OPERATIONS_DESK_CHANGED_EVENT } from '@/hooks/useOperationsDesk';
 import { OfficesStage } from './OfficesStage';
 
-const { pushListeners, mockApi, mockBackendListen, mockUseProject, mockUseProjects } =
-  vi.hoisted(() => ({
-    pushListeners: new Map<string, Set<(payload: unknown) => void>>(),
-    mockApi: {
-      getOfficeTopology: vi.fn(),
-      createWork: vi.fn(),
-      getSnapshot: vi.fn(),
-    },
-    mockBackendListen: vi.fn(),
-    mockUseProject: vi.fn(),
-    mockUseProjects: vi.fn(),
-  }));
+const {
+  pushListeners,
+  mockApi,
+  mockProjectsApi,
+  mockBackendListen,
+  mockUseProject,
+  mockUseProjects,
+} = vi.hoisted(() => ({
+  pushListeners: new Map<string, Set<(payload: unknown) => void>>(),
+  mockApi: {
+    getOfficeTopology: vi.fn(),
+    createWork: vi.fn(),
+    getSnapshot: vi.fn(),
+  },
+  mockProjectsApi: {
+    listArchived: vi.fn(),
+    archive: vi.fn(),
+    restore: vi.fn(),
+    duplicate: vi.fn(),
+    removePermanently: vi.fn(),
+  },
+  mockBackendListen: vi.fn(),
+  mockUseProject: vi.fn(),
+  mockUseProjects: vi.fn(),
+}));
 
 vi.mock('@/lib/api/operationsDesk', () => ({
   operationsDeskApi: mockApi,
+}));
+
+vi.mock('@/lib/api/projects', () => ({
+  projectsApi: mockProjectsApi,
 }));
 
 vi.mock('@/lib/backendTransport', async (importOriginal) => {
@@ -302,9 +320,16 @@ function buildSnapshot(projectId: string): OperationsDeskSnapshot {
 }
 
 const PROJECTS: Project[] = [
-  { id: 'proj-a', name: 'quant-system' } as Project,
-  { id: 'proj-b', name: 'alpha-lab' } as Project,
+  { id: 'proj-a', name: 'quant-system', is_home: false } as Project,
+  { id: 'proj-b', name: 'alpha-lab', is_home: false } as Project,
 ];
+
+const ARCHIVED_PROJECT: Project = {
+  id: 'proj-archived-1',
+  name: 'legacy-quant',
+  archived_at: '2026-12-06T00:00:00Z',
+  is_home: false,
+} as Project;
 
 function renderStage() {
   const client = new QueryClient({
@@ -313,7 +338,9 @@ function renderStage() {
   return render(
     <QueryClientProvider client={client}>
       <HotkeysProvider initiallyActiveScopes={['dialog', 'kanban', 'projects']}>
-        <OfficesStage />
+        <AppContextMenuHost>
+          <OfficesStage />
+        </AppContextMenuHost>
       </HotkeysProvider>
     </QueryClientProvider>
   );
@@ -353,6 +380,25 @@ describe('OfficesStage', () => {
         topology: buildTopology(params.projectId),
       })
     );
+    mockProjectsApi.listArchived.mockResolvedValue([]);
+    mockProjectsApi.archive.mockImplementation(async (id: string) => ({
+      id,
+      name: 'archived',
+      archived_at: '2026-12-07T00:00:00Z',
+    }));
+    mockProjectsApi.restore.mockImplementation(async (id: string) => ({
+      id,
+      name: 'legacy-quant',
+      archived_at: null,
+    }));
+    mockProjectsApi.duplicate.mockImplementation(
+      async (_id: string, name: string) => ({
+        id: 'proj-dup-1',
+        name,
+        archived_at: null,
+      })
+    );
+    mockProjectsApi.removePermanently.mockResolvedValue(undefined);
   });
 
   it('renders project nav, canvas nodes with a loop edge, and grouped Gantt rows', async () => {
@@ -603,5 +649,84 @@ describe('OfficesStage', () => {
     expect(
       screen.queryByTestId('hub-switch-operations-desk')
     ).not.toBeInTheDocument();
+  });
+
+  it('supports right-click duplicate, archive, restore from Archive Library, and safe delete', async () => {
+    const user = userEvent.setup();
+    mockProjectsApi.listArchived.mockResolvedValue([ARCHIVED_PROJECT]);
+    renderStage();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('react-flow-mock')).toBeInTheDocument();
+    });
+
+    // 1. Right-click active project -> Duplicate with custom name
+    fireEvent.contextMenu(screen.getByTestId('office-project-row-proj-a'));
+    await user.click(await screen.findByRole('menuitem', { name: '复制项目' }));
+
+    const dupDialog = await screen.findByTestId('duplicate-project-dialog');
+    const nameInput = within(dupDialog).getByTestId(
+      'duplicate-project-name-input'
+    );
+    expect(nameInput).toHaveValue('quant-system（副本）');
+    await user.clear(nameInput);
+    await user.type(nameInput, 'quant-system-实验版');
+    await user.click(within(dupDialog).getByTestId('duplicate-project-submit'));
+
+    await waitFor(() => {
+      expect(mockProjectsApi.duplicate).toHaveBeenCalledWith(
+        'proj-a',
+        'quant-system-实验版'
+      );
+    });
+
+    // 2. Right-click active project -> Archive
+    fireEvent.contextMenu(screen.getByTestId('office-project-row-proj-a'));
+    await user.click(await screen.findByRole('menuitem', { name: '归档项目' }));
+    await waitFor(() => {
+      expect(mockProjectsApi.archive).toHaveBeenCalledWith('proj-a');
+    });
+
+    // 3. Expand Archive Library -> right-click archived project -> Restore
+    expect(screen.getByTestId('office-archive-count')).toHaveTextContent('1');
+    await user.click(screen.getByTestId('office-archive-toggle'));
+    const archivedRow = await screen.findByTestId(
+      `office-archived-row-${ARCHIVED_PROJECT.id}`
+    );
+    fireEvent.contextMenu(archivedRow);
+    await user.click(await screen.findByRole('menuitem', { name: '恢复使用' }));
+    await waitFor(() => {
+      expect(mockProjectsApi.restore).toHaveBeenCalledWith(ARCHIVED_PROJECT.id);
+    });
+
+    // 4. Right-click active project -> Delete -> confirms disk-safe warning and deletes
+    fireEvent.contextMenu(screen.getByTestId('office-project-row-proj-b'));
+    await user.click(await screen.findByRole('menuitem', { name: '删除项目' }));
+    const deleteDialog = await screen.findByTestId('delete-project-dialog');
+    expect(deleteDialog).toHaveTextContent('不会删除你本地磁盘上的代码仓库目录');
+    await user.click(
+      within(deleteDialog).getByTestId('delete-project-confirm')
+    );
+    await waitFor(() => {
+      expect(mockProjectsApi.removePermanently).toHaveBeenCalledWith('proj-b');
+    });
+  });
+
+  it('keeps the project rail and Archive Library reachable when all projects are archived', async () => {
+    mockUseProject.mockReturnValue({ projectId: null });
+    mockUseProjects.mockReturnValue({
+      projects: [],
+      projectsById: {},
+      isLoading: false,
+      isConnected: true,
+      error: null,
+    });
+    mockProjectsApi.listArchived.mockResolvedValue([ARCHIVED_PROJECT]);
+    renderStage();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('office-archive-count')).toHaveTextContent('1');
+    });
+    expect(screen.getByTestId('office-project-nav')).toBeInTheDocument();
   });
 });

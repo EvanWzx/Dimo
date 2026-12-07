@@ -62,6 +62,26 @@ export const projectsApi = {
     return backendCall<Project>('hide_project', { id });
   },
 
+  listArchived: async (): Promise<Project[]> => {
+    return backendCall<Project[]>('project.list_archived');
+  },
+
+  archive: async (id: string): Promise<Project> => {
+    return backendCall<Project>('project.archive', { id });
+  },
+
+  restore: async (id: string): Promise<Project> => {
+    return backendCall<Project>('project.restore', { id });
+  },
+
+  duplicate: async (id: string, name: string): Promise<Project> => {
+    return backendCall<Project>('project.duplicate', { id, name });
+  },
+
+  removePermanently: async (id: string): Promise<void> => {
+    return backendCall<void>('delete_project', { id });
+  },
+
   previewImport: async (path: string): Promise<ProjectImportPreview> => {
     return backendCall<ProjectImportPreview>('preview_project_import', {
       path,

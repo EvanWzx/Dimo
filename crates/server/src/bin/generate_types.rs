@@ -522,6 +522,8 @@ fn removed_declarations() -> &'static std::collections::BTreeSet<&'static str> {
             "AgentPromptQueue",
             "QueueTransition",
             "AgentConfigStrategy",
+            "DeskRunGanttRow",
+            "DeskRunCreateResult",
             "AgentConfigSurface",
             "PathTemplate",
             "AgentMcpStrategy",
@@ -759,6 +761,7 @@ fn replacement_declarations() -> BTreeMap<String, String> {
     insert_declaration::<WorkItemStatus>(&mut decls);
     insert_declaration::<DeskStageStatus>(&mut decls);
     insert_declaration::<PromotionScope>(&mut decls);
+    insert_declaration::<db::models::project::Project>(&mut decls);
     insert_declaration::<ProjectContextView>(&mut decls);
     insert_declaration::<MemberProfileView>(&mut decls);
     insert_declaration::<ContextLayerPreview>(&mut decls);

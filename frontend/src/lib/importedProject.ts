@@ -5,10 +5,10 @@ export function importedProjectName(
   return project.is_home ? t('welcomePage.globalProject') : project.name;
 }
 
-export function listedImportedProjects<T extends { hidden?: boolean }>(
-  projects: T[]
-): T[] {
-  return projects.filter((project) => !project.hidden);
+export function listedImportedProjects<
+  T extends { hidden?: boolean; archived_at?: string | null },
+>(projects: T[]): T[] {
+  return projects.filter((project) => !project.hidden && !project.archived_at);
 }
 
 export function orderImportedProjects<
