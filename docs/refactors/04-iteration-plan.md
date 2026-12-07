@@ -2,7 +2,7 @@
 
 > **目标与防返工原则**：本文档将 [`03-architecture.md`](03-architecture.md) 拆解为 **10 个严格单调递增的最小迭代（`I1`–`I10`）+ 1 个基线封板检查点（`I0`）**。每一轮严格遵循**「单一主题、只增不改旧表、前向预留接口、独立可测、每轮一 Commit」**，确保第 `N+1` 轮只在第 `N` 轮之上做加法，最大限度消除回头改上一轮代码或数据的返工。
 >
-> **状态说明**：`I0`、`I1`、`I2`、`I3`、`I4` 均已完成验收并本地封板；`I5`–`I10` 已按最高产品愿景 [`00-vision.md`](00-vision.md) 对齐为目标态实施计划。每轮开发前必须先读 [`00-vision.md`](00-vision.md) 与 [`02-domain-design.md`](02-domain-design.md) 锁定边界、命名与枚举。
+> **状态说明**：`I0`、`I1`、`I2`、`I3`、`I4`、`I5` 均已完成验收并本地封板；`I6`–`I10` 已按最高产品愿景 [`00-vision.md`](00-vision.md) 对齐为目标态实施计划。每轮开发前必须先读 [`00-vision.md`](00-vision.md) 与 [`02-domain-design.md`](02-domain-design.md) 锁定边界、命名与枚举。
 
 ---
 
@@ -29,10 +29,10 @@ I0 (基线封板 ✅)
       └─▶ I2 (ProjectContext 隔离 + Bot 装备字段 + 5 层上下文装配 ✅)
            ├─▶ I3 (L2 AssetPackage 本地注册表 + ExportSanitizer + quant-analysis 样板包 ✅)
            └─▶ I4 (WorkItem / Assignment / Artifact 数据层 + 独立 Offices 一级入口与基础流转 ✅)
-                └─▶ I5 (Work / DeskStage / TalkWorkLink 底层干净对齐 + Project 右键复制/归档库/删除 + Offices 左项目/上画布/下 Work 甘特图 + Workspace 纯 Free Tabs)
-                     └─▶ I6 (全局悬浮 Master 机器人图标/聊天窗 + Offices 浮动窗口系统: Desk群聊/交付物审阅+Master查证/就地设定窗)
+                └─▶ I5 (Work / DeskStage / TalkWorkLink 底层干净对齐 + Project 右键复制/归档库/删除 + Offices 左项目/上画布/下 Work 甘特图 + Workspace 纯 Free Tabs ✅)
+                     └─▶ I6 (全局悬浮 Master 机器人图标/聊天窗 + Offices 浮动窗口系统: Desk群聊/交付物审阅+Master查证/项目设置与就地设定窗)
                           ├─▶ I7 (Workspace 跨项目待审批与归档工作台 + 一键跳转 Offices 项目上下文)
-                          ├─▶ I8 (Offices 无限画布在线编辑 + 项目范式绑定 + Master 结构化建项与换装闭环) [依赖 I3 + I5 + I6]
+                          ├─▶ I8 (空项目从 0 起盘 + 项目设置范式加载 + Offices 无限画布手工编辑套件 + Master 查库优先/从 0 生成闭环) [依赖 I3 + I5 + I6]
                           │    └─▶ I10 (结案双通道复盘 + UserGate 脱敏回流资产市场) [依赖 I3 + I8]
                           └─▶ I9 (隔离任务队列 + EngineProfile 算力路由 + Kanban 成本与 Agent 风险审计台) [依赖 I3 + I5]
 ```
@@ -118,7 +118,7 @@ I0 (基线封板 ✅)
 - **本轮落地范围**：已落地 `work_items`、`work_item_assignments`、`work_item_artifacts` 三表增量迁移与 `operations_desk` 后端服务（状态机、多 `Bot` 并发认领、跨项目隔离、遗留会话投影与 `<dimo-private-bootstrap>` 引导标签脱敏、8 个 `ops_desk.*` 命令与 `HostEventBus` 实时推送）；顶栏落地独立三级架构 **`工作区 | 办公室 | 看板`** 并保持 `Kanban`（`Usage / Pulse`）纯净。
 - **复用承接**：三表、状态机、API/Hooks、`CreateWorkItemDialog` 与顶栏三级路由在 `I5`–`I10` 中 100% 直接复用；扁平审批队列卡片将在 `I7` 演进为 `Workspace` 跨项目待审批与归档工作台。
 
-#### `I5` — `Work / DeskStage / TalkWorkLink` 底层干净对齐 + `Project` 右键复制/归档库/删除 + `Offices` 全息分屏 + `Workspace` 收口纯 Free Tabs
+#### `I5` — `Work / DeskStage / TalkWorkLink` 底层干净对齐 + `Project` 右键复制/归档库/删除 + `Offices` 全息分屏 + `Workspace` 收口纯 Free Tabs（✅ 已完成，已通过实机截图验证并本地封板）
 - **前置依赖**：`I3`、`I4`
 - **本轮唯一主题**：
   1. **后端增量迁移与干净对齐**：
@@ -143,22 +143,22 @@ I0 (基线封板 ✅)
   - **实机 Chrome 截图复核**：打开最新 `dimo-server` 与 `frontend/dist`，逐张检查 `Workspace` 纯 Free Tabs 顶栏、`Offices` 左项目（含归档库展开/恢复/复制）+ 上画布 + 下 `Work` 甘特双屏、收起上半区、收起下半区截图零报错。
 - **App 人工验收路径**：点顶栏 **`办公室`** → 点 **`+ 新建工作`** 分别创建两个不同 `Work`（可测试切换不同 `Project`）→ 确认画布与多行 `Work` 甘特图及弹性分屏正常 → 在左侧项目右键测试 **复制项目 / 归档进归档库 / 从归档库恢复 / 删除** → 切回 **`工作区`** 确认顶栏清爽保持纯 Free Tabs 且归档项目不再占主下拉。
 
-#### `I6` — 全局悬浮 `Master` 管家图标/聊天窗 + `Offices` 浮动窗口系统（Desk 群聊 / 交付物审阅+查证 / 轻量设定窗）
+#### `I6` — 全局悬浮 `Master` 管家图标/聊天窗 + `Offices` 浮动窗口系统（Desk 群聊 / 交付物审阅+查证 / 项目设置与就地设定窗）
 - **前置依赖**：`I5`
 - **本轮唯一主题**：
   1. **全局悬浮 `Master`（跨 `Workspace / Offices / Kanban`）**：在应用根层挂载可自由拖拽停靠任意位置的**悬浮机器人图标**（**直接复用既有自定义 Logo / 头像能力**），点击弹出 `Master` 聊天浮窗，再点击平滑收回；支持从任意页面（项目、Desk、交付物、待办单）注入上下文引用并打开对话。
   2. **`OfficeFloatingWindowHost`（单组件双容器）**：在 `Offices` 内提供支持打开多窗、拖拽、最小化到底部停靠条、收起的统一浮动窗口管理器：
      - **点击画布/甘特 `Desk` 节点** → 打开该 Desk 的多 `Bot` 群聊工作窗（直接复用现有 `GroupSpace` 组件），支持查看组内讨论、`@单个 Bot` 追问或干预、并一键唤起全局 `Master` 问进度；
      - **点击交付物节点（文件夹/报告/Diff）** → 打开交付物审阅窗（浏览文件夹明细、报告正文或 Diff），点击「向 `Master` 提问」即带入该交付物上下文唤起全局 `Master`；后端为 `Master` 补充只读溯源工具（按 `artifact_id` 后台查阅产出该交付物的 Desk 群聊与 Bot 会话记录），老板确认无误后在窗内直接 **批准放行（Approve）** 或 **打回修改（Request Changes）**；
-     - **就地设定浮窗**：在 `Offices` 内点击某个 `Bot` / `Agent` / `Skill` / `MCP` 设定时，以可最小化/可收起浮窗直接挂载 `I2/I3` 已有设定组件（不跳离沙盘）。
-- **涉及模块**：`crates/conversations/src/operations_desk/`（交付物溯源只读查询）、`crates/server/src/product_mcp.rs`（`Master` 交付物查证只读工具）、`frontend/src/components/master/FloatingMasterWidget.tsx`、`frontend/src/components/offices/OfficeFloatingWindowHost.tsx`、`DeliverableReviewWindow.tsx`。
-- **不动什么**：不做画布在线改拓扑（归 `I8`）、不做 `Workspace` 跨项目待办收件箱（归 `I7`）、不做隔离任务队列调度（归 `I9`）。
-- **防返工契约**：`OfficeFloatingWindowHost` 仅作薄窗口壳层，内部内容组件 100% 复用 `Workspace` Free Tabs 的同一份组件，杜绝双份维护。
+     - **左侧项目右键 `项目设置（Project Settings）` 与就地设定浮窗**：左侧项目右键新增 **`项目设置`** 入口，以可最小化/可收起浮窗打开该项目的基础信息（名称/仓库）、专属知识与红线（`ProjectContext`）、当前流程范式摘要（范式加载与绑定在 `I8` 开放编辑）与项目内 `Bot` 编组列表；在 `Offices` 内点击某个 `Bot` / `Agent` / `Skill` / `MCP` 设定时同样以浮窗直接挂载 `I2/I3` 已有设定组件（不跳离沙盘）。
+- **涉及模块**：`crates/conversations/src/operations_desk/`（交付物溯源只读查询）、`crates/server/src/product_mcp.rs`（`Master` 交付物查证只读工具）、`frontend/src/components/master/FloatingMasterWidget.tsx`、`frontend/src/components/offices/OfficeFloatingWindowHost.tsx`、`DeliverableReviewWindow.tsx`、`OfficeProjectSettingsWindow.tsx`、`OfficeProjectNav.tsx`。
+- **不动什么**：不做画布在线改拓扑与范式加载写入（归 `I8`）、不做 `Workspace` 跨项目待办收件箱（归 `I7`）、不做隔离任务队列调度（归 `I9`）。
+- **防返工契约**：`OfficeFloatingWindowHost` 仅作薄窗口壳层，内部内容组件 100% 复用 `Workspace` Free Tabs 的同一份组件，杜绝双份维护；`OfficeProjectSettingsWindow` 预留「流程范式（FlowBlueprint）」区块槽位，供 `I8` 无缝开放范式选择与预览绑定。
 - **自动化测试 + 实机截图门禁**：
   - 后端单测：交付物溯源只读查询严格遵守项目隔离与只读边界；审批通过/打回正确更新 `work_item_artifacts.approval_state` 与 `WorkItemStatus`；
-  - 前端 `vitest`：悬浮 `Master` 图标拖拽与点击展开/收回、上下文注入、Desk 群聊浮窗、交付物审阅+审批浮窗、多浮窗最小化与恢复；
-  - 实机 Chrome 截图复核：在 `Workspace` / `Offices` / `Kanban` 三个界面验证悬浮 `Master` 图标均可展开/收回，并在 `Offices` 实机点开 Desk 群聊窗、交付物审阅窗与最小化底条截图核验。
-- **App 人工验收路径**：在任意界面拖动并点击悬浮 `Master` 图标测试展开/收回；进入 `Offices` 点击某个 Desk 节点在群聊窗内 `@Bot` 干预；点击待审批交付物看明细、点「问 Master」验证 Master 后台查阅产出记录后作答，并完成 Approve；点击某 Bot 设定验证以可最小化浮窗打开。
+  - 前端 `vitest`：悬浮 `Master` 图标拖拽与点击展开/收回、上下文注入、Desk 群聊浮窗、交付物审阅+审批浮窗、项目右键 `项目设置` 浮窗、多浮窗最小化与恢复；
+  - 实机 Chrome 截图复核：在 `Workspace` / `Offices` / `Kanban` 三个界面验证悬浮 `Master` 图标均可展开/收回，并在 `Offices` 实机点开项目右键 `项目设置`、Desk 群聊窗、交付物审阅窗与最小化底条截图核验。
+- **App 人工验收路径**：在任意界面拖动并点击悬浮 `Master` 图标测试展开/收回；进入 `Offices` 右键项目打开 `项目设置` 浮窗检查项目信息与上下文；点击某个 Desk 节点在群聊窗内 `@Bot` 干预；点击待审批交付物看明细、点「问 Master」验证 Master 后台查阅产出记录后作答，并完成 Approve；验证多浮窗可最小化到底部条并随时恢复。
 
 #### `I7` — `Workspace` 面向人的跨项目审批与归档工作台（Free Tabs）+ `Workspace ↔ Offices` 跳转闭环
 - **前置依赖**：`I5`、`I6`
@@ -171,14 +171,17 @@ I0 (基线封板 ✅)
 - **自动化测试 + 实机截图门禁**：跨项目收件箱聚合单测、Electron IPC 契约全量测试、前端跨 Tab 跳转与聚焦高亮单测、实机 Chrome 截图核验从 `Workspace` 单子一键跳入 `Offices` 对应项目高亮效果。
 - **App 人工验收路径**：在两个不同项目各造一条待审批单，进入 `工作区` 确认跨项目收件箱同屏可见；点击某单的「去办公室看上下文」确认精准跳转至 `办公室` 对应项目与 Desk；回到 `工作区` 直接完成审批与归档，并用左侧配置区在 Free Tabs 中调整 Bot/Agent 设定。
 
-#### `I8` — `Offices` 无限画布在线编辑（增删 Desk / 连 Loop 边 / 创建与拉入 Bot）+ 项目范式绑定 + `Master` 结构化建项组队闭环
+#### `I8` — 空项目从 0 起盘 + `项目设置` 范式加载 + `Offices` 无限画布手工编辑套件 + `Master` 查库优先/从 0 生成闭环
 - **前置依赖**：`I3`、`I5`、`I6`
-- **目标**：老板在创建项目或首次设置项目时，从已登记的 `FlowBlueprint` 中选定并确认一个范式，项目据此初始化拓扑并绑定；之后新建实例只复用项目当前拓扑。项目编辑不回写资产包，资产更新也不覆盖已编辑的项目。
+- **目标**：彻底取消无 Flow 项目的静默兜底——空项目支持通过 **「和 Master 聊（优先查流程库修改，无匹配则从 0 设计草案）」**、**「在项目设置/空态引导中从 L2 流程库加载范式」** 或 **「空白画布从 0 手工搭建」** 三种路径建立项目级工作流；之后新建 `Work` 只复用项目当前拓扑，项目编辑绝不回写资产包，资产更新也不覆盖已编辑的项目。
 - **本轮唯一主题**：
-  1. **无限画布编辑态**：在 `Offices` 上半区无限画布开放编辑工具栏——支持拖拽调整位置、新增/删除 `Desk` 节点、绘制正常流转边与反馈 `Loop` 边、配置交付物审批门禁、直接**新建 `Bot` 或从 L2 `Role` 拉入已有 `Bot`** 到目标 `Desk`，保存后事务性写回 `desk_stages` 与底层 `workflow` 定义；
-  2. **项目范式绑定**：从已登记的 `flow_blueprint` 列表中选择范式，预览阶段、流转/Loop 边与门禁，展示完整 ID 与版本，经人工确认后绑定。入口为项目创建流程（`ProjectFormDialog`）与既有项目的首次设置。既有项目若已有 I3 绑定但尚未初始化拓扑，先展示已绑定范式，经人确认后再初始化；如更换候选，须显式确认。无拓扑的项目按所选范式初始化项目级 `DeskStage`，`Offices` 持续展示项目已选范式及版本；
-  3. **新建 `Work` 收紧**：`CreateWorkDialog` 选择目标项目与名称，并只读展示目标项目当前范式。新 `Work` 复用项目当前拓扑，各 `Work` 的子任务与进度独立；无拓扑的未初始化项目不得静默回退为 `quant-analysis`，应先引导确认范式（沿用已绑定范式或重新选择）；与绑定不一致的显式范式参数不得静默生效；
-  4. **`Master` 结构化建项与热换装闭环**：为全局 `Master` 开放 `asset_list`、`project_propose_setup`、`project_instantiate`、`project_bot_update_loadout` 与 `ops_desk_create_work` 工具与结构化提案确认卡，老板在全局悬浮 `Master` `Talk` 对话框确认后一键实例化完整 `Project + ProjectContext + Work / DeskStage + GroupSpace + Bots` 或为指定项目代建新 `Work`，并支持热换装/增员。`Master` 可按需求自动提出范式建议，但提案须展示范式 ID、版本与预览，待老板在确认卡中确认后才写入。
+  1. **无限画布手工编辑套件**：在 `Offices` 上半区无限画布开放完整编辑工具栏——支持 `+ 新增 Desk`、重命名与编辑职责、拖拽调整位置、删除 `Desk`（已有历史 `WorkItem` 的工位给出保护提示）、绘制正向交付物边（填写交付物名称）与反馈 `Loop` 虚线回环边、一键开关人工审批门禁（`UserGate`）、直接**新建 `Bot` 或从 L2 `Role` 拉入已有 `Bot`** 到目标 `Desk`，保存前校验拓扑合法性并事务性写回 `desk_stages` 与底层 `workflow` 定义；
+  2. **无 Flow 项目从 0 起盘与 `项目设置` 范式绑定**：
+     - 取消 `I5` 过渡态在 `work.rs` 中对无拓扑项目静默回退 `quant-analysis` 的行为；无拓扑项目在 `Offices` 主区域展示清晰的三入口起盘卡：**① 和 Master 聊定流程（首选）**、**② 从流程库加载范式**、**③ 从 0 手工搭建画布**；
+     - 在 `I6` 已落地的右键 **`项目设置`** 浮窗及创建项目表单（`ProjectFormDialog`）中开放已登记 `flow_blueprint` 列表，支持预览阶段、流转/Loop 边与门禁、展示完整 ID 与版本，经人工确认后初始化并绑定项目级 `DeskStage`；
+     - 既有项目若已有 I3 绑定但尚未初始化拓扑，先展示已绑定范式，经人确认后再初始化；如更换候选，须显式确认；`Offices` 与 `项目设置` 持续展示项目已选范式及版本；
+  3. **新建 `Work` 收紧**：`CreateWorkDialog` 选择目标项目与名称，并只读展示目标项目当前范式/工位数。新 `Work` 复用项目当前拓扑，各 `Work` 的子任务与进度独立；对无拓扑的未初始化项目，禁止静默塞入默认模板，直接引导走上述三入口之一完成流程初始化；与绑定不一致的显式范式参数不得静默生效；
+  4. **`Master` 优先查流程库 → 无匹配则从 0 设计草案的建项/扩流闭环**：为全局 `Master` 开放 `asset_list`、`project_propose_setup`、`project_instantiate`、`project_topology_propose_patch`、`project_bot_update_loadout` 与 `ops_desk_create_work` 工具及结构化提案确认卡——老板与 `Master` 聊需求时，`Master` **必须优先检索本地 L2 `flow_blueprint` 流程库**：若命中相近范式，提案卡明示「复用范式 `<id>@<version>` + 差异改造清单」；若库里无合适范式，`Master` 从 0 设计一套结构化 `Desk` / 交付物 / `Loop` / 审批门 / `Bot` 草案；所有提案均经老板在确认卡拍板后才事务性落盘为本项目独立快照，落盘后老板仍可随时在画布手工微调。
 - **范式生命周期与异常**：
   - **不覆盖**：资产包本体只读，项目编辑不回写资产包；资产版本更新、禁用或重新导入不改写已存在项目；新建实例与范式绑定均不得覆盖已编辑拓扑；更换候选须显式确认，且不覆盖已有拓扑或历史实例；既有实例与任务保持原样；
   - **取消 / 缺包 / 无效 / 失败**：取消不写入，项目保持原状态；无已登记范式时给出导入或启用引导；已绑定范式被禁用或删除后，既有拓扑与实例记录保持可见并标注「范式包不可用」；依赖缺失资源的继续运行或新建实例须提示缺失原因并可恢复（如重新启用或重新导入），不保证必然成功；无效范式在预览阶段说明原因并阻断确认；写入失败整体回滚，可重试或换选；
