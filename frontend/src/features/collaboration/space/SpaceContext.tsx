@@ -36,15 +36,23 @@ import {
 function CollaborationSpaceRuntimeBridge({
   workspaceId,
   initialTarget,
+  messageContextPrefix,
+  defaultRecipients,
   valueRef,
   listenersRef,
 }: {
   workspaceId: string | null;
   initialTarget?: SpaceInitialTarget | null;
+  messageContextPrefix?: string | null;
+  defaultRecipients?: readonly string[];
   valueRef: MutableRefObject<CollaborationSpaceRuntime | null>;
   listenersRef: MutableRefObject<Set<CollaborationSpaceListener>>;
 }) {
-  const value = useCollaborationSpaceRuntime(workspaceId, { initialTarget });
+  const value = useCollaborationSpaceRuntime(workspaceId, {
+    initialTarget,
+    messageContextPrefix,
+    defaultRecipients,
+  });
   valueRef.current = value;
 
   useLayoutEffect(() => {
@@ -60,11 +68,15 @@ export function OptionalCollaborationSpaceProvider({
   enabled,
   workspaceId,
   initialTarget,
+  messageContextPrefix,
+  defaultRecipients,
   children,
 }: {
   enabled: boolean;
   workspaceId: string | null;
   initialTarget?: SpaceInitialTarget | null;
+  messageContextPrefix?: string | null;
+  defaultRecipients?: readonly string[];
   children: ReactNode;
 }) {
   const valueRef = useRef<CollaborationSpaceRuntime | null>(null);
@@ -99,6 +111,8 @@ export function OptionalCollaborationSpaceProvider({
         <CollaborationSpaceRuntimeBridge
           workspaceId={workspaceId}
           initialTarget={initialTarget}
+          messageContextPrefix={messageContextPrefix}
+          defaultRecipients={defaultRecipients}
           valueRef={valueRef}
           listenersRef={listenersRef}
         />
@@ -113,10 +127,14 @@ export function OptionalCollaborationSpaceProvider({
 export function CollaborationSpaceProvider({
   workspaceId,
   initialTarget,
+  messageContextPrefix,
+  defaultRecipients,
   children,
 }: {
   workspaceId: string | null;
   initialTarget?: SpaceInitialTarget | null;
+  messageContextPrefix?: string | null;
+  defaultRecipients?: readonly string[];
   children: ReactNode;
 }) {
   return (
@@ -124,6 +142,8 @@ export function CollaborationSpaceProvider({
       enabled
       workspaceId={workspaceId}
       initialTarget={initialTarget}
+      messageContextPrefix={messageContextPrefix}
+      defaultRecipients={defaultRecipients}
     >
       {children}
     </OptionalCollaborationSpaceProvider>

@@ -384,10 +384,18 @@ function buildScopedSpaceSessionState(
 
 export function useCollaborationSpaceRuntime(
   workspaceId: string | null,
-  options?: { initialTarget?: SpaceInitialTarget | null }
+  options?: {
+    initialTarget?: SpaceInitialTarget | null;
+    messageContextPrefix?: string | null;
+    defaultRecipients?: readonly string[];
+  }
 ) {
   const initialTarget = options?.initialTarget ?? null;
   const hasScopedTarget = Boolean(initialTarget);
+  const messageContextPrefixRef = useRef(options?.messageContextPrefix ?? null);
+  messageContextPrefixRef.current = options?.messageContextPrefix ?? null;
+  const defaultRecipientsRef = useRef(options?.defaultRecipients ?? null);
+  defaultRecipientsRef.current = options?.defaultRecipients ?? null;
   const { t } = useTranslation('panels');
   const workspace = workspaceId ?? '';
   const workspaceRef = useRef(workspace);
@@ -5607,7 +5615,15 @@ export function useCollaborationSpaceRuntime(
 
   const send = async (rawText: string) => {
     const sendingAttachments = attachedImagesRef.current;
-    const content = buildCollaborationSendContent(rawText, sendingAttachments);
+    const rawContent = buildCollaborationSendContent(
+      rawText,
+      sendingAttachments
+    );
+    const contextPrefix = messageContextPrefixRef.current?.trim() ?? '';
+    const content =
+      rawContent && contextPrefix && !rawContent.startsWith(contextPrefix)
+        ? `${contextPrefix}\n\n${rawContent}`
+        : rawContent;
     const textPart = rawText.replace(/\u00a0/g, ' ').trim();
     if (!selected || !content || sending || isBotSessionLoading) return;
     const unmatchedMentions =
@@ -5715,10 +5731,14 @@ export function useCollaborationSpaceRuntime(
         }
         return;
       }
-      const recipients = postRecipients(
+      const parsedRecipients = postRecipients(
         textPart || content,
         allWorkspaceMembers
       );
+      const recipients =
+        parsedRecipients.length > 0
+          ? parsedRecipients
+          : [...(defaultRecipientsRef.current ?? [])];
       const op = operationId;
       const spaceId = selected.space_id;
       const baseMessages =

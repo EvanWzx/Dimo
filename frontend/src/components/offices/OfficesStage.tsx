@@ -6,19 +6,28 @@ import {
   useMemo,
   useRef,
   useState,
+  type MouseEvent,
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AlertCircle,
   Building2,
   ChartGantt,
+  FileCheck2,
+  MessageSquare,
   PanelBottomClose,
   PanelTopClose,
   Plus,
   Rows2,
   Settings2,
+  Sparkles,
+  Users,
 } from 'lucide-react';
 import type { Project, WorkItemArtifactView } from 'shared/types';
+import {
+  useAppContextMenu,
+  type ProductContextMenuItem,
+} from '@/components/context-menu';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { useProject } from '@/contexts/ProjectContext';
@@ -30,9 +39,12 @@ import {
   useOfficeProjectSnapshot,
   useOfficeTopology,
 } from '@/hooks/useOfficeTopology';
+import { operationsDeskApi } from '@/lib/api/operationsDesk';
 import { getErrorMessage } from '@/lib/modals';
 import { toast } from '@/components/ui/toast';
 import { cn } from '@/lib/utils';
+import { useFloatingMasterStore } from '@/stores/useFloatingMasterStore';
+import { useFloatingPopupStore } from '@/stores/useFloatingPopupStore';
 import { CreateWorkDialog } from './CreateWorkDialog';
 import { DeliverableReviewWindow } from './DeliverableReviewWindow';
 import { DeskGroupChatWindow } from './DeskGroupChatWindow';
@@ -89,6 +101,7 @@ type FloatingWindowSpec =
       title: string;
       subtitle: string;
       minimized: boolean;
+      maximized?: boolean;
       zIndex: number;
       position: { x: number; y: number };
       width?: number;
@@ -106,6 +119,7 @@ type FloatingWindowSpec =
       title: string;
       subtitle: string;
       minimized: boolean;
+      maximized?: boolean;
       zIndex: number;
       position: { x: number; y: number };
       width?: number;
@@ -118,6 +132,7 @@ type FloatingWindowSpec =
       title: string;
       subtitle: string;
       minimized: boolean;
+      maximized?: boolean;
       zIndex: number;
       position: { x: number; y: number };
       width?: number;
@@ -130,6 +145,7 @@ type FloatingWindowSpec =
       title: string;
       subtitle?: string;
       minimized: boolean;
+      maximized?: boolean;
       zIndex: number;
       position: { x: number; y: number };
       width?: number;
@@ -155,6 +171,13 @@ interface OfficesStageProps {
  */
 export function OfficesStage({ workspaceId = null }: OfficesStageProps = {}) {
   const { t } = useTranslation('panels');
+  const { openSurfaceMenu } = useAppContextMenu();
+  const openMasterWithContext = useFloatingMasterStore(
+    (s) => s.openWithContext
+  );
+  const patchMasterSurfaceContext = useFloatingMasterStore(
+    (s) => s.patchSurfaceContext
+  );
   const { projectId: routeProjectId } = useProject();
   const { projects, isLoading: projectsLoading } = useProjects();
   const {
@@ -323,10 +346,70 @@ export function OfficesStage({ workspaceId = null }: OfficesStageProps = {}) {
     []
   );
 
+  const handleResizeWindow = useCallback(
+    (
+      id: string,
+      rect: { x: number; y: number; width: number; height: number }
+    ) => {
+      setFloatingWindows((prev) =>
+        prev.map((win) =>
+          win.id === id
+            ? {
+                ...win,
+                position: { x: rect.x, y: rect.y },
+                width: rect.width,
+                height: rect.height,
+              }
+            : win
+        )
+      );
+    },
+    []
+  );
+
+  const handleToggleMaximizeWindow = useCallback((id: string) => {
+    setFloatingWindows((prev) => {
+      const zIndex = (nextZIndexRef.current += 1);
+      return prev.map((win) =>
+        win.id === id
+          ? { ...win, maximized: !win.maximized, minimized: false, zIndex }
+          : win
+      );
+    });
+  }, []);
+
   const selectedProject = useMemo(
     () => projects.find((project) => project.id === selectedProjectId) ?? null,
     [projects, selectedProjectId]
   );
+
+  // Continuously publish Offices live location context to the global Master
+  // widget so Master always knows the active project, selected Desk, and Work.
+  useEffect(() => {
+    const selectedStage = selectedStageKey
+      ? topology?.stages.find((s) => s.stage_key === selectedStageKey) ?? null
+      : null;
+    const selectedWork = selectedWorkId
+      ? topology?.works.find((w) => w.id === selectedWorkId) ?? null
+      : null;
+    patchMasterSurfaceContext({
+      activeTab: 'offices',
+      projectId: selectedProjectId,
+      projectName: selectedProject?.name ?? null,
+      stageKey: selectedStage?.stage_key ?? null,
+      stageName: selectedStage?.name ?? null,
+      workId: selectedWork?.id ?? null,
+      workTitle: selectedWork?.title ?? null,
+    });
+  }, [
+    patchMasterSurfaceContext,
+    selectedProject?.name,
+    selectedProjectId,
+    selectedStageKey,
+    selectedWorkId,
+    topology?.stages,
+    topology?.works,
+  ]);
 
   const handleOpenDeskWindow = useCallback(
     (stageKey: string) => {
@@ -341,11 +424,130 @@ export function OfficesStage({ workspaceId = null }: OfficesStageProps = {}) {
         stageKey,
         title: stage.name,
         subtitle: t('offices.deskChat.subtitle'),
-        width: 540,
-        height: 480,
+        width: 560,
+        height: 520,
       });
     },
     [openOrFocusWindow, selectedProjectId, t, topology]
+  );
+
+  const handleOpenDeskMembersSettings = useCallback(
+    async (stageKey: string) => {
+      if (!selectedProjectId || !topology) return;
+      const stage = topology.stages.find((s) => s.stage_key === stageKey);
+      if (!stage) return;
+      setSelectedStageKey(stageKey);
+      try {
+        const groupSpaceId =
+          stage.group_space_id ??
+          (
+            await operationsDeskApi.ensureStageGroupSpace({
+              projectId: selectedProjectId,
+              stageKey,
+            })
+          ).group_space_id;
+        useFloatingPopupStore.getState().openPopup({
+          id: `space-collection:${groupSpaceId}`,
+          title: `${stage.name} · ${t('offices.deskActions.manageMembersTitle')}`,
+          component: 'space-collection',
+          params: {
+            spaceId: groupSpaceId,
+            spaceName: stage.name,
+            workspaceId: workspaceId ?? undefined,
+            projectId: selectedProjectId,
+            variant: 'group',
+            initialTab: 'members',
+          },
+          width: 620,
+          height: 600,
+        });
+      } catch (err) {
+        toast.error(getErrorMessage(err, t('offices.deskChat.initFailed')));
+      }
+    },
+    [selectedProjectId, t, topology, workspaceId]
+  );
+
+  const handleOpenDeskDeliverables = useCallback(
+    (stageKey: string) => {
+      if (!selectedProjectId || !topology) return;
+      const stage = topology.stages.find((s) => s.stage_key === stageKey);
+      if (!stage) return;
+      setSelectedStageKey(stageKey);
+      openOrFocusWindow({
+        id: `deliverable:${selectedProjectId}:stage:${stageKey}`,
+        kind: 'deliverable_review',
+        projectId: selectedProjectId,
+        stageId: stage.id,
+        stageName: stage.name,
+        title: `${stage.name} · ${t('offices.deliverable.subtitle')}`,
+        subtitle: t('offices.deliverable.subtitle'),
+        width: 540,
+        height: 500,
+      });
+    },
+    [openOrFocusWindow, selectedProjectId, t, topology]
+  );
+
+  const handleDeskContextMenu = useCallback(
+    (event: MouseEvent<HTMLDivElement>, stageKey: string) => {
+      if (!selectedProjectId || !topology) return;
+      const stage = topology.stages.find((s) => s.stage_key === stageKey);
+      if (!stage) return;
+      setSelectedStageKey(stageKey);
+      const projectName = selectedProject?.name ?? selectedProjectId;
+      const items: ProductContextMenuItem[] = [
+        {
+          id: 'desk-open-chat',
+          label: t('offices.deskActions.openChat'),
+          icon: MessageSquare,
+          onSelect: () => handleOpenDeskWindow(stageKey),
+        },
+        {
+          id: 'desk-manage-members',
+          label: t('offices.deskActions.manageMembers'),
+          icon: Users,
+          onSelect: () => {
+            void handleOpenDeskMembersSettings(stageKey);
+          },
+        },
+        {
+          id: 'desk-view-deliverables',
+          label: t('offices.deskActions.viewDeliverables'),
+          icon: FileCheck2,
+          onSelect: () => handleOpenDeskDeliverables(stageKey),
+        },
+        { type: 'separator', id: 'desk-master-sep' },
+        {
+          id: 'desk-ask-master',
+          label: t('offices.deskActions.askMaster'),
+          icon: Sparkles,
+          onSelect: () => {
+            openMasterWithContext({
+              kind: 'desk',
+              projectId: selectedProjectId,
+              projectName,
+              stageKey: stage.stage_key,
+              stageName: stage.name,
+              title: `${projectName} · ${stage.name}`,
+              promptPrefill: `请汇报项目「${projectName}」中「${stage.name}」当前的推进进度、成员分工与潜在卡点。`,
+            });
+          },
+        },
+      ];
+      openSurfaceMenu(event, items);
+    },
+    [
+      handleOpenDeskDeliverables,
+      handleOpenDeskMembersSettings,
+      handleOpenDeskWindow,
+      openMasterWithContext,
+      openSurfaceMenu,
+      selectedProject?.name,
+      selectedProjectId,
+      t,
+      topology,
+    ]
   );
 
   const handleOpenDeliverableWindow = useCallback(
@@ -585,6 +787,7 @@ export function OfficesStage({ workspaceId = null }: OfficesStageProps = {}) {
             title: spec.title,
             subtitle: spec.subtitle,
             minimized: spec.minimized,
+            maximized: spec.maximized,
             zIndex: spec.zIndex,
             position: spec.position,
             width: spec.width,
@@ -617,6 +820,7 @@ export function OfficesStage({ workspaceId = null }: OfficesStageProps = {}) {
             title: spec.title,
             subtitle: spec.subtitle,
             minimized: spec.minimized,
+            maximized: spec.maximized,
             zIndex: spec.zIndex,
             position: spec.position,
             width: spec.width,
@@ -653,6 +857,7 @@ export function OfficesStage({ workspaceId = null }: OfficesStageProps = {}) {
             title: spec.title,
             subtitle: spec.subtitle,
             minimized: spec.minimized,
+            maximized: spec.maximized,
             zIndex: spec.zIndex,
             position: spec.position,
             width: spec.width,
@@ -690,6 +895,7 @@ export function OfficesStage({ workspaceId = null }: OfficesStageProps = {}) {
           title: spec.title,
           subtitle: spec.subtitle,
           minimized: spec.minimized,
+          maximized: spec.maximized,
           zIndex: spec.zIndex,
           position: spec.position,
           width: spec.width,
@@ -937,6 +1143,7 @@ export function OfficesStage({ workspaceId = null }: OfficesStageProps = {}) {
                     selectedStageKey={selectedStageKey}
                     onSelectStage={handleSelectStageFromCanvas}
                     onOpenDesk={handleOpenDeskWindow}
+                    onDeskContextMenu={handleDeskContextMenu}
                     onOpenDeliverable={handleOpenDeliverableWindow}
                   />
                 ) : null}
@@ -976,8 +1183,10 @@ export function OfficesStage({ workspaceId = null }: OfficesStageProps = {}) {
           onFocus={handleFocusWindow}
           onMinimize={handleMinimizeWindow}
           onRestore={handleRestoreWindow}
+          onToggleMaximize={handleToggleMaximizeWindow}
           onClose={handleCloseWindow}
           onMove={handleMoveWindow}
+          onResize={handleResizeWindow}
         />
       </div>
 

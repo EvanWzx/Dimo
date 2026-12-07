@@ -701,6 +701,11 @@ domain_commands! {
     OpsDeskArtifactProvenance => "ops_desk.artifact.provenance" / "conversation.read",
     OpsDeskArtifactReview => "ops_desk.artifact.review" / "conversation.write",
     OpsDeskStageEnsureGroupSpace => "ops_desk.stage.ensure_group_space" / "conversation.write",
+    OpsDeskMasterTalkList => "ops_desk.master_talk.list" / "conversation.read",
+    OpsDeskMasterTalkCreate => "ops_desk.master_talk.create" / "conversation.write",
+    OpsDeskMasterTalkRename => "ops_desk.master_talk.rename" / "conversation.write",
+    OpsDeskMasterTalkArchive => "ops_desk.master_talk.archive" / "conversation.write",
+    OpsDeskMasterTalkDelete => "ops_desk.master_talk.delete" / "conversation.write",
 }
 
 #[async_trait]

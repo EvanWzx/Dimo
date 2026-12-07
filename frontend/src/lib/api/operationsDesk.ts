@@ -1,6 +1,7 @@
 import type {
   ArtifactProvenanceView,
   EnsureStageGroupSpaceResult,
+  MasterTalkSummary,
   OfficeTopologySnapshot,
   OperationsDeskSnapshot,
   ReviewArtifactResult,
@@ -238,5 +239,54 @@ export const operationsDeskApi = {
         stageKey: params.stageKey,
       }
     )) as EnsureStageGroupSpaceResult;
+  },
+
+  async listMasterTalks(
+    workspaceId: string,
+    includeArchived = true
+  ): Promise<MasterTalkSummary[]> {
+    const res = (await getBackendTransport().call('ops_desk.master_talk.list', {
+      workspaceId,
+      includeArchived,
+    })) as { talks?: MasterTalkSummary[] };
+    return Array.isArray(res?.talks) ? res.talks : [];
+  },
+
+  async createMasterTalk(params: {
+    workspaceId: string;
+    projectId?: string | null;
+    title?: string | null;
+  }): Promise<MasterTalkSummary> {
+    return (await getBackendTransport().call('ops_desk.master_talk.create', {
+      workspaceId: params.workspaceId,
+      ...(params.projectId ? { projectId: params.projectId } : {}),
+      ...(params.title?.trim() ? { title: params.title.trim() } : {}),
+    })) as MasterTalkSummary;
+  },
+
+  async renameMasterTalk(
+    talkId: string,
+    title: string
+  ): Promise<MasterTalkSummary> {
+    return (await getBackendTransport().call('ops_desk.master_talk.rename', {
+      talkId,
+      title,
+    })) as MasterTalkSummary;
+  },
+
+  async archiveMasterTalk(
+    talkId: string,
+    archived: boolean
+  ): Promise<MasterTalkSummary> {
+    return (await getBackendTransport().call('ops_desk.master_talk.archive', {
+      talkId,
+      archived,
+    })) as MasterTalkSummary;
+  },
+
+  async deleteMasterTalk(talkId: string): Promise<void> {
+    await getBackendTransport().call('ops_desk.master_talk.delete', {
+      talkId,
+    });
   },
 };

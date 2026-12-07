@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use sqlx::{FromRow, Sqlite, SqlitePool, Transaction};
 use uuid::Uuid;
 
+mod master_talk;
 mod provenance;
 mod queries;
 #[cfg(test)]
@@ -20,6 +21,7 @@ mod topology;
 mod topology_tests;
 mod work;
 
+pub use master_talk::CreateMasterTalkRequest;
 pub use provenance::ReviewArtifactRequest;
 pub use work::CreateWorkRequest;
 
@@ -314,6 +316,47 @@ impl OperationsDeskService {
     ) -> Result<api_types::EnsureStageGroupSpaceResult, OperationsDeskError> {
         provenance::ensure_stage_group_space(&self.read_pool, &self.write_pool, project_id, stage_key)
             .await
+    }
+
+    /// Lists isolated Master Talks for a workspace.
+    pub async fn list_master_talks(
+        &self,
+        workspace_id: &str,
+        include_archived: bool,
+    ) -> Result<Vec<api_types::MasterTalkSummary>, OperationsDeskError> {
+        master_talk::list_master_talks(&self.read_pool, workspace_id, include_archived).await
+    }
+
+    /// Creates a new isolated Master Talk backed by a dedicated `collaboration_spaces` thread.
+    pub async fn create_master_talk(
+        &self,
+        req: CreateMasterTalkRequest,
+    ) -> Result<api_types::MasterTalkSummary, OperationsDeskError> {
+        master_talk::create_master_talk(&self.read_pool, &self.write_pool, req).await
+    }
+
+    /// Renames a Master Talk and its backing space.
+    pub async fn rename_master_talk(
+        &self,
+        talk_id: &str,
+        title: &str,
+    ) -> Result<api_types::MasterTalkSummary, OperationsDeskError> {
+        master_talk::rename_master_talk(&self.read_pool, &self.write_pool, talk_id, title).await
+    }
+
+    /// Archives or restores a Master Talk.
+    pub async fn set_master_talk_archived(
+        &self,
+        talk_id: &str,
+        archived: bool,
+    ) -> Result<api_types::MasterTalkSummary, OperationsDeskError> {
+        master_talk::set_master_talk_archived(&self.read_pool, &self.write_pool, talk_id, archived)
+            .await
+    }
+
+    /// Permanently deletes a Master Talk and its backing space messages/seats.
+    pub async fn delete_master_talk(&self, talk_id: &str) -> Result<(), OperationsDeskError> {
+        master_talk::delete_master_talk(&self.write_pool, talk_id).await
     }
 
     /// Lists `WorkItem`s for a project with optional status filter.

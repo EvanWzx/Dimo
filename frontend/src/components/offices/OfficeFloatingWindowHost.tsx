@@ -6,7 +6,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Minus, X } from 'lucide-react';
+import { Maximize2, Minimize2, Minus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -22,6 +22,7 @@ export interface OfficeFloatingWindowItem {
   title: string;
   subtitle?: string;
   minimized: boolean;
+  maximized?: boolean;
   zIndex: number;
   position: { x: number; y: number };
   width?: number;
@@ -34,30 +35,46 @@ interface OfficeFloatingWindowHostProps {
   onFocus: (id: string) => void;
   onMinimize: (id: string) => void;
   onRestore: (id: string) => void;
+  onToggleMaximize?: (id: string) => void;
   onClose: (id: string) => void;
   onMove: (id: string, position: { x: number; y: number }) => void;
+  onResize?: (
+    id: string,
+    rect: { x: number; y: number; width: number; height: number }
+  ) => void;
 }
 
 interface FloatingWindowFrameProps {
   item: OfficeFloatingWindowItem;
   onFocus: (id: string) => void;
   onMinimize: (id: string) => void;
+  onToggleMaximize?: (id: string) => void;
   onClose: (id: string) => void;
   onMove: (id: string, position: { x: number; y: number }) => void;
+  onResize?: (
+    id: string,
+    rect: { x: number; y: number; width: number; height: number }
+  ) => void;
 }
 
-const DEFAULT_WINDOW_WIDTH = 520;
-const DEFAULT_WINDOW_HEIGHT = 480;
+const DEFAULT_WINDOW_WIDTH = 540;
+const DEFAULT_WINDOW_HEIGHT = 500;
+const MIN_WINDOW_WIDTH = 360;
+const MIN_WINDOW_HEIGHT = 320;
+
+type ResizeEdge = 'e' | 'w' | 's' | 'se';
 
 function FloatingWindowFrame({
   item,
   onFocus,
   onMinimize,
+  onToggleMaximize,
   onClose,
   onMove,
+  onResize,
 }: FloatingWindowFrameProps) {
   const { t } = useTranslation('panels');
-  const [dragging, setDragging] = useState(false);
+  const [interacting, setInteracting] = useState(false);
   const dragRef = useRef<{
     pointerId: number;
     startX: number;
@@ -65,14 +82,28 @@ function FloatingWindowFrame({
     originX: number;
     originY: number;
   } | null>(null);
+  const resizeRef = useRef<{
+    pointerId: number;
+    edge: ResizeEdge;
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+    originW: number;
+    originH: number;
+  } | null>(null);
+
+  const width = item.width ?? DEFAULT_WINDOW_WIDTH;
+  const height = item.height ?? DEFAULT_WINDOW_HEIGHT;
+  const isMaximized = Boolean(item.maximized);
 
   const handleHeaderPointerDown = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
-      if (event.button !== 0) return;
+      if (event.button !== 0 || isMaximized) return;
       if ((event.target as HTMLElement)?.closest('button')) return;
       onFocus(item.id);
       event.currentTarget.setPointerCapture?.(event.pointerId);
-      setDragging(true);
+      setInteracting(true);
       dragRef.current = {
         pointerId: event.pointerId,
         startX: event.clientX,
@@ -81,7 +112,7 @@ function FloatingWindowFrame({
         originY: item.position.y,
       };
     },
-    [item.id, item.position.x, item.position.y, onFocus]
+    [isMaximized, item.id, item.position.x, item.position.y, onFocus]
   );
 
   const handleHeaderPointerMove = useCallback(
@@ -100,14 +131,87 @@ function FloatingWindowFrame({
       const drag = dragRef.current;
       if (!drag || drag.pointerId !== event.pointerId) return;
       dragRef.current = null;
-      setDragging(false);
+      setInteracting(false);
       event.currentTarget.releasePointerCapture?.(event.pointerId);
     },
     []
   );
 
-  const width = item.width ?? DEFAULT_WINDOW_WIDTH;
-  const height = item.height ?? DEFAULT_WINDOW_HEIGHT;
+  const startResize = useCallback(
+    (edge: ResizeEdge) => (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (event.button !== 0 || isMaximized || !onResize) return;
+      event.stopPropagation();
+      onFocus(item.id);
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+      setInteracting(true);
+      resizeRef.current = {
+        pointerId: event.pointerId,
+        edge,
+        startX: event.clientX,
+        startY: event.clientY,
+        originX: item.position.x,
+        originY: item.position.y,
+        originW: width,
+        originH: height,
+      };
+    },
+    [height, isMaximized, item.id, item.position.x, item.position.y, onFocus, onResize, width]
+  );
+
+  const handleResizeMove = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      const state = resizeRef.current;
+      if (!state || state.pointerId !== event.pointerId || !onResize) return;
+      const dx = event.clientX - state.startX;
+      const dy = event.clientY - state.startY;
+      let nextX = state.originX;
+      const nextY = state.originY;
+      let nextW = state.originW;
+      let nextH = state.originH;
+
+      if (state.edge === 'e' || state.edge === 'se') {
+        nextW = Math.max(MIN_WINDOW_WIDTH, state.originW + dx);
+      }
+      if (state.edge === 'w') {
+        const proposedW = Math.max(MIN_WINDOW_WIDTH, state.originW - dx);
+        const clampedX = Math.max(8, state.originX + (state.originW - proposedW));
+        nextW = state.originX + state.originW - clampedX;
+        nextX = clampedX;
+      }
+      if (state.edge === 's' || state.edge === 'se') {
+        nextH = Math.max(MIN_WINDOW_HEIGHT, state.originH + dy);
+      }
+      onResize(item.id, { x: nextX, y: nextY, width: nextW, height: nextH });
+    },
+    [item.id, onResize]
+  );
+
+  const handleResizeUp = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      const state = resizeRef.current;
+      if (!state || state.pointerId !== event.pointerId) return;
+      resizeRef.current = null;
+      setInteracting(false);
+      event.currentTarget.releasePointerCapture?.(event.pointerId);
+    },
+    []
+  );
+
+  const frameStyle = isMaximized
+    ? {
+        left: '12px',
+        top: '12px',
+        width: 'calc(100% - 24px)',
+        height: 'calc(100% - 24px)',
+        zIndex: item.zIndex,
+      }
+    : {
+        left: `${item.position.x}px`,
+        top: `${item.position.y}px`,
+        width: `${width}px`,
+        height: `${height}px`,
+        zIndex: item.zIndex,
+      };
 
   return (
     <section
@@ -115,17 +219,12 @@ function FloatingWindowFrame({
       aria-label={item.title}
       data-testid={`office-floating-window-${item.id}`}
       data-window-kind={item.kind}
+      data-maximized={isMaximized ? 'true' : 'false'}
       onMouseDown={() => onFocus(item.id)}
-      style={{
-        left: `${item.position.x}px`,
-        top: `${item.position.y}px`,
-        width: `${width}px`,
-        height: `${height}px`,
-        zIndex: item.zIndex,
-      }}
+      style={frameStyle}
       className={cn(
-        'pointer-events-auto absolute flex max-h-[calc(100%-3rem)] max-w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-xl border border-border bg-background shadow-2xl',
-        dragging && 'select-none'
+        'pointer-events-auto absolute flex max-h-[calc(100%-1.5rem)] max-w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-xl border border-border bg-background shadow-2xl',
+        interacting && 'select-none'
       )}
     >
       <div
@@ -133,7 +232,11 @@ function FloatingWindowFrame({
         onPointerDown={handleHeaderPointerDown}
         onPointerMove={handleHeaderPointerMove}
         onPointerUp={handleHeaderPointerUp}
-        className="flex shrink-0 cursor-grab items-center justify-between gap-2 border-b border-border bg-muted/40 px-3 py-2 active:cursor-grabbing"
+        onDoubleClick={() => onToggleMaximize?.(item.id)}
+        className={cn(
+          'flex shrink-0 items-center justify-between gap-2 border-b border-border bg-muted/40 px-3 py-2',
+          !isMaximized && 'cursor-grab active:cursor-grabbing'
+        )}
       >
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-xs font-semibold text-foreground">
@@ -158,6 +261,32 @@ function FloatingWindowFrame({
           >
             <Minus className="h-3.5 w-3.5" />
           </Button>
+          {onToggleMaximize ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-6 w-6"
+              data-testid={`office-floating-maximize-${item.id}`}
+              aria-label={
+                isMaximized
+                  ? t('offices.windows.restoreSize')
+                  : t('offices.windows.maximize')
+              }
+              title={
+                isMaximized
+                  ? t('offices.windows.restoreSize')
+                  : t('offices.windows.maximize')
+              }
+              onClick={() => onToggleMaximize(item.id)}
+            >
+              {isMaximized ? (
+                <Minimize2 className="h-3.5 w-3.5" />
+              ) : (
+                <Maximize2 className="h-3.5 w-3.5" />
+              )}
+            </Button>
+          ) : null}
           <Button
             type="button"
             variant="ghost"
@@ -175,22 +304,59 @@ function FloatingWindowFrame({
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {item.content}
       </div>
+
+      {!isMaximized && onResize ? (
+        <>
+          <div
+            data-testid={`office-floating-resize-e-${item.id}`}
+            onPointerDown={startResize('e')}
+            onPointerMove={handleResizeMove}
+            onPointerUp={handleResizeUp}
+            className="absolute right-0 top-10 bottom-3 w-1.5 cursor-ew-resize"
+          />
+          <div
+            data-testid={`office-floating-resize-w-${item.id}`}
+            onPointerDown={startResize('w')}
+            onPointerMove={handleResizeMove}
+            onPointerUp={handleResizeUp}
+            className="absolute left-0 top-10 bottom-3 w-1.5 cursor-ew-resize"
+          />
+          <div
+            data-testid={`office-floating-resize-s-${item.id}`}
+            onPointerDown={startResize('s')}
+            onPointerMove={handleResizeMove}
+            onPointerUp={handleResizeUp}
+            className="absolute bottom-0 left-3 right-3 h-1.5 cursor-ns-resize"
+          />
+          <div
+            data-testid={`office-floating-resize-se-${item.id}`}
+            onPointerDown={startResize('se')}
+            onPointerMove={handleResizeMove}
+            onPointerUp={handleResizeUp}
+            className="absolute right-0 bottom-0 h-3.5 w-3.5 cursor-nwse-resize"
+            title={t('offices.windows.resize')}
+          />
+        </>
+      ) : null}
     </section>
   );
 }
 
 /**
- * Thin floating window manager scoped to `Offices`. Supports multiple draggable
- * windows, focus stacking, minimize-to-bottom-dock, restore, and close while
- * reusing the exact same inner React components as `Workspace` Free Tabs.
+ * Thin floating window manager scoped to `Offices`. Supports multiple draggable,
+ * resizable, maximizable windows, focus stacking, minimize-to-bottom-dock,
+ * restore, and close while reusing the exact same inner React components as
+ * `Workspace` Free Tabs.
  */
 export function OfficeFloatingWindowHost({
   windows,
   onFocus,
   onMinimize,
   onRestore,
+  onToggleMaximize,
   onClose,
   onMove,
+  onResize,
 }: OfficeFloatingWindowHostProps) {
   const { t } = useTranslation('panels');
   if (windows.length === 0) return null;
@@ -209,8 +375,10 @@ export function OfficeFloatingWindowHost({
           item={win}
           onFocus={onFocus}
           onMinimize={onMinimize}
+          onToggleMaximize={onToggleMaximize}
           onClose={onClose}
           onMove={onMove}
+          onResize={onResize}
         />
       ))}
 

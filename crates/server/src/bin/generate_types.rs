@@ -95,9 +95,9 @@ use api_types::{
         AssignmentClaimState, ContextLayerPreview, Department, DeskStageEdge, DeskStageEdgeKind,
         DeskStageEdgeSpec, DeskStagePosition, DeskStageStatus, DeskStageSummary,
         EnsureStageGroupSpaceResult, ExportSanitizeReport, ExportSanitizeSeverity,
-        ExportSanitizeViolation, GanttBar, GanttBarClaimedMember, MemberProfileView,
-        OfficeTopologySnapshot, OperationsDeskBotSummary, OperationsDeskSnapshot,
-        ProjectContextView, PromotionScope, ReviewArtifactResult, WorkCreateResult, WorkGanttRow,
+        ExportSanitizeViolation, GanttBar, GanttBarClaimedMember, MasterTalkSummary,
+        MemberProfileView, OfficeTopologySnapshot, OperationsDeskBotSummary,
+        OperationsDeskSnapshot, ProjectContextView, PromotionScope, ReviewArtifactResult, WorkCreateResult, WorkGanttRow,
         WorkItemArtifactApprovalState, WorkItemArtifactSourceKind, WorkItemArtifactSummary,
         WorkItemArtifactView, WorkItemAssignmentView, WorkItemStatus, WorkItemView, WriteAccess,
     },
@@ -799,6 +799,7 @@ fn replacement_declarations() -> BTreeMap<String, String> {
     insert_declaration::<ArtifactProvenanceView>(&mut decls);
     insert_declaration::<ReviewArtifactResult>(&mut decls);
     insert_declaration::<EnsureStageGroupSpaceResult>(&mut decls);
+    insert_declaration::<MasterTalkSummary>(&mut decls);
 
     insert_declaration::<Workspace>(&mut decls);
     insert_declaration::<WorkspaceWithStatus>(&mut decls);

@@ -5,9 +5,9 @@ use api_types::{
 };
 use application::{ApplicationError, DomainCommand};
 use conversations::operations_desk::{
-    AddWorkItemArtifactRequest, AssignWorkItemBotRequest, CreateWorkItemRequest,
-    CreateWorkRequest, OperationsDeskError, OperationsDeskService, ReviewArtifactRequest,
-    TransitionWorkItemRequest, operations_desk_changed_payload,
+    AddWorkItemArtifactRequest, AssignWorkItemBotRequest, CreateMasterTalkRequest,
+    CreateWorkItemRequest, CreateWorkRequest, OperationsDeskError, OperationsDeskService,
+    ReviewArtifactRequest, TransitionWorkItemRequest, operations_desk_changed_payload,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -29,6 +29,11 @@ pub(crate) fn is_operations_desk_domain_command(command: DomainCommand) -> bool 
             | DomainCommand::OpsDeskArtifactProvenance
             | DomainCommand::OpsDeskArtifactReview
             | DomainCommand::OpsDeskStageEnsureGroupSpace
+            | DomainCommand::OpsDeskMasterTalkList
+            | DomainCommand::OpsDeskMasterTalkCreate
+            | DomainCommand::OpsDeskMasterTalkRename
+            | DomainCommand::OpsDeskMasterTalkArchive
+            | DomainCommand::OpsDeskMasterTalkDelete
             | DomainCommand::OpsDeskTopologyGet
             | DomainCommand::OpsDeskWorkCreate
     )
@@ -187,6 +192,50 @@ struct OpsDeskStageEnsureGroupSpaceArgs {
     project_id: String,
     #[serde(alias = "stage_key")]
     stage_key: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OpsDeskMasterTalkListArgs {
+    #[serde(alias = "workspace_id")]
+    workspace_id: String,
+    #[serde(default, alias = "include_archived")]
+    include_archived: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OpsDeskMasterTalkCreateArgs {
+    #[serde(alias = "workspace_id")]
+    workspace_id: String,
+    #[serde(default, alias = "project_id")]
+    project_id: Option<String>,
+    #[serde(default)]
+    title: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OpsDeskMasterTalkRenameArgs {
+    #[serde(alias = "talk_id")]
+    talk_id: String,
+    title: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OpsDeskMasterTalkArchiveArgs {
+    #[serde(alias = "talk_id")]
+    talk_id: String,
+    #[serde(default = "default_true")]
+    archived: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OpsDeskMasterTalkDeleteArgs {
+    #[serde(alias = "talk_id")]
+    talk_id: String,
 }
 
 fn map_ops_desk_err(err: OperationsDeskError) -> ApplicationError {
@@ -387,6 +436,50 @@ pub(crate) async fn execute_operations_desk_domain_command(
                 .map_err(map_ops_desk_err)?;
             emit_ops_desk_changed(events, &project_id, None);
             serde_json::to_value(result).map_err(internal_error)
+        }
+        DomainCommand::OpsDeskMasterTalkList => {
+            let parsed: OpsDeskMasterTalkListArgs = parse(args)?;
+            let talks = service
+                .list_master_talks(&parsed.workspace_id, parsed.include_archived)
+                .await
+                .map_err(map_ops_desk_err)?;
+            Ok(json!({ "talks": talks }))
+        }
+        DomainCommand::OpsDeskMasterTalkCreate => {
+            let parsed: OpsDeskMasterTalkCreateArgs = parse(args)?;
+            let talk = service
+                .create_master_talk(CreateMasterTalkRequest {
+                    workspace_id: parsed.workspace_id,
+                    project_id: parsed.project_id,
+                    title: parsed.title,
+                })
+                .await
+                .map_err(map_ops_desk_err)?;
+            serde_json::to_value(talk).map_err(internal_error)
+        }
+        DomainCommand::OpsDeskMasterTalkRename => {
+            let parsed: OpsDeskMasterTalkRenameArgs = parse(args)?;
+            let talk = service
+                .rename_master_talk(&parsed.talk_id, &parsed.title)
+                .await
+                .map_err(map_ops_desk_err)?;
+            serde_json::to_value(talk).map_err(internal_error)
+        }
+        DomainCommand::OpsDeskMasterTalkArchive => {
+            let parsed: OpsDeskMasterTalkArchiveArgs = parse(args)?;
+            let talk = service
+                .set_master_talk_archived(&parsed.talk_id, parsed.archived)
+                .await
+                .map_err(map_ops_desk_err)?;
+            serde_json::to_value(talk).map_err(internal_error)
+        }
+        DomainCommand::OpsDeskMasterTalkDelete => {
+            let parsed: OpsDeskMasterTalkDeleteArgs = parse(args)?;
+            service
+                .delete_master_talk(&parsed.talk_id)
+                .await
+                .map_err(map_ops_desk_err)?;
+            Ok(json!({ "deleted": true }))
         }
         DomainCommand::OpsDeskWorkCreate => {
             let parsed: OpsDeskWorkCreateArgs = parse(args)?;

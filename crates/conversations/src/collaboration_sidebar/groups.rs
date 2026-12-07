@@ -230,7 +230,9 @@ pub async fn list_sidebar(
     let mut items = Vec::new();
     let groups = sqlx::query_as::<_, (String, String, Option<String>, String)>(
         r#"SELECT id, name, tag_color, created_at FROM collaboration_spaces
-           WHERE workspace_id = ? ORDER BY created_at, id"#,
+           WHERE workspace_id = ?
+             AND id NOT IN (SELECT space_id FROM master_talks)
+           ORDER BY created_at, id"#,
     )
     .bind(&workspace_str)
     .fetch_all(pool)

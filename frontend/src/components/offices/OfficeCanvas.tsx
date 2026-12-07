@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type MouseEvent } from 'react';
 import { MarkerType, ReactFlow } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { useTranslation } from 'react-i18next';
@@ -23,9 +23,14 @@ interface OfficeCanvasProps {
   edges: OfficeTopologySnapshot['edges'];
   selectedStageKey: string | null;
   onSelectStage: (stageKey: string) => void;
-  /** Reserved for the I6 floating Desk group-chat window. */
+  /** Opens the I6 floating Desk group-chat window. */
   onOpenDesk?: (stageKey: string) => void;
-  /** Reserved for the I6 deliverable review window. */
+  /** Opens the Desk right-click context menu (group chat, members, deliverables, Master). */
+  onDeskContextMenu?: (
+    event: MouseEvent<HTMLDivElement>,
+    stageKey: string
+  ) => void;
+  /** Opens the I6 deliverable review window. */
   onOpenDeliverable?: (edgeId: string) => void;
 }
 
@@ -33,7 +38,11 @@ function toFlowNode(
   stage: DeskStageSummary,
   selectedStageKey: string | null,
   onSelectStage: (stageKey: string) => void,
-  onOpenDesk?: (stageKey: string) => void
+  onOpenDesk?: (stageKey: string) => void,
+  onDeskContextMenu?: (
+    event: MouseEvent<HTMLDivElement>,
+    stageKey: string
+  ) => void
 ): DeskStageFlowNode {
   return {
     id: stage.stage_key,
@@ -44,6 +53,7 @@ function toFlowNode(
       selected: stage.stage_key === selectedStageKey,
       onSelect: onSelectStage,
       onOpenDesk,
+      onContextMenu: onDeskContextMenu,
     },
     draggable: false,
     connectable: false,
@@ -63,6 +73,7 @@ export function OfficeCanvas({
   selectedStageKey,
   onSelectStage,
   onOpenDesk,
+  onDeskContextMenu,
   onOpenDeliverable,
 }: OfficeCanvasProps) {
   const { t } = useTranslation('panels');
@@ -70,9 +81,15 @@ export function OfficeCanvas({
   const flowNodes = useMemo<DeskStageFlowNode[]>(
     () =>
       stages.map((stage) =>
-        toFlowNode(stage, selectedStageKey, onSelectStage, onOpenDesk)
+        toFlowNode(
+          stage,
+          selectedStageKey,
+          onSelectStage,
+          onOpenDesk,
+          onDeskContextMenu
+        )
       ),
-    [stages, selectedStageKey, onSelectStage, onOpenDesk]
+    [stages, selectedStageKey, onSelectStage, onOpenDesk, onDeskContextMenu]
   );
 
   const flowEdges = useMemo<DeskStageFlowEdge[]>(

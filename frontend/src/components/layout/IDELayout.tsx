@@ -46,6 +46,11 @@ import { GithubStarPrompt } from '@/components/layout/GithubStarPrompt';
 import { MobileDeviceConnectBanner } from '@/components/layout/MobileDeviceConnectBanner';
 import { StatusBar } from '@/components/layout/StatusBar';
 import { FloatingMasterWidget } from '@/components/master/FloatingMasterWidget';
+import { FloatingDetailPopupHost } from '@/components/master/FloatingDetailPopupHost';
+import {
+  useFloatingMasterStore,
+  type FloatingMasterSurfaceTab,
+} from '@/stores/useFloatingMasterStore';
 import { WorkspaceZeroProjectStage } from '@/components/layout/WorkspaceZeroProjectStage';
 import { ProjectLayoutScope, useProject } from '@/contexts/ProjectContext';
 import { useLayoutStore } from '@/stores/useLayoutStore';
@@ -222,7 +227,7 @@ export function IDELayout({
   const dockviewRootRef = useRef<HTMLDivElement>(null);
   const dockviewListenersCleanupRef = useRef<(() => void) | null>(null);
   const { activeWorktreeId } = useWorktree();
-  const { projectId: contextProjectId } = useProject();
+  const { projectId: contextProjectId, project } = useProject();
   const projectId = contextProjectId ?? routeProjectId;
   const projectKey = getProjectScopeKey(projectId);
   const rememberedWorkspaceId = useProjectViewStateStore(
@@ -265,6 +270,38 @@ export function IDELayout({
   const effectiveActiveTab = effectiveWorkspaceTab(routeTab, activeTab, {
     collaborationEnabled: Boolean(config?.multi_agent_enabled),
   });
+  const patchMasterSurfaceContext = useFloatingMasterStore(
+    (state) => state.patchSurfaceContext
+  );
+  useEffect(() => {
+    const surfaceTab: FloatingMasterSurfaceTab =
+      effectiveActiveTab === 'offices'
+        ? 'offices'
+        : effectiveActiveTab === 'kanban'
+          ? 'kanban'
+          : 'workspace';
+    if (surfaceTab === 'offices') {
+      // OfficesStage owns fine-grained project/desk/work selection while active.
+      patchMasterSurfaceContext({
+        activeTab: 'offices',
+      });
+      return;
+    }
+    patchMasterSurfaceContext({
+      activeTab: surfaceTab,
+      projectId: projectId ?? null,
+      projectName: project?.name ?? null,
+      stageKey: null,
+      stageName: null,
+      workId: null,
+      workTitle: null,
+    });
+  }, [
+    effectiveActiveTab,
+    patchMasterSurfaceContext,
+    project?.name,
+    projectId,
+  ]);
   const hasProject = Boolean(projectId);
   const [isDockviewMounted, setIsDockviewMounted] = useState(
     () => hasProject && effectiveActiveTab === 'workspace'
@@ -1261,6 +1298,8 @@ export function IDELayout({
         projectId={projectId ?? null}
         collaborationEnabled={collaborationEnabled}
       />
+
+      <FloatingDetailPopupHost />
 
       <StatusBar />
     </div>

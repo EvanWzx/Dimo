@@ -2229,9 +2229,20 @@
     },
     "windows": {
       "minimize": "Minimize to dock",
+      "maximize": "Maximize window",
+      "restoreSize": "Restore window size",
+      "restore": "Restore window",
+      "resize": "Drag to resize window",
       "close": "Close window",
       "dockAria": "Minimized Offices windows",
       "loadingSettings": "Loading settings..."
+    },
+    "deskActions": {
+      "openChat": "Open Group Chat",
+      "manageMembers": "Group & Members",
+      "manageMembersTitle": "Group & Members",
+      "viewDeliverables": "View Deliverables & Approvals",
+      "askMaster": "Ask Master about Desk"
     },
     "deskChat": {
       "subtitle": "Desk multi-Bot group chat",
@@ -2290,11 +2301,42 @@
   "floatingMaster": {
     "dialogAria": "{{name}} Global Assistant",
     "subtitle": "Global assistant · reachable anywhere",
+    "defaultTalkTitle": "Main Talk",
+    "botSettings": "Bot Settings",
     "open": "Open {{name}} chat",
+    "orbAria": "Toggle {{name}} floating chat",
+    "orbTitle": "{{name}} (click to open, drag to move)",
+    "unreadBadgeAria": "{{count}} completed Master replies",
     "collapse": "Collapse chat",
     "copyPrompt": "Copy prompt",
     "copied": "Copied",
     "clearContext": "Clear context",
+    "locationLabel": "Location:",
+    "locationSynced": "Synced",
+    "locationOff": "Paused",
+    "locationToggleHint": "When enabled, messages sent to Master include your current tab, project, and Desk location context",
+    "surface": {
+      "workspace": "Workspace",
+      "offices": "Offices",
+      "kanban": "Kanban"
+    },
+    "sessions": {
+      "listTitle": "Master Talks",
+      "newTalk": "New Talk",
+      "history": "History",
+      "closeTalk": "Close talk and return to Main Talk",
+      "pinned": "Default",
+      "loading": "Loading talks...",
+      "rename": "Rename",
+      "saveRename": "Save title",
+      "archive": "Archive",
+      "restore": "Restore",
+      "delete": "Delete",
+      "archivedSection": "Archived ({{count}})"
+    },
+    "unavailableTitle": "{{name}} is not ready",
+    "unavailableHint": "Master is still initializing for this workspace. Try opening Workspace once or retry shortly.",
+    "selectProjectHint": "Select or open a project to collaborate with Master, inspect deliverables, or launch works.",
     "readyTitle": "{{name}} is ready",
     "readyHintWithProject": "Copy the contextual prompt above or enable collaboration in Workspace to chat with Master live.",
     "readyHintNoProject": "Select or open a project to collaborate with Master, inspect deliverables, or launch works.",
@@ -2304,5 +2346,9 @@
       "deliverable": "Deliverable Review",
       "work_item": "Task Context"
     }
+  },
+  "floatingPopup": {
+    "loading": "Loading panel...",
+    "unsupported": "Unsupported popup panel: {{component}}"
   }
 }

@@ -10,6 +10,8 @@ import {
 import { CollaborationSpaceLayout } from '@/features/collaboration/CollaborationSpacePage';
 import { CollaborationSpaceProvider } from '@/features/collaboration/space/SpaceContext';
 import type { SpaceInitialTarget } from '@/features/collaboration/space/types';
+import { FloatingPanelActionsBridge } from '@/components/master/FloatingDetailPopupHost';
+import '@/components/master/floatingCollabEmbed.css';
 import { operationsDeskApi } from '@/lib/api/operationsDesk';
 import { getErrorMessage } from '@/lib/modals';
 import { useFloatingMasterStore } from '@/stores/useFloatingMasterStore';
@@ -169,13 +171,17 @@ export function DeskGroupChatWindow({
             </div>
           </div>
         ) : groupTarget && workspaceId ? (
-          <CollaborationSpaceProvider
-            key={`${workspaceId}:${groupTarget.spaceId}`}
-            workspaceId={workspaceId}
-            initialTarget={groupTarget}
-          >
-            <CollaborationSpaceLayout hideSpacesPane />
-          </CollaborationSpaceProvider>
+          <FloatingPanelActionsBridge active>
+            <div className="floating-collab-embed flex min-h-0 flex-1 flex-col">
+              <CollaborationSpaceProvider
+                key={`${workspaceId}:${groupTarget.spaceId}`}
+                workspaceId={workspaceId}
+                initialTarget={groupTarget}
+              >
+                <CollaborationSpaceLayout hideSpacesPane />
+              </CollaborationSpaceProvider>
+            </div>
+          </FloatingPanelActionsBridge>
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 p-5 text-center text-xs text-muted-foreground">
             <MessageSquare className="h-5 w-5 text-muted-foreground" />

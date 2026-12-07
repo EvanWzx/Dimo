@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, type MouseEvent } from 'react';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import { useTranslation } from 'react-i18next';
 import { MessageSquare } from 'lucide-react';
@@ -21,6 +21,7 @@ export interface DeskStageNodeData {
   selected: boolean;
   onSelect?: (stageKey: string) => void;
   onOpenDesk?: (stageKey: string) => void;
+  onContextMenu?: (event: MouseEvent<HTMLDivElement>, stageKey: string) => void;
   [key: string]: unknown;
 }
 
@@ -36,7 +37,7 @@ export const DeskStageNode = memo(function DeskStageNode({
   data,
 }: NodeProps<DeskStageFlowNode>) {
   const { t } = useTranslation('panels');
-  const { stage, selected, onSelect, onOpenDesk } = data;
+  const { stage, selected, onSelect, onOpenDesk, onContextMenu } = data;
   const tone = deskStageStatusTone(stage.status);
   const visibleMembers = stage.member_ids.slice(0, MAX_VISIBLE_AVATARS);
   const overflowCount = stage.member_ids.length - visibleMembers.length;
@@ -45,6 +46,9 @@ export const DeskStageNode = memo(function DeskStageNode({
     <div
       data-testid={`office-desk-node-${stage.stage_key}`}
       data-selected={selected ? 'true' : 'false'}
+      onContextMenu={
+        onContextMenu ? (event) => onContextMenu(event, stage.stage_key) : undefined
+      }
       className={cn(
         'settings-surface pointer-events-auto relative w-52 rounded-lg border text-left shadow-none transition-shadow',
         selected

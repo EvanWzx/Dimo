@@ -14,6 +14,7 @@ import type {
 } from 'shared/types';
 import { AppContextMenuHost } from '@/components/context-menu';
 import { OPERATIONS_DESK_CHANGED_EVENT } from '@/hooks/useOperationsDesk';
+import { useFloatingPopupStore } from '@/stores/useFloatingPopupStore';
 import { OfficesStage } from './OfficesStage';
 
 const {
@@ -29,6 +30,7 @@ const {
     getOfficeTopology: vi.fn(),
     createWork: vi.fn(),
     getSnapshot: vi.fn(),
+    ensureStageGroupSpace: vi.fn(),
   },
   mockProjectsApi: {
     listArchived: vi.fn(),
@@ -79,6 +81,7 @@ vi.mock('@xyflow/react', () => ({
         stage: { name: string };
         selected: boolean;
         onSelect?: (stageKey: string) => void;
+        onContextMenu?: (event: React.MouseEvent<HTMLElement>, stageKey: string) => void;
       };
     }>;
     edges: Array<{
@@ -98,6 +101,7 @@ vi.mock('@xyflow/react', () => ({
           data-testid={`rf-node-${node.id}`}
           data-selected={node.data.selected ? 'true' : 'false'}
           onClick={() => node.data.onSelect?.(node.id)}
+          onContextMenu={(event) => node.data.onContextMenu?.(event, node.id)}
         >
           {node.data.stage.name}
         </button>
@@ -823,5 +827,46 @@ describe('OfficesStage', () => {
     expect(
       await screen.findByTestId(`office-floating-window-${winId}`)
     ).toBeInTheDocument();
+  });
+
+  it('opens Desk right-click context menu and launches Group & Members popup on members tab', async () => {
+    const user = userEvent.setup();
+    useFloatingPopupStore.setState({ popups: [], nextZIndex: 60 });
+    mockApi.ensureStageGroupSpace.mockResolvedValue({
+      stage_id: 'stage-analysis',
+      group_space_id: 'space-desk-analysis',
+      created: false,
+    });
+    renderStage();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('rf-node-analysis')).toBeInTheDocument();
+    });
+
+    fireEvent.contextMenu(screen.getByTestId('rf-node-analysis'));
+    expect(
+      await screen.findByRole('menuitem', { name: '打开工作群' })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('menuitem', { name: '查看交付物与审批' })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('menuitem', { name: '问 Master 本工位进度' })
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('menuitem', { name: '群聊与成员管理' }));
+
+    await waitFor(() => {
+      expect(mockApi.ensureStageGroupSpace).toHaveBeenCalledWith({
+        projectId: 'proj-a',
+        stageKey: 'analysis',
+      });
+      const popups = useFloatingPopupStore.getState().popups;
+      expect(popups).toHaveLength(1);
+      expect(popups[0].component).toBe('space-collection');
+      expect(popups[0].params.spaceId).toBe('space-desk-analysis');
+      expect(popups[0].params.variant).toBe('group');
+      expect(popups[0].params.initialTab).toBe('members');
+    });
   });
 });

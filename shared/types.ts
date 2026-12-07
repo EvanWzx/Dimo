@@ -2691,3 +2691,5 @@ export type ArtifactProvenanceView = { artifact: WorkItemArtifactView, project_i
 export type EnsureStageGroupSpaceResult = { stage_id: string, stage_key: string, group_space_id: string, space_name: string, };
 
 export type ReviewArtifactResult = { artifact: WorkItemArtifactView, work_item: WorkItemView, };
+
+export type MasterTalkSummary = { id: string, workspace_id: string, project_id?: string | null, title: string, space_id: string, archived_at?: string | null, message_count: number, last_agent_seq: number, last_message_preview?: string | null, created_at: string, updated_at: string, };

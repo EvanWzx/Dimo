@@ -876,6 +876,28 @@ pub struct EnsureStageGroupSpaceResult {
     pub space_name: String,
 }
 
+/// One isolated Boss <-> Master conversation session (`master_talks`, Iteration I6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct MasterTalkSummary {
+    pub id: String,
+    pub workspace_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
+    pub title: String,
+    pub space_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archived_at: Option<String>,
+    #[ts(type = "number")]
+    pub message_count: i64,
+    #[ts(type = "number")]
+    pub last_agent_seq: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_message_preview: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
