@@ -59,7 +59,11 @@ export function DeskGroupChatWindow({
     setLoading(true);
     setError(null);
     void operationsDeskApi
-      .ensureStageGroupSpace({ projectId, stageKey: stage.stage_key })
+      .ensureStageGroupSpace({
+        projectId,
+        stageKey: stage.stage_key,
+        workspaceId,
+      })
       .then((res) => {
         if (!active) return;
         setGroupSpaceId(res.group_space_id);
@@ -74,7 +78,7 @@ export function DeskGroupChatWindow({
     return () => {
       active = false;
     };
-  }, [projectId, stage.group_space_id, stage.stage_key, retrySeed, t]);
+  }, [projectId, stage.group_space_id, stage.stage_key, workspaceId, retrySeed, t]);
 
   const groupTarget = useMemo<SpaceInitialTarget | null>(() => {
     if (!groupSpaceId) return null;
@@ -107,7 +111,9 @@ export function DeskGroupChatWindow({
           <Users className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
           {stage.member_ids.length > 0 ? (
             stage.member_ids.map((memberId) => {
-              const label = memberNames[memberId] ?? memberId;
+              const label =
+                memberNames[memberId]?.trim() ||
+                t('offices.deskChat.memberFallback');
               return (
                 <span
                   key={memberId}

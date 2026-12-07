@@ -708,6 +708,22 @@ pub async fn post_direct_message_with(
     ),
     CollaborationError,
 > {
+    post_direct_message_with_extra(pool, input, turn_delivery, serde_json::Map::new()).await
+}
+
+pub async fn post_direct_message_with_extra(
+    pool: &SqlitePool,
+    input: PostDirectMessage,
+    turn_delivery: &DeliveryContext,
+    extra_envelope: serde_json::Map<String, Value>,
+) -> Result<
+    (
+        SpacePostResult,
+        Uuid,
+        crate::collaboration_sidebar::SidebarMember,
+    ),
+    CollaborationError,
+> {
     let content = input.content.trim().to_string();
     let content = content.as_str();
     if content.is_empty() {
@@ -788,7 +804,7 @@ pub async fn post_direct_message_with(
         published: &published,
         summary: Some(summary.as_str()),
         conversation_id: None,
-        extra: Map::new(),
+        extra: extra_envelope,
     });
     let deliveries = vec![QueuedSpaceDelivery {
         conversation_id,

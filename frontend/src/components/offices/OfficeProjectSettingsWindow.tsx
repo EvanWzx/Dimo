@@ -137,7 +137,9 @@ export function OfficeProjectSettingsWindow({
                   </span>
                 </div>
                 <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-2xs text-muted-foreground">
-                  {bot.write_access}
+                  {t(`offices.projectSettings.writeAccess.${bot.write_access}`, {
+                    defaultValue: bot.write_access,
+                  })}
                 </span>
               </div>
             ))}

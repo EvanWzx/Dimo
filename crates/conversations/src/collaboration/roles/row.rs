@@ -81,6 +81,17 @@ impl ListRow {
                  AND s.status != 'archived'
                  AND s.workspace_id = ?
                  AND datetime(replace(substr(s.updated_at, 1, 19), 'T', ' ')) >= datetime(?)
+                 AND NOT EXISTS (
+                   SELECT 1 FROM collaboration_space_members m
+                   JOIN master_talks mt ON mt.space_id = m.space_id
+                   WHERE m.conversation_id IS NOT NULL
+                     AND replace(m.conversation_id, '-', '') = lower(hex(s.id))
+                 )
+                 AND NOT EXISTS (
+                   SELECT 1 FROM collaboration_thread_members tm
+                   JOIN master_talks mt ON mt.space_id = tm.thread_id
+                   WHERE replace(tm.conversation_id, '-', '') = lower(hex(s.id))
+                 )
                ORDER BY s.updated_at DESC
                LIMIT ?"#,
         )

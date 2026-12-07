@@ -120,6 +120,10 @@ export const useFloatingPopupStore = create<FloatingPopupState>((set) => ({
     }),
   focusPopup: (id) =>
     set((state) => {
+      const target = state.popups.find((p) => p.id === id);
+      if (!target) return state;
+      const maxZ = state.popups.reduce((m, p) => Math.max(m, p.zIndex), 0);
+      if (target.zIndex === maxZ && maxZ > 0) return state;
       const zIndex = state.nextZIndex + 1;
       return {
         nextZIndex: zIndex,

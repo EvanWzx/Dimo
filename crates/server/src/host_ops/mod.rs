@@ -926,6 +926,42 @@ impl ServerApplicationDomains {
 
     async fn delete_project(&self, args: Value) -> Result<Value, ApplicationError> {
         let args: IdArgs = parse(args)?;
+        let project_id_str = args.id.to_string();
+        let space_ids: Vec<String> = sqlx::query_scalar(
+            "SELECT space_id FROM master_talks WHERE project_id = ?
+             UNION
+             SELECT ds.group_space_id FROM desk_stages ds
+             WHERE ds.project_id = ?
+               AND ds.group_space_id IS NOT NULL
+               AND trim(ds.group_space_id) != ''",
+        )
+        .bind(&project_id_str)
+        .bind(&project_id_str)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(internal_error)?;
+
+        let mut items_by_space: std::collections::HashMap<String, Vec<(String, String)>> =
+            std::collections::HashMap::new();
+        if !space_ids.is_empty() {
+            let mut builder = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+                "SELECT space_id, project_id, file_path FROM collaboration_space_collection_items WHERE space_id IN (",
+            );
+            let mut sep = builder.separated(", ");
+            for sid in &space_ids {
+                sep.push_bind(sid);
+            }
+            sep.push_unseparated(")");
+            let rows: Vec<(String, String, String)> = builder
+                .build_query_as()
+                .fetch_all(&self.pool)
+                .await
+                .map_err(internal_error)?;
+            for (sid, pid, file_path) in rows {
+                items_by_space.entry(sid).or_default().push((pid, file_path));
+            }
+        }
+
         let deleted = self
             .deployment
             .project()
@@ -934,6 +970,17 @@ impl ServerApplicationDomains {
             .map_err(map_project_lifecycle_error)?;
         if deleted == 0 {
             return Err(ApplicationError::not_found(format!("project {}", args.id)));
+        }
+
+        let extra_project_ids = [project_id_str];
+        for space_id in space_ids {
+            let items = items_by_space.remove(&space_id).unwrap_or_default();
+            conversations::collaboration::purge_collected_space_files(
+                &space_id,
+                &items,
+                &extra_project_ids,
+            )
+            .await;
         }
         Ok(Value::Null)
     }

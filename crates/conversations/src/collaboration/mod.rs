@@ -32,13 +32,15 @@ mod warmup;
 #[cfg(test)]
 pub(crate) mod test_support;
 
-pub(crate) use collection::purge_space_collection;
+#[cfg(test)]
+pub(crate) use collection::legacy_space_collection_dir;
 pub use collection::{
     AddSpaceCollectionItem, SPACE_COLLECTION_MAX_BYTES, SpaceCollectionItemRecord,
     SpaceCollectionReadRecord, add_to_space_collection, add_to_space_collection_with,
     collection_dir_display, ensure_space_collection_dir, ensure_space_collection_dir_async,
     is_team_space_collection_file, list_space_collection, list_space_collection_with,
-    read_space_collection_item, read_space_collection_item_with, remove_space_collection_item,
+    purge_collected_space_files, purge_space_collection, read_space_collection_item,
+    read_space_collection_item_with, remove_space_collection_item,
     remove_space_collection_item_with, space_collection_dir, update_space_collection_item_note,
     update_space_collection_item_note_with,
 };
@@ -52,8 +54,9 @@ pub use delivery::{
     finalize_space_turn_deliveries, has_space_turn_provision_activity, interrupt_space_member_turn,
     list_message_receipts, list_message_receipts_batch, list_space_messages,
     list_space_messages_window, mark_space_turn_tool_started, notify_space_turn_streaming,
-    on_space_turn_tool_call, post_direct_message, post_direct_message_with, post_to_space,
-    post_to_space_with, prepare_steer, record_space_turn_provision_bot,
+    on_space_turn_tool_call, post_direct_message, post_direct_message_with,
+    post_direct_message_with_extra, post_to_space, post_to_space_with,
+    post_to_space_with_extra, prepare_steer, record_space_turn_provision_bot,
     record_space_turn_provision_group, redeliver_deferred, reset_space_turn_streaming_step,
     send_session_input, send_session_input_with, send_user_text_to_conversation,
     space_turn_streaming_step,
@@ -111,7 +114,8 @@ pub use roles::{
     enrich_member_json_with_session_config, ensure_user_member, execution_workspace_id,
     extract_model_and_thinking, host_add_space_member, host_add_space_member_with_options,
     host_batch_delete_space_items, host_create_space_member, host_move_space_member,
-    identity_member_id_for_conversation, is_caller_workspace_supervisor, is_member_read_only,
+    identity_member_id_for_conversation, is_caller_workspace_supervisor, is_master_talk_space,
+    is_member_read_only,
     is_member_supervisor, latest_space_changed_event, leave_space, list_available_bot_agents,
     list_collaboration_spaces_for_caller, list_conversations, list_roles, list_space_events,
     list_space_members, list_space_members_detailed, list_spaces_for_caller, list_teams,
@@ -120,9 +124,10 @@ pub use roles::{
     member_space_context_text_for, member_worktree_workspace_id,
     member_write_access_for_conversation, merge_bot_config_values,
     parse_unassigned_space_id, persona_prompt_text, persona_prompt_text_for_turn,
-    plan_member_write, read_session_info_for_delegation, read_session_info_for_session_product,
+    plan_member_write, purge_workspace_space_with_seats, read_session_info_for_delegation, read_session_info_for_session_product,
     record_member_session_workspace, release_member_write, remove_space_member,
-    rename_workspace_space, require_supervisor_or_group_admin, require_workspace_supervisor,
+    rename_workspace_space, require_non_master_talk_space, require_supervisor_or_group_admin,
+    require_workspace_supervisor,
     resolve_agent_models_batch, resolve_agent_thinking_option_key, resolve_bot_agent_model,
     resolve_bot_conversation, resolve_member_target, resolve_session, resolve_thread_session,
     restore_space_from_archive, set_conversation_persona_team, set_member_session_config,
@@ -151,8 +156,8 @@ pub(crate) use routing::{
 };
 pub use scheduled::{
     ScheduledSpaceMessage, cancel_space_scheduled_message, list_space_scheduled_messages,
-    post_to_space_delayed_with, promote_due_delayed_inputs, promote_due_delayed_inputs_with,
-    spawn_delayed_input_promoter, update_space_scheduled_message,
+    post_to_space_delayed_with, post_to_space_delayed_with_extra, promote_due_delayed_inputs,
+    promote_due_delayed_inputs_with, spawn_delayed_input_promoter, update_space_scheduled_message,
 };
 pub(crate) use scheduled::{notify_delayed_input_changed, schedule_input, scheduled_deadline};
 pub use warmup::{SessionProcessWarmup, SpaceWarmupResult, warmup_space_members};

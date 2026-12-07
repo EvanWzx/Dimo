@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AlertCircle,
@@ -94,6 +94,7 @@ export function DeliverableReviewWindow({
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const requestSeqRef = useRef(0);
 
   useEffect(() => {
     if (
@@ -115,25 +116,32 @@ export function DeliverableReviewWindow({
   );
 
   const loadProvenance = useCallback(async () => {
+    const seq = ++requestSeqRef.current;
     if (!selectedId) {
       setProvenance(null);
       setLoadError(null);
+      setLoading(false);
       return;
     }
     setLoading(true);
+    setProvenance(null);
     setLoadError(null);
     try {
       const view = await operationsDeskApi.getArtifactProvenance({
         artifactId: selectedId,
         projectId,
       });
+      if (requestSeqRef.current !== seq) return;
       setProvenance(view);
     } catch (cause) {
+      if (requestSeqRef.current !== seq) return;
       setLoadError(
         getErrorMessage(cause, t('offices.deliverable.provenanceError'))
       );
     } finally {
-      setLoading(false);
+      if (requestSeqRef.current === seq) {
+        setLoading(false);
+      }
     }
   }, [projectId, selectedId, t]);
 
@@ -141,16 +149,19 @@ export function DeliverableReviewWindow({
     void loadProvenance();
   }, [loadProvenance]);
 
+  const matchingProvenance =
+    provenance && provenance.artifact.id === selectedId ? provenance : null;
+
   const handleAskMaster = () => {
-    const target = provenance?.artifact ?? activeArtifact;
+    const target = matchingProvenance?.artifact ?? activeArtifact;
     openMasterWithContext({
       kind: 'deliverable',
       projectId,
       projectName,
-      stageName: provenance?.desk_stage_name ?? stageName ?? undefined,
-      workId: provenance?.work_id ?? undefined,
-      workTitle: provenance?.work_title ?? undefined,
-      workItemId: provenance?.work_item_id ?? target?.work_item_id,
+      stageName: matchingProvenance?.desk_stage_name ?? stageName ?? undefined,
+      workId: matchingProvenance?.work_id ?? undefined,
+      workTitle: matchingProvenance?.work_title ?? undefined,
+      workItemId: matchingProvenance?.work_item_id ?? target?.work_item_id,
       artifactId: target?.id,
       artifactPath: target?.relative_path,
       title: target?.title ?? title,
@@ -213,7 +224,7 @@ export function DeliverableReviewWindow({
     );
   }
 
-  const displayArtifact = provenance?.artifact ?? activeArtifact;
+  const displayArtifact = matchingProvenance?.artifact ?? activeArtifact;
 
   return (
     <div
@@ -272,15 +283,15 @@ export function DeliverableReviewWindow({
             </div>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-2xs text-muted-foreground">
               <div className="flex flex-wrap items-center gap-2">
-                {provenance?.work_title ? (
+                {matchingProvenance?.work_title ? (
                   <span>
-                    {t('offices.deliverable.workLabel')}：{provenance.work_title}
+                    {t('offices.deliverable.workLabel')}：{matchingProvenance.work_title}
                   </span>
                 ) : null}
-                {provenance?.desk_stage_name ? (
+                {matchingProvenance?.desk_stage_name ? (
                   <span>
                     {t('offices.deliverable.deskLabel')}：
-                    {provenance.desk_stage_name}
+                    {matchingProvenance.desk_stage_name}
                   </span>
                 ) : null}
                 {displayArtifact.source_member_name ? (
@@ -295,6 +306,7 @@ export function DeliverableReviewWindow({
                 variant="outline"
                 size="sm"
                 className="h-6 gap-1 px-2 text-2xs"
+                disabled={loading}
                 data-testid="deliverable-ask-master-btn"
                 onClick={handleAskMaster}
               >
@@ -314,20 +326,20 @@ export function DeliverableReviewWindow({
             <AlertCircle className="h-4 w-4 shrink-0" />
             <span>{loadError}</span>
           </div>
-        ) : provenance ? (
+        ) : matchingProvenance ? (
           <>
             <section className="space-y-1.5">
               <h3 className="flex items-center gap-1.5 text-xs font-medium text-foreground">
                 <UserCheck className="h-3.5 w-3.5 text-muted-foreground" />
                 {t('offices.deliverable.botTraceTitle')}
               </h3>
-              {provenance.assignments.length === 0 ? (
+              {matchingProvenance.assignments.length === 0 ? (
                 <p className="text-2xs text-muted-foreground">
                   {t('offices.deliverable.noBotTrace')}
                 </p>
               ) : (
                 <div className="space-y-1">
-                  {provenance.assignments.map((item) => (
+                  {matchingProvenance.assignments.map((item) => (
                     <div
                       key={item.assignment_id}
                       className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-2.5 py-1.5 text-2xs"
@@ -354,7 +366,7 @@ export function DeliverableReviewWindow({
                 <MessageSquareText className="h-3.5 w-3.5 text-muted-foreground" />
                 {t('offices.deliverable.deskExcerptTitle')}
               </h3>
-              {provenance.group_space_messages.length === 0 ? (
+              {matchingProvenance.group_space_messages.length === 0 ? (
                 <p className="text-2xs text-muted-foreground">
                   {t('offices.deliverable.noDeskExcerpt')}
                 </p>
@@ -363,7 +375,7 @@ export function DeliverableReviewWindow({
                   data-testid="deliverable-provenance-messages"
                   className="max-h-40 space-y-1.5 overflow-y-auto rounded-md border border-border bg-muted/15 p-2"
                 >
-                  {provenance.group_space_messages.map((msg) => (
+                  {matchingProvenance.group_space_messages.map((msg) => (
                     <div key={msg.id} className="text-2xs">
                       <span className="font-semibold text-foreground">
                         {msg.sender_name}：
@@ -397,7 +409,7 @@ export function DeliverableReviewWindow({
             type="button"
             variant="outline"
             size="sm"
-            disabled={submitting || !selectedId}
+            disabled={submitting || loading || !selectedId}
             data-testid="deliverable-request-changes-btn"
             className="gap-1 text-xs"
             onClick={() => void handleDecision('changes_requested')}
@@ -408,7 +420,7 @@ export function DeliverableReviewWindow({
           <Button
             type="button"
             size="sm"
-            disabled={submitting || !selectedId}
+            disabled={submitting || loading || Boolean(loadError) || !selectedId}
             data-testid="deliverable-approve-btn"
             className="gap-1 text-xs"
             onClick={() => void handleDecision('approved')}

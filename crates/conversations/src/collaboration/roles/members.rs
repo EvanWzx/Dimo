@@ -456,6 +456,7 @@ pub async fn list_space_members_detailed(
     caller_id: Uuid,
     space_id: &str,
 ) -> Result<Value, CollaborationError> {
+    require_non_master_talk_space(pool, space_id).await?;
     let space_row = load_space_or_unassigned(pool, space_id).await?;
     let space_name = sqlx::query_scalar::<_, String>(
         "SELECT name FROM collaboration_spaces WHERE id = ? LIMIT 1",

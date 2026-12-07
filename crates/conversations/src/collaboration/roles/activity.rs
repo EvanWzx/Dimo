@@ -260,7 +260,7 @@ async fn load_identity_activities(
         return Ok(by_identity);
     }
     let mut builder = QueryBuilder::<Sqlite>::new(
-        "SELECT member_id, conversation_id FROM collaboration_thread_members WHERE status = 'active' AND member_id IN (",
+        "SELECT member_id, conversation_id FROM collaboration_thread_members WHERE status = 'active' AND thread_id NOT IN (SELECT space_id FROM master_talks) AND member_id IN (",
     );
     bind_text_ids(&mut builder, identity_ids);
     builder.push(")");
@@ -296,7 +296,12 @@ async fn load_queued(
     map: &mut HashMap<Uuid, RosterActivity>,
 ) -> Result<(), CollaborationError> {
     let mut builder = QueryBuilder::<Sqlite>::new(
-        "SELECT conversation_id, COUNT(*) FROM collaboration_space_deliveries WHERE receipt_state IN ('queued', 'processing') AND conversation_id IN (",
+        "SELECT d.conversation_id, COUNT(*)
+         FROM collaboration_space_deliveries d
+         JOIN collaboration_space_messages m ON m.id = d.space_message_id
+         WHERE d.receipt_state IN ('queued', 'processing')
+           AND m.space_id NOT IN (SELECT space_id FROM master_talks)
+           AND d.conversation_id IN (",
     );
     bind_text_ids(&mut builder, ids);
     builder.push(") GROUP BY conversation_id");
@@ -329,6 +334,7 @@ async fn load_waiting_for_bots(
              ON tm.thread_id = m.space_id AND tm.conversation_id = d.conversation_id
            LEFT JOIN collaboration_members cm ON cm.id = tm.member_id
            WHERE d.receipt_state IN ('queued', 'processing')
+             AND m.space_id NOT IN (SELECT space_id FROM master_talks)
              AND json_extract(m.envelope_json, '$.conversation_id') IN ("#,
     );
     bind_text_ids(&mut builder, ids);
@@ -362,7 +368,9 @@ async fn load_working(
         r#"SELECT t.conversation_id, t.space_id, COALESCE(NULLIF(TRIM(sp.name), ''), t.space_id)
            FROM collaboration_turns t
            LEFT JOIN collaboration_spaces sp ON sp.id = t.space_id
-           WHERE t.state IN ('pending', 'running') AND t.conversation_id IN ("#,
+           WHERE t.state IN ('pending', 'running')
+             AND t.space_id NOT IN (SELECT space_id FROM master_talks)
+             AND t.conversation_id IN ("#,
     );
     bind_text_ids(&mut collab_builder, &collab_ids);
     collab_builder.push(")");
@@ -382,7 +390,19 @@ async fn load_working(
     }
 
     let mut session_builder = QueryBuilder::<Sqlite>::new(
-        "SELECT id FROM sessions WHERE active_turn_id IS NOT NULL AND id IN (",
+        "SELECT id FROM sessions WHERE active_turn_id IS NOT NULL
+         AND NOT EXISTS (
+           SELECT 1 FROM collaboration_space_members sm
+           JOIN master_talks mt ON mt.space_id = sm.space_id
+           WHERE sm.conversation_id IS NOT NULL
+             AND replace(sm.conversation_id, '-', '') = lower(hex(sessions.id))
+         )
+         AND NOT EXISTS (
+           SELECT 1 FROM collaboration_thread_members tm
+           JOIN master_talks mt ON mt.space_id = tm.thread_id
+           WHERE replace(tm.conversation_id, '-', '') = lower(hex(sessions.id))
+         )
+         AND id IN (",
     );
     bind_uuids(&mut session_builder, ids);
     session_builder.push(")");
@@ -392,7 +412,19 @@ async fn load_working(
         .await
         .map_err(db)?;
     let mut turn_builder = QueryBuilder::<Sqlite>::new(
-        "SELECT conversation_id FROM conversation_turns WHERE status IN ('pending', 'queued', 'running', 'blocked') AND conversation_id IN (",
+        "SELECT conversation_id FROM conversation_turns WHERE status IN ('pending', 'queued', 'running', 'blocked')
+         AND NOT EXISTS (
+           SELECT 1 FROM collaboration_space_members sm
+           JOIN master_talks mt ON mt.space_id = sm.space_id
+           WHERE sm.conversation_id IS NOT NULL
+             AND replace(sm.conversation_id, '-', '') = lower(hex(conversation_turns.conversation_id))
+         )
+         AND NOT EXISTS (
+           SELECT 1 FROM collaboration_thread_members tm
+           JOIN master_talks mt ON mt.space_id = tm.thread_id
+           WHERE replace(tm.conversation_id, '-', '') = lower(hex(conversation_turns.conversation_id))
+         )
+         AND conversation_id IN (",
     );
     bind_uuids(&mut turn_builder, ids);
     turn_builder.push(")");
@@ -420,7 +452,9 @@ async fn load_waiting_for_person(
         r#"SELECT c.from_conversation_id, c.space_id, COALESCE(NULLIF(TRIM(sp.name), ''), c.space_id)
            FROM collaboration_cards c
            LEFT JOIN collaboration_spaces sp ON sp.id = c.space_id
-           WHERE c.status = 'pending' AND c.from_conversation_id IN ("#,
+           WHERE c.status = 'pending'
+             AND c.space_id NOT IN (SELECT space_id FROM master_talks)
+             AND c.from_conversation_id IN ("#,
     );
     bind_text_ids(&mut builder, ids);
     builder.push(")");

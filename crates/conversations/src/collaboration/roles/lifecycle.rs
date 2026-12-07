@@ -23,6 +23,7 @@ pub async fn transfer_space_lead(
         return Err(operation_conflict());
     }
     require_group_space(space_id)?;
+    require_non_master_talk_space(pool, space_id).await?;
     let space = load_space(pool, space_id).await?;
     let caller = live_session(load_session(pool, caller_id).await?)?;
     if caller.workspace_id.to_string() != space.workspace_id {
@@ -167,6 +168,7 @@ pub async fn remove_space_member(
         return Err(operation_conflict());
     }
     require_group_space(space_id)?;
+    require_non_master_talk_space(pool, space_id).await?;
     let space = load_space(pool, space_id).await?;
     let caller = live_session(load_session(pool, caller_id).await?)?;
     if caller.workspace_id.to_string() != space.workspace_id {

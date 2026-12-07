@@ -264,7 +264,8 @@ export async function postDirectMessage(
   content: string,
   operationId: string,
   to?: readonly string[],
-  inReplyTo?: string | null
+  inReplyTo?: string | null,
+  surfaceContext?: string | null
 ): Promise<{ seq?: number }> {
   const result = await collab<{ seq?: number } | null>(
     'collaboration',
@@ -275,6 +276,7 @@ export async function postDirectMessage(
       operationId,
       ...(to && to.length > 0 ? { to: [...to] } : {}),
       ...(inReplyTo ? { inReplyTo } : {}),
+      ...(surfaceContext?.trim() ? { surfaceContext: surfaceContext.trim() } : {}),
     }
   );
   return result ?? {};

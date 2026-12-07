@@ -324,6 +324,99 @@ impl ProjectService {
         let project_id_str = project_id.to_string();
         let mut tx = pool.begin().await?;
 
+        // Clean up Master Talks & Desk GroupSpaces belonging to this project before removing `desk_stages`.
+        let mut owned_space_ids: Vec<String> = sqlx::query_scalar(
+            "SELECT space_id FROM master_talks WHERE project_id = ?",
+        )
+        .bind(&project_id_str)
+        .fetch_all(&mut *tx)
+        .await?;
+        let desk_space_ids: Vec<String> = sqlx::query_scalar(
+            "SELECT group_space_id FROM desk_stages
+             WHERE project_id = ? AND group_space_id IS NOT NULL AND TRIM(group_space_id) != ''",
+        )
+        .bind(&project_id_str)
+        .fetch_all(&mut *tx)
+        .await?;
+        for sid in desk_space_ids {
+            if !owned_space_ids.contains(&sid) {
+                owned_space_ids.push(sid);
+            }
+        }
+        sqlx::query("DELETE FROM master_talks WHERE project_id = ?")
+            .bind(&project_id_str)
+            .execute(&mut *tx)
+            .await?;
+
+        for space_id in &owned_space_ids {
+            sqlx::query(
+                "DELETE FROM collaboration_space_collection_reads
+                 WHERE item_id IN (SELECT id FROM collaboration_space_collection_items WHERE space_id = ?)",
+            )
+            .bind(space_id)
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query("DELETE FROM collaboration_space_collection_items WHERE space_id = ?")
+                .bind(space_id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query(
+                "DELETE FROM collaboration_space_deliveries
+                 WHERE space_message_id IN (SELECT id FROM collaboration_space_messages WHERE space_id = ?)",
+            )
+            .bind(space_id)
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query("DELETE FROM collaboration_space_events WHERE space_id = ?")
+                .bind(space_id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM collaboration_rounds WHERE space_id = ?")
+                .bind(space_id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM collaboration_turns WHERE space_id = ?")
+                .bind(space_id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM collaboration_cards WHERE space_id = ?")
+                .bind(space_id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM collaboration_handoffs WHERE space_id = ?")
+                .bind(space_id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM collaboration_thread_reads WHERE thread_id = ?")
+                .bind(space_id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM collaboration_thread_contact_groups WHERE thread_id = ?")
+                .bind(space_id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM collaboration_thread_members WHERE thread_id = ?")
+                .bind(space_id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM collaboration_threads WHERE id = ?")
+                .bind(space_id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM collaboration_space_messages WHERE space_id = ?")
+                .bind(space_id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM collaboration_space_members WHERE space_id = ?")
+                .bind(space_id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM collaboration_spaces WHERE id = ?")
+                .bind(space_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+
         // Clean up firm-domain records keyed by canonical TEXT project_id (no SQLite FK to BLOB projects.id).
         // `work_items` must be deleted before `works` because `work_items.work_id` references `works(id)`.
         sqlx::query("DELETE FROM talk_work_links WHERE project_id = ?")

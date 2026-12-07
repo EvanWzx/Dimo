@@ -1210,7 +1210,10 @@ export function IDELayout({
                     </div>
                   }
                 >
-                  <LazyOfficesStage workspaceId={surfaceWorkspaceId} />
+                  <LazyOfficesStage
+                    workspaceId={surfaceWorkspaceId}
+                    isActive={effectiveActiveTab === OFFICES_WORKSPACE_TAB}
+                  />
                 </Suspense>
               </div>
             </KeepAliveSurface>

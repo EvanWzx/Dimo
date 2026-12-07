@@ -96,7 +96,15 @@ pub(super) async fn workspace_thread_members(
            JOIN collaboration_members m ON m.id = tm.member_id
            WHERE tm.status = 'active'
              AND (
-               tm.thread_id IN (SELECT id FROM collaboration_spaces WHERE workspace_id = ?1)
+               tm.thread_id IN (
+                 SELECT id FROM collaboration_spaces
+                 WHERE workspace_id = ?1
+                   AND id NOT IN (SELECT space_id FROM master_talks)
+                   AND id NOT IN (
+                     SELECT group_space_id FROM desk_stages
+                     WHERE group_space_id IS NOT NULL AND TRIM(group_space_id) != ''
+                   )
+               )
                OR tm.thread_id IN (SELECT id FROM collaboration_threads WHERE kind = 'direct' AND workspace_id = ?1)
              )
            ORDER BY tm.joined_at, tm.member_id"#,
@@ -166,7 +174,15 @@ pub(super) async fn workspace_group_last_messages(
            JOIN (
                SELECT space_id, MAX(seq) AS max_seq
                FROM collaboration_space_messages
-               WHERE space_id IN (SELECT id FROM collaboration_spaces WHERE workspace_id = ?1)
+               WHERE space_id IN (
+                 SELECT id FROM collaboration_spaces
+                 WHERE workspace_id = ?1
+                   AND id NOT IN (SELECT space_id FROM master_talks)
+                   AND id NOT IN (
+                     SELECT group_space_id FROM desk_stages
+                     WHERE group_space_id IS NOT NULL AND TRIM(group_space_id) != ''
+                   )
+               )
                GROUP BY space_id
            ) latest ON latest.space_id = m.space_id AND latest.max_seq = m.seq"#,
     )
@@ -192,7 +208,15 @@ pub(super) async fn workspace_read_marks(
     let rows = sqlx::query_as::<_, (String, i64)>(
         r#"SELECT thread_id, last_read_seq
            FROM collaboration_thread_reads
-           WHERE thread_id IN (SELECT id FROM collaboration_spaces WHERE workspace_id = ?1)
+           WHERE thread_id IN (
+               SELECT id FROM collaboration_spaces
+               WHERE workspace_id = ?1
+                 AND id NOT IN (SELECT space_id FROM master_talks)
+                 AND id NOT IN (
+                   SELECT group_space_id FROM desk_stages
+                   WHERE group_space_id IS NOT NULL AND TRIM(group_space_id) != ''
+                 )
+             )
               OR thread_id IN (SELECT id FROM collaboration_threads WHERE kind = 'direct' AND workspace_id = ?1)"#,
     )
     .bind(workspace_id)
@@ -210,7 +234,15 @@ pub(super) async fn workspace_group_unreads(
         r#"SELECT m.space_id, COUNT(*)
            FROM collaboration_space_messages m
            JOIN collaboration_thread_reads r ON r.thread_id = m.space_id
-           WHERE m.space_id IN (SELECT id FROM collaboration_spaces WHERE workspace_id = ?1)
+           WHERE m.space_id IN (
+               SELECT id FROM collaboration_spaces
+               WHERE workspace_id = ?1
+                 AND id NOT IN (SELECT space_id FROM master_talks)
+                 AND id NOT IN (
+                   SELECT group_space_id FROM desk_stages
+                   WHERE group_space_id IS NOT NULL AND TRIM(group_space_id) != ''
+                 )
+             )
              AND m.seq > r.last_read_seq
              AND m.origin = 'agent'
            GROUP BY m.space_id"#,
@@ -232,6 +264,10 @@ pub async fn list_sidebar(
         r#"SELECT id, name, tag_color, created_at FROM collaboration_spaces
            WHERE workspace_id = ?
              AND id NOT IN (SELECT space_id FROM master_talks)
+             AND id NOT IN (
+               SELECT group_space_id FROM desk_stages
+               WHERE group_space_id IS NOT NULL AND TRIM(group_space_id) != ''
+             )
            ORDER BY created_at, id"#,
     )
     .bind(&workspace_str)

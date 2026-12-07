@@ -65,7 +65,11 @@ export const DeskStageNode = memo(function DeskStageNode({
         type="button"
         data-testid={`office-desk-node-button-${stage.stage_key}`}
         aria-pressed={selected}
-        onClick={() => onSelect?.(stage.stage_key)}
+        onClick={(event) => {
+          if (event.detail <= 1) {
+            onSelect?.(stage.stage_key);
+          }
+        }}
         onDoubleClick={() => onOpenDesk?.(stage.stage_key)}
         className="flex w-full cursor-pointer flex-col gap-1.5 rounded-lg px-3 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >

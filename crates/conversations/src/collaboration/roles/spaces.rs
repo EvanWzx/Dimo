@@ -243,6 +243,7 @@ pub async fn rename_workspace_space(
     space_id: &str,
     name: &str,
 ) -> Result<SpaceRecord, CollaborationError> {
+    require_non_master_talk_space(pool, space_id).await?;
     let name = require_name(name)?;
     let stamp = now_stamp();
     let mut conn = pool.acquire().await.map_err(db)?;
@@ -286,6 +287,7 @@ pub async fn set_space_lead(
     space_id: &str,
     lead_member_id: Option<&str>,
 ) -> Result<SpaceRecord, CollaborationError> {
+    require_non_master_talk_space(pool, space_id).await?;
     load_space(pool, space_id).await?;
     let lead = lead_member_id
         .map(str::trim)
@@ -368,6 +370,33 @@ pub(crate) async fn load_space_record(
     .with_collection_dir())
 }
 
+pub async fn is_master_talk_space(
+    pool: &SqlitePool,
+    space_id: &str,
+) -> Result<bool, CollaborationError> {
+    let trimmed = space_id.trim();
+    if trimmed.is_empty() {
+        return Ok(false);
+    }
+    let exists: i64 =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM master_talks WHERE space_id = ?)")
+            .bind(trimmed)
+            .fetch_one(pool)
+            .await
+            .map_err(db)?;
+    Ok(exists != 0)
+}
+
+pub async fn require_non_master_talk_space(
+    pool: &SqlitePool,
+    space_id: &str,
+) -> Result<(), CollaborationError> {
+    if is_master_talk_space(pool, space_id).await? {
+        return Err(CollaborationError::new("not_found", "space was not found"));
+    }
+    Ok(())
+}
+
 pub async fn list_workspace_spaces(
     pool: &SqlitePool,
     workspace_id: Uuid,
@@ -376,6 +405,11 @@ pub async fn list_workspace_spaces(
         r#"SELECT id, name, lead_member_id
            FROM collaboration_spaces
            WHERE workspace_id = ?
+             AND id NOT IN (SELECT space_id FROM master_talks)
+             AND id NOT IN (
+               SELECT group_space_id FROM desk_stages
+               WHERE group_space_id IS NOT NULL AND TRIM(group_space_id) != ''
+             )
            ORDER BY created_at, id"#,
     )
     .bind(workspace_id.to_string())
@@ -467,6 +501,17 @@ pub async fn list_workspace_conversations(
                   ) AS has_queued_input
            FROM sessions s
            WHERE s.workspace_id = ? AND s.deleted_at IS NULL AND s.status != 'archived'
+             AND NOT EXISTS (
+               SELECT 1 FROM collaboration_space_members m
+               JOIN master_talks mt ON mt.space_id = m.space_id
+               WHERE m.conversation_id IS NOT NULL
+                 AND replace(m.conversation_id, '-', '') = lower(hex(s.id))
+             )
+             AND NOT EXISTS (
+               SELECT 1 FROM collaboration_thread_members tm
+               JOIN master_talks mt ON mt.space_id = tm.thread_id
+               WHERE replace(tm.conversation_id, '-', '') = lower(hex(s.id))
+             )
            ORDER BY s.updated_at DESC
            LIMIT 200"#,
     )
@@ -481,6 +526,7 @@ pub async fn list_workspace_conversations(
            FROM collaboration_space_members m
            LEFT JOIN collaboration_spaces sp ON sp.id = m.space_id
            WHERE m.conversation_id IS NOT NULL
+             AND m.space_id NOT IN (SELECT space_id FROM master_talks)
              AND (sp.workspace_id = ? OR m.space_id = ?)"#,
     )
     .bind(workspace_id.to_string())
@@ -523,7 +569,19 @@ pub async fn list_workspace_conversations(
                         WHERE ci.conversation_id = s.id AND ci.status = 'queued'
                       ) AS has_queued_input
                FROM sessions s
-               WHERE s.deleted_at IS NULL AND s.status != 'archived' AND s.id IN ("#,
+               WHERE s.deleted_at IS NULL AND s.status != 'archived'
+                 AND NOT EXISTS (
+                   SELECT 1 FROM collaboration_space_members m
+                   JOIN master_talks mt ON mt.space_id = m.space_id
+                   WHERE m.conversation_id IS NOT NULL
+                     AND replace(m.conversation_id, '-', '') = lower(hex(s.id))
+                 )
+                 AND NOT EXISTS (
+                   SELECT 1 FROM collaboration_thread_members tm
+                   JOIN master_talks mt ON mt.space_id = tm.thread_id
+                   WHERE replace(tm.conversation_id, '-', '') = lower(hex(s.id))
+                 )
+                 AND s.id IN ("#,
         );
         let mut separated = builder.separated(", ");
         for member_id in &missing_member_ids {
@@ -646,6 +704,7 @@ pub async fn delete_collaboration_space(
         return Err(operation_conflict());
     }
     require_group_space(space_id)?;
+    require_non_master_talk_space(pool, space_id).await?;
     let space = load_space(pool, space_id).await?;
     let caller = live_session(load_session(pool, caller_id).await?)?;
     if caller.workspace_id.to_string() != space.workspace_id {

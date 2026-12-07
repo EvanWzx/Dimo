@@ -192,6 +192,8 @@ struct OpsDeskStageEnsureGroupSpaceArgs {
     project_id: String,
     #[serde(alias = "stage_key")]
     stage_key: String,
+    #[serde(default, alias = "workspace_id")]
+    workspace_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -431,7 +433,11 @@ pub(crate) async fn execute_operations_desk_domain_command(
             let parsed: OpsDeskStageEnsureGroupSpaceArgs = parse(args)?;
             let project_id = parsed.project_id.clone();
             let result = service
-                .ensure_stage_group_space(&parsed.project_id, &parsed.stage_key)
+                .ensure_stage_group_space(
+                    &parsed.project_id,
+                    &parsed.stage_key,
+                    parsed.workspace_id.as_deref(),
+                )
                 .await
                 .map_err(map_ops_desk_err)?;
             emit_ops_desk_changed(events, &project_id, None);

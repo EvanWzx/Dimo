@@ -308,6 +308,14 @@ pub(crate) async fn compose_space_delivery_prompt(
         }
         after_slim = after;
     }
+    if let Some(surface_context) = envelope
+        .get("surfaceContext")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        blocks.push(surface_context.to_string());
+    }
     blocks.push(slim);
     if let Some(missed_after) = after_slim {
         blocks.push(missed_after);

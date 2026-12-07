@@ -860,6 +860,7 @@ describe('OfficesStage', () => {
       expect(mockApi.ensureStageGroupSpace).toHaveBeenCalledWith({
         projectId: 'proj-a',
         stageKey: 'analysis',
+        workspaceId: null,
       });
       const popups = useFloatingPopupStore.getState().popups;
       expect(popups).toHaveLength(1);

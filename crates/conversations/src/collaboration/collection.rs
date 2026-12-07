@@ -5,7 +5,85 @@ use uuid::Uuid;
 
 use super::*;
 
-pub(crate) async fn purge_space_collection(
+/// Delete validated collection files and both canonical & legacy directories
+/// on disk for a deleted space. Reused by live `purge_space_collection` and
+/// post-commit `delete_project` cleanup where item rows are pre-collected
+/// before explicit project DB deletion.
+pub async fn purge_collected_space_files(
+    space_id: &str,
+    items: &[(String, String)],
+    extra_project_ids: &[String],
+) {
+    let mut project_ids = std::collections::HashSet::new();
+    for pid in extra_project_ids {
+        if !pid.trim().is_empty() {
+            project_ids.insert(pid.clone());
+        }
+    }
+    for (pid, file_path) in items {
+        if !pid.trim().is_empty() {
+            project_ids.insert(pid.clone());
+        }
+        let path = std::path::Path::new(file_path);
+        if is_team_space_collection_file(path)
+            && let Err(err) = std::fs::remove_file(path)
+        {
+            tracing::warn!(
+                space_id = %space_id,
+                path = %path.display(),
+                error = %err,
+                "failed to remove collection item file during space purge"
+            );
+        }
+    }
+    let canonical = space_collection_dir(space_id);
+    if canonical.exists()
+        && let Err(err) = std::fs::remove_dir_all(&canonical)
+    {
+        tracing::warn!(
+            space_id = %space_id,
+            dir = %canonical.display(),
+            error = %err,
+            "failed to remove canonical space collection directory"
+        );
+    }
+    if let Some(parent) = canonical.parent()
+        && parent.exists()
+        && let Err(err) = std::fs::remove_dir_all(parent)
+    {
+        tracing::warn!(
+            space_id = %space_id,
+            dir = %parent.display(),
+            error = %err,
+            "failed to remove canonical space parent directory"
+        );
+    }
+    for pid in project_ids {
+        let dir = legacy_space_collection_dir(&pid, space_id);
+        if dir.exists()
+            && let Err(err) = std::fs::remove_dir_all(&dir)
+        {
+            tracing::warn!(
+                space_id = %space_id,
+                dir = %dir.display(),
+                error = %err,
+                "failed to remove legacy space collection directory"
+            );
+        }
+        // Remove empty <space>, TeamSpaces, and <project_id> wrappers cleanly without deleting siblings.
+        if let Some(space_parent) = dir.parent() {
+            let _ = std::fs::remove_dir(space_parent);
+            if let Some(team_spaces_dir) = space_parent.parent() {
+                let _ = std::fs::remove_dir(team_spaces_dir);
+                if let Some(project_root) = team_spaces_dir.parent() {
+                    let _ = std::fs::remove_dir(project_root);
+                }
+            }
+        }
+    }
+}
+
+pub async fn purge_space_collection(
     pool: &SqlitePool,
     space_id: &str,
     workspace_id_str: &str,
@@ -30,38 +108,13 @@ pub(crate) async fn purge_space_collection(
         .await
         .map_err(db)?;
 
-    let mut project_ids = std::collections::HashSet::new();
-    for (pid, file_path) in items {
-        if !pid.trim().is_empty() {
-            project_ids.insert(pid);
-        }
-        let path = std::path::Path::new(&file_path);
-        if is_team_space_collection_file(path) {
-            let _ = std::fs::remove_file(path);
-        }
-    }
     let resolved_pid = resolve_space_project_id(pool, workspace_id_str).await;
-    if !resolved_pid.trim().is_empty() {
-        project_ids.insert(resolved_pid);
-    }
-    let canonical = space_collection_dir(space_id);
-    if canonical.exists() {
-        let _ = std::fs::remove_dir_all(&canonical);
-    }
-    if let Some(parent) = canonical.parent()
-        && parent.exists()
-    {
-        let _ = std::fs::remove_dir_all(parent);
-    }
-    for pid in project_ids {
-        let dir = legacy_space_collection_dir(&pid, space_id);
-        if dir.exists() {
-            let _ = std::fs::remove_dir_all(&dir);
-            if let Some(parent) = dir.parent() {
-                let _ = std::fs::remove_dir(parent);
-            }
-        }
-    }
+    let extra_pids: Vec<String> = if resolved_pid.trim().is_empty() {
+        Vec::new()
+    } else {
+        vec![resolved_pid]
+    };
+    purge_collected_space_files(space_id, &items, &extra_pids).await;
     Ok(())
 }
 
@@ -896,6 +949,9 @@ pub async fn add_to_space_collection_with(
             "space_id is required",
         ));
     }
+    if input.caller_id.is_some() {
+        crate::collaboration::require_non_master_talk_space(pool, space_id).await?;
+    }
     let space = load_space_or_unassigned(pool, space_id).await?;
     let (creator_kind, creator_conversation_id, creator_nickname) = match input.caller_id {
         Some(caller_id) => {
@@ -1220,6 +1276,9 @@ pub async fn list_space_collection_with(
     audience: MessageAudience,
     delivery: &DeliveryContext,
 ) -> Result<Vec<SpaceCollectionItemRecord>, CollaborationError> {
+    if audience == MessageAudience::Agent {
+        crate::collaboration::require_non_master_talk_space(pool, space_id).await?;
+    }
     let space = load_space_or_unassigned(pool, space_id).await?;
     let caller_member = match caller_id {
         Some(cid) => Some(caller_seat(pool, space_id, cid).await?),
@@ -1294,6 +1353,9 @@ pub async fn read_space_collection_item_with(
     audience: MessageAudience,
     delivery: &DeliveryContext,
 ) -> Result<SpaceCollectionItemRecord, CollaborationError> {
+    if audience == MessageAudience::Agent {
+        crate::collaboration::require_non_master_talk_space(pool, space_id).await?;
+    }
     let (workspace_id, _dir, row) = resolve_collection_item_row(pool, space_id, item_id).await?;
     let (reader_key, reader_kind, reader_cid, reader_nickname) = match caller_id {
         Some(cid) => {

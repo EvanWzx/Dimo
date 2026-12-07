@@ -2249,6 +2249,7 @@
       "loading": "Opening Desk group chat...",
       "initFailed": "Failed to initialize Desk group chat",
       "noMembersHint": "No Bots assigned to this Desk yet.",
+      "memberFallback": "Desk member",
       "askMaster": "Ask Master",
       "workspaceRequired": "Open this project in Workspace once to initialize its Desk group chat."
     },
@@ -2285,10 +2286,15 @@
       "flowSection": "Workflow Blueprint (FlowBlueprint)",
       "stageCount": "{{count}} stages",
       "noFlowBound": "No workflow blueprint bound yet",
-      "flowBindingSlotHint": "Blueprint library loading and online topology editing unlock in the next milestone.",
+      "flowBindingSlotHint": "View the workflow blueprint and Desk stages currently assigned to this project.",
       "botsSection": "Project Bots",
       "botCount": "{{count}} Bots",
       "noBots": "No project-scoped Bots registered yet.",
+      "writeAccess": {
+        "read_only": "Read-only",
+        "write_isolated": "Isolated write",
+        "write_serialized": "Serialized write"
+      },
       "inlineSettingsHint": "Open settings in a floating window:"
     },
     "settingsWindows": {
@@ -2320,9 +2326,10 @@
       "offices": "Offices",
       "kanban": "Kanban"
     },
-    "sessions": {
+    "talks": {
       "listTitle": "Master Talks",
       "newTalk": "New Talk",
+      "defaultNewTitle": "New Talk",
       "history": "History",
       "closeTalk": "Close talk and return to Main Talk",
       "pinned": "Default",
@@ -2332,7 +2339,26 @@
       "archive": "Archive",
       "restore": "Restore",
       "delete": "Delete",
-      "archivedSection": "Archived ({{count}})"
+      "confirmDelete": "Confirm",
+      "archivedSection": "Archived ({{count}})",
+      "errors": {
+        "create": "Failed to create Master talk",
+        "rename": "Failed to rename talk",
+        "archive": "Failed to update archive state",
+        "delete": "Failed to delete talk"
+      }
+    },
+    "prompts": {
+      "surfacePrefix": "[Current Location Context: {{parts}}]",
+      "viewLabel": "view={{view}}",
+      "projectLabel": "project={{project}}",
+      "deskLabel": "desk={{desk}}",
+      "workLabel": "work={{work}}",
+      "deliverableLead": "Please verify the evidence and key findings behind deliverable \"{{title}}\".",
+      "deliverableProvenanceHint": "Call ops_inspect_artifact_provenance(artifact_id=\"{{artifactId}}\"{{projectArg}}) to inspect the producing Desk group chat and Bot execution trace first.",
+      "deskLead": "Please report the current progress, blockers, and next steps for \"{{stage}}\".",
+      "projectLead": "Please summarize the current progress and recommendations for \"{{title}}\".",
+      "pathLabel": "Path: {{path}}"
     },
     "unavailableTitle": "{{name}} is not ready",
     "unavailableHint": "Master is still initializing for this workspace. Try opening Workspace once or retry shortly.",

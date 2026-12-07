@@ -38,6 +38,15 @@ pub async fn post_to_space_with(
     post_to_space_inner(pool, input, turn_delivery, true).await
 }
 
+pub async fn post_to_space_with_extra(
+    pool: &SqlitePool,
+    input: PostToSpace,
+    turn_delivery: &DeliveryContext,
+    extra_envelope: Map<String, Value>,
+) -> Result<SpacePostResult, CollaborationError> {
+    post_to_space_inner_with_extra(pool, input, turn_delivery, true, extra_envelope).await
+}
+
 pub(crate) async fn post_to_space_inner(
     pool: &SqlitePool,
     input: PostToSpace,

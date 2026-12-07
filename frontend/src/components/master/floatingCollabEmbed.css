@@ -10,7 +10,8 @@
   min-height: 0;
   width: 100%;
   height: 100%;
-  overflow: hidden;
+  overflow-x: clip;
+  overflow-y: hidden;
   container-type: inline-size;
 }
 
@@ -86,9 +87,7 @@
 /* Collapse 2-column provision grids (which normally only collapse at viewport
    <= 640px) whenever the floating window container itself is narrower than 560px. */
 @container (max-width: 560px) {
-  .floating-collab-embed .collaboration-provision-bot-grid,
-  .floating-collab-embed .grid-cols-2,
-  .floating-collab-embed [class*='grid-cols-2'] {
+  .floating-collab-embed .collaboration-provision-bot-grid {
     grid-template-columns: minmax(0, 1fr) !important;
   }
 

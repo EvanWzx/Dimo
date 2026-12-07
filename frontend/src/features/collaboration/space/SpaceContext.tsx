@@ -36,22 +36,25 @@ import {
 function CollaborationSpaceRuntimeBridge({
   workspaceId,
   initialTarget,
-  messageContextPrefix,
+  postSurfaceContext,
   defaultRecipients,
+  draftPrefill,
   valueRef,
   listenersRef,
 }: {
   workspaceId: string | null;
   initialTarget?: SpaceInitialTarget | null;
-  messageContextPrefix?: string | null;
+  postSurfaceContext?: string | null;
   defaultRecipients?: readonly string[];
+  draftPrefill?: { nonce: number; text: string } | null;
   valueRef: MutableRefObject<CollaborationSpaceRuntime | null>;
   listenersRef: MutableRefObject<Set<CollaborationSpaceListener>>;
 }) {
   const value = useCollaborationSpaceRuntime(workspaceId, {
     initialTarget,
-    messageContextPrefix,
+    postSurfaceContext,
     defaultRecipients,
+    draftPrefill,
   });
   valueRef.current = value;
 
@@ -68,15 +71,17 @@ export function OptionalCollaborationSpaceProvider({
   enabled,
   workspaceId,
   initialTarget,
-  messageContextPrefix,
+  postSurfaceContext,
   defaultRecipients,
+  draftPrefill,
   children,
 }: {
   enabled: boolean;
   workspaceId: string | null;
   initialTarget?: SpaceInitialTarget | null;
-  messageContextPrefix?: string | null;
+  postSurfaceContext?: string | null;
   defaultRecipients?: readonly string[];
+  draftPrefill?: { nonce: number; text: string } | null;
   children: ReactNode;
 }) {
   const valueRef = useRef<CollaborationSpaceRuntime | null>(null);
@@ -111,8 +116,9 @@ export function OptionalCollaborationSpaceProvider({
         <CollaborationSpaceRuntimeBridge
           workspaceId={workspaceId}
           initialTarget={initialTarget}
-          messageContextPrefix={messageContextPrefix}
+          postSurfaceContext={postSurfaceContext}
           defaultRecipients={defaultRecipients}
+          draftPrefill={draftPrefill}
           valueRef={valueRef}
           listenersRef={listenersRef}
         />
@@ -127,14 +133,16 @@ export function OptionalCollaborationSpaceProvider({
 export function CollaborationSpaceProvider({
   workspaceId,
   initialTarget,
-  messageContextPrefix,
+  postSurfaceContext,
   defaultRecipients,
+  draftPrefill,
   children,
 }: {
   workspaceId: string | null;
   initialTarget?: SpaceInitialTarget | null;
-  messageContextPrefix?: string | null;
+  postSurfaceContext?: string | null;
   defaultRecipients?: readonly string[];
+  draftPrefill?: { nonce: number; text: string } | null;
   children: ReactNode;
 }) {
   return (
@@ -142,8 +150,9 @@ export function CollaborationSpaceProvider({
       enabled
       workspaceId={workspaceId}
       initialTarget={initialTarget}
-      messageContextPrefix={messageContextPrefix}
+      postSurfaceContext={postSurfaceContext}
       defaultRecipients={defaultRecipients}
+      draftPrefill={draftPrefill}
     >
       {children}
     </OptionalCollaborationSpaceProvider>

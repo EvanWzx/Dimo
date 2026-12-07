@@ -2246,6 +2246,7 @@
       "loading": "正在打开工作群...",
       "initFailed": "初始化 Desk 工作群失败",
       "noMembersHint": "该工位暂未指派 Bot，可在群内直接发言或问 Master 协调。",
+      "memberFallback": "工位成员",
       "askMaster": "问 Master 进度",
       "workspaceRequired": "当前项目尚未打开执行工作区，请先在工作区打开一次后再使用群聊。"
     },
@@ -2282,10 +2283,15 @@
       "flowSection": "工作流范式（FlowBlueprint）",
       "stageCount": "{{count}} 个工位",
       "noFlowBound": "尚未绑定流程范式",
-      "flowBindingSlotHint": "下一迭代将在此开放从流程库预览加载范式、及画布在线编辑能力。",
+      "flowBindingSlotHint": "可随时在此查看当前项目绑定的流程范式与工位结构。",
       "botsSection": "项目内岗位 Bot",
       "botCount": "{{count}} 个 Bot",
       "noBots": "该项目下暂未登记专属 Bot。",
+      "writeAccess": {
+        "read_only": "只读分析",
+        "write_isolated": "隔离写入",
+        "write_serialized": "串行写入"
+      },
       "inlineSettingsHint": "就地打开设定浮窗（不离开办公室）："
     },
     "settingsWindows": {
@@ -2317,19 +2323,39 @@
       "offices": "办公室",
       "kanban": "看板"
     },
-    "sessions": {
-      "listTitle": "Master 会话列表",
-      "newTalk": "新建会话",
-      "history": "历史会话",
-      "closeTalk": "关闭当前会话并返回主会话",
+    "talks": {
+      "listTitle": "Master 对话列表",
+      "newTalk": "新建对话",
+      "defaultNewTitle": "新对话",
+      "history": "历史对话",
+      "closeTalk": "关闭当前对话并返回主对话",
       "pinned": "默认",
-      "loading": "正在加载会话...",
+      "loading": "正在加载对话...",
       "rename": "重命名",
       "saveRename": "保存名称",
       "archive": "归档",
       "restore": "恢复",
       "delete": "删除",
-      "archivedSection": "已归档会话 ({{count}})"
+      "confirmDelete": "确认删除",
+      "archivedSection": "已归档对话 ({{count}})",
+      "errors": {
+        "create": "新建 Master 对话失败",
+        "rename": "重命名对话失败",
+        "archive": "切换归档状态失败",
+        "delete": "删除对话失败"
+      }
+    },
+    "prompts": {
+      "surfacePrefix": "[当前位置上下文: {{parts}}]",
+      "viewLabel": "视图={{view}}",
+      "projectLabel": "项目={{project}}",
+      "deskLabel": "工位={{desk}}",
+      "workLabel": "工作={{work}}",
+      "deliverableLead": "请帮我查证交付物「{{title}}」的产出依据与关键结论。",
+      "deliverableProvenanceHint": "请调用 ops_inspect_artifact_provenance(artifact_id=\"{{artifactId}}\"{{projectArg}}) 查看产出该交付物的 Desk 群聊记录与执行 Bot 轨迹后回答。",
+      "deskLead": "请汇报「{{stage}}」当前的工作进度、卡点与下一步建议。",
+      "projectLead": "关于「{{title}}」，请帮我汇总当前进展并给出建议。",
+      "pathLabel": "路径：{{path}}"
     },
     "unavailableTitle": "{{name}} 暂未就绪",
     "unavailableHint": "当前工作区尚未完成总管初始化，请稍候或在工作区打开一次后再试。",

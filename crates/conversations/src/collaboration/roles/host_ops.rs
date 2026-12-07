@@ -496,6 +496,222 @@ pub struct BatchDeleteResult {
     pub unassigned_conversation_ids: Vec<Uuid>,
 }
 
+pub async fn purge_workspace_space_with_seats(
+    pool: &SqlitePool,
+    workspace_id: Uuid,
+    space_id: &str,
+    deleting_space_set: &std::collections::HashSet<String>,
+    archived_set: &std::collections::HashSet<Uuid>,
+) -> Result<Option<(Vec<Uuid>, Vec<Uuid>)>, CollaborationError> {
+    let space = match load_space(pool, space_id).await {
+        Ok(space) => space,
+        Err(err) if err.code == "not_found" => return Ok(None),
+        Err(err) => return Err(err),
+    };
+    if space.workspace_id != workspace_id.to_string() {
+        return Err(CollaborationError::new(
+            "invalid_argument",
+            format!(
+                "space '{space_id}' belongs to workspace '{}' instead of '{workspace_id}'",
+                space.workspace_id
+            ),
+        ));
+    }
+    let is_master_talk = crate::collaboration::is_master_talk_space(pool, space_id).await?;
+    let unassigned_id = unassigned_space_id(workspace_id);
+    let mut unassigned_conversation_ids = Vec::new();
+    let mut archived_conversation_ids = Vec::new();
+
+    let members = sqlx::query_as::<_, (Option<String>, String)>(
+        r#"SELECT conversation_id, nickname
+           FROM collaboration_space_members
+           WHERE space_id = ? AND kind = 'agent' AND conversation_id IS NOT NULL"#,
+    )
+    .bind(space_id)
+    .fetch_all(pool)
+    .await
+    .map_err(db)?;
+
+    for (conv_raw, nickname) in members {
+        let Some(conv_id) = conv_raw.as_deref().and_then(|v| Uuid::parse_str(v).ok()) else {
+            continue;
+        };
+        if archived_set.contains(&conv_id) {
+            continue;
+        }
+        let remaining_spaces: Vec<String> = sqlx::query_scalar(
+            r#"SELECT m.space_id
+               FROM collaboration_space_members m
+               JOIN collaboration_spaces s ON s.id = m.space_id
+               WHERE m.conversation_id = ? AND s.workspace_id = ?"#,
+        )
+        .bind(conv_id.to_string())
+        .bind(workspace_id.to_string())
+        .fetch_all(pool)
+        .await
+        .map_err(db)?;
+        let stays_in_another_space = remaining_spaces
+            .iter()
+            .any(|sid| sid != space_id && !deleting_space_set.contains(sid));
+        if stays_in_another_space {
+            continue;
+        }
+        let pre_binding = identity::binding_of_conversation(pool, conv_id)
+            .await
+            .map_err(db)?;
+        let is_direct_bound = pre_binding
+            .as_ref()
+            .is_some_and(|b| b.thread_id.starts_with(identity::DIRECT_PREFIX));
+        let identity_member_id = match pre_binding.as_ref() {
+            Some(b) => Some(b.member_id.clone()),
+            None => {
+                let candidate = identity::member_id_for_conversation(conv_id);
+                identity::load_member(pool, &candidate)
+                    .await
+                    .map_err(db)?
+                    .map(|m| m.id)
+            }
+        };
+        let mut has_separate_dm = false;
+        if let Some(ref mid) = identity_member_id {
+            let direct_tid = identity::direct_thread_id(mid);
+            let dm_conv_raw: Option<String> = sqlx::query_scalar(
+                r#"SELECT tm.conversation_id
+                   FROM collaboration_thread_members tm
+                   JOIN sessions s ON lower(hex(s.id)) = replace(tm.conversation_id, '-', '')
+                   WHERE tm.thread_id = ? AND tm.member_id = ? AND tm.status = 'active'
+                     AND s.deleted_at IS NULL AND s.status != 'archived'
+                   LIMIT 1"#,
+            )
+            .bind(&direct_tid)
+            .bind(mid)
+            .fetch_optional(pool)
+            .await
+            .map_err(db)?;
+            if let Some(dm_conv) = dm_conv_raw.and_then(|raw| Uuid::parse_str(&raw).ok())
+                && dm_conv != conv_id
+            {
+                has_separate_dm = true;
+            }
+        }
+        // Never unbind or archive a member's active direct-chat session.
+        if is_direct_bound && !has_separate_dm {
+            continue;
+        }
+        identity::unbind_conversation(pool, conv_id)
+            .await
+            .map_err(db)?;
+        if has_separate_dm || is_master_talk {
+            sqlx::query(
+                "UPDATE sessions SET status = 'archived', updated_at = datetime('now', 'subsec') WHERE id = ? AND workspace_id = ?",
+            )
+            .bind(conv_id)
+            .bind(workspace_id)
+            .execute(pool)
+            .await
+            .map_err(db)?;
+            archived_conversation_ids.push(conv_id);
+        } else {
+            if ensure_agent_member(pool, &unassigned_id, conv_id)
+                .await
+                .is_err()
+            {
+                let safe_nick = if nickname_owner(pool, &unassigned_id, &nickname)
+                    .await?
+                    .is_some()
+                {
+                    format!("{nickname}-{}", &conv_id.to_string()[..4])
+                } else {
+                    nickname
+                };
+                let _ = insert_member_with(
+                    pool,
+                    &unassigned_id,
+                    Some(conv_id),
+                    &safe_nick,
+                    "agent",
+                    true,
+                    SeatMode::Transfer,
+                )
+                .await;
+            }
+            unassigned_conversation_ids.push(conv_id);
+        }
+    }
+
+    purge_space_collection(pool, space_id, &workspace_id.to_string()).await?;
+    sqlx::query(
+        "DELETE FROM collaboration_space_deliveries WHERE space_message_id IN (SELECT id FROM collaboration_space_messages WHERE space_id = ?)",
+    )
+    .bind(space_id)
+    .execute(pool)
+    .await
+    .map_err(db)?;
+    sqlx::query("DELETE FROM collaboration_space_events WHERE space_id = ?")
+        .bind(space_id)
+        .execute(pool)
+        .await
+        .map_err(db)?;
+    sqlx::query("DELETE FROM collaboration_rounds WHERE space_id = ?")
+        .bind(space_id)
+        .execute(pool)
+        .await
+        .map_err(db)?;
+    sqlx::query("DELETE FROM collaboration_turns WHERE space_id = ?")
+        .bind(space_id)
+        .execute(pool)
+        .await
+        .map_err(db)?;
+    sqlx::query("DELETE FROM collaboration_cards WHERE space_id = ?")
+        .bind(space_id)
+        .execute(pool)
+        .await
+        .map_err(db)?;
+    sqlx::query("DELETE FROM collaboration_handoffs WHERE space_id = ?")
+        .bind(space_id)
+        .execute(pool)
+        .await
+        .map_err(db)?;
+    sqlx::query("DELETE FROM collaboration_thread_reads WHERE thread_id = ?")
+        .bind(space_id)
+        .execute(pool)
+        .await
+        .map_err(db)?;
+    sqlx::query("DELETE FROM collaboration_thread_contact_groups WHERE thread_id = ?")
+        .bind(space_id)
+        .execute(pool)
+        .await
+        .map_err(db)?;
+    sqlx::query("DELETE FROM collaboration_thread_members WHERE thread_id = ?")
+        .bind(space_id)
+        .execute(pool)
+        .await
+        .map_err(db)?;
+    sqlx::query("DELETE FROM collaboration_threads WHERE id = ?")
+        .bind(space_id)
+        .execute(pool)
+        .await
+        .map_err(db)?;
+    sqlx::query("DELETE FROM collaboration_space_messages WHERE space_id = ?")
+        .bind(space_id)
+        .execute(pool)
+        .await
+        .map_err(db)?;
+    sqlx::query("DELETE FROM collaboration_space_members WHERE space_id = ?")
+        .bind(space_id)
+        .execute(pool)
+        .await
+        .map_err(db)?;
+    sqlx::query("DELETE FROM collaboration_spaces WHERE id = ? AND workspace_id = ?")
+        .bind(space_id)
+        .bind(workspace_id.to_string())
+        .execute(pool)
+        .await
+        .map_err(db)?;
+
+    Ok(Some((unassigned_conversation_ids, archived_conversation_ids)))
+}
+
 pub async fn host_batch_delete_space_items(
     pool: &SqlitePool,
     workspace_id: Uuid,
@@ -566,195 +782,27 @@ pub async fn host_batch_delete_space_items(
     let mut archived_conversation_ids = Vec::new();
 
     for space_id in &deleting_space_set {
-        let Ok(space) = load_space(pool, space_id).await else {
+        let Some((unassigned_convs, archived_convs)) = purge_workspace_space_with_seats(
+            pool,
+            workspace_id,
+            space_id,
+            &deleting_space_set,
+            &archived_set,
+        )
+        .await?
+        else {
             continue;
         };
-        if space.workspace_id != workspace_id.to_string() {
-            continue;
-        }
-        let members = sqlx::query_as::<_, (Option<String>, String)>(
-            r#"SELECT conversation_id, nickname
-               FROM collaboration_space_members
-               WHERE space_id = ? AND kind = 'agent' AND conversation_id IS NOT NULL"#,
-        )
-        .bind(space_id)
-        .fetch_all(pool)
-        .await
-        .map_err(db)?;
-
-        for (conv_raw, nickname) in members {
-            let Some(conv_id) = conv_raw.as_deref().and_then(|v| Uuid::parse_str(v).ok()) else {
-                continue;
-            };
-            if archived_set.contains(&conv_id) {
-                continue;
-            }
-            let remaining_spaces: Vec<String> = sqlx::query_scalar(
-                r#"SELECT m.space_id
-                   FROM collaboration_space_members m
-                   JOIN collaboration_spaces s ON s.id = m.space_id
-                   WHERE m.conversation_id = ? AND s.workspace_id = ?"#,
-            )
-            .bind(conv_id.to_string())
-            .bind(workspace_id.to_string())
-            .fetch_all(pool)
-            .await
-            .map_err(db)?;
-            let stays_in_another_space = remaining_spaces
-                .iter()
-                .any(|sid| !deleting_space_set.contains(sid));
-            if stays_in_another_space {
-                continue;
-            }
-            let pre_binding = identity::binding_of_conversation(pool, conv_id)
-                .await
-                .map_err(db)?;
-            let identity_member_id = match pre_binding.as_ref() {
-                Some(b) => Some(b.member_id.clone()),
-                None => {
-                    let candidate = identity::member_id_for_conversation(conv_id);
-                    identity::load_member(pool, &candidate)
-                        .await
-                        .map_err(db)?
-                        .map(|m| m.id)
-                }
-            };
-            let mut has_separate_dm = false;
-            if let Some(ref mid) = identity_member_id {
-                let direct_tid = identity::direct_thread_id(mid);
-                let dm_conv_raw: Option<String> = sqlx::query_scalar(
-                    r#"SELECT tm.conversation_id
-                       FROM collaboration_thread_members tm
-                       JOIN sessions s ON lower(hex(s.id)) = replace(tm.conversation_id, '-', '')
-                       WHERE tm.thread_id = ? AND tm.member_id = ? AND tm.status = 'active'
-                         AND s.deleted_at IS NULL AND s.status != 'archived'
-                       LIMIT 1"#,
-                )
-                .bind(&direct_tid)
-                .bind(mid)
-                .fetch_optional(pool)
-                .await
-                .map_err(db)?;
-                if let Some(dm_conv) = dm_conv_raw.and_then(|raw| Uuid::parse_str(&raw).ok())
-                    && dm_conv != conv_id
-                {
-                    has_separate_dm = true;
-                }
-            }
-            identity::unbind_conversation(pool, conv_id)
-                .await
-                .map_err(db)?;
-            if has_separate_dm {
-                sqlx::query(
-                    "UPDATE sessions SET status = 'archived', updated_at = datetime('now', 'subsec') WHERE id = ? AND workspace_id = ?",
-                )
-                .bind(conv_id)
-                .bind(workspace_id)
-                .execute(pool)
-                .await
-                .map_err(db)?;
-                if !archived_conversation_ids.contains(&conv_id) {
-                    archived_conversation_ids.push(conv_id);
-                }
-            } else {
-                if ensure_agent_member(pool, &unassigned_id, conv_id)
-                    .await
-                    .is_err()
-                {
-                    let safe_nick = if nickname_owner(pool, &unassigned_id, &nickname)
-                        .await?
-                        .is_some()
-                    {
-                        format!("{nickname}-{}", &conv_id.to_string()[..4])
-                    } else {
-                        nickname
-                    };
-                    let _ = insert_member_with(
-                        pool,
-                        &unassigned_id,
-                        Some(conv_id),
-                        &safe_nick,
-                        "agent",
-                        true,
-                        SeatMode::Transfer,
-                    )
-                    .await;
-                }
-                if !unassigned_conversation_ids.contains(&conv_id) {
-                    unassigned_conversation_ids.push(conv_id);
-                }
+        for conv_id in unassigned_convs {
+            if !unassigned_conversation_ids.contains(&conv_id) {
+                unassigned_conversation_ids.push(conv_id);
             }
         }
-
-        purge_space_collection(pool, space_id, &workspace_id.to_string()).await?;
-        sqlx::query(
-            "DELETE FROM collaboration_space_deliveries WHERE space_message_id IN (SELECT id FROM collaboration_space_messages WHERE space_id = ?)",
-        )
-        .bind(space_id)
-        .execute(pool)
-        .await
-        .map_err(db)?;
-        sqlx::query("DELETE FROM collaboration_space_events WHERE space_id = ?")
-            .bind(space_id)
-            .execute(pool)
-            .await
-            .map_err(db)?;
-        sqlx::query("DELETE FROM collaboration_rounds WHERE space_id = ?")
-            .bind(space_id)
-            .execute(pool)
-            .await
-            .map_err(db)?;
-        sqlx::query("DELETE FROM collaboration_turns WHERE space_id = ?")
-            .bind(space_id)
-            .execute(pool)
-            .await
-            .map_err(db)?;
-        sqlx::query("DELETE FROM collaboration_cards WHERE space_id = ?")
-            .bind(space_id)
-            .execute(pool)
-            .await
-            .map_err(db)?;
-        sqlx::query("DELETE FROM collaboration_handoffs WHERE space_id = ?")
-            .bind(space_id)
-            .execute(pool)
-            .await
-            .map_err(db)?;
-        sqlx::query("DELETE FROM collaboration_thread_reads WHERE thread_id = ?")
-            .bind(space_id)
-            .execute(pool)
-            .await
-            .map_err(db)?;
-        sqlx::query("DELETE FROM collaboration_thread_contact_groups WHERE thread_id = ?")
-            .bind(space_id)
-            .execute(pool)
-            .await
-            .map_err(db)?;
-        sqlx::query("DELETE FROM collaboration_thread_members WHERE thread_id = ?")
-            .bind(space_id)
-            .execute(pool)
-            .await
-            .map_err(db)?;
-        sqlx::query("DELETE FROM collaboration_threads WHERE id = ?")
-            .bind(space_id)
-            .execute(pool)
-            .await
-            .map_err(db)?;
-        sqlx::query("DELETE FROM collaboration_space_messages WHERE space_id = ?")
-            .bind(space_id)
-            .execute(pool)
-            .await
-            .map_err(db)?;
-        sqlx::query("DELETE FROM collaboration_space_members WHERE space_id = ?")
-            .bind(space_id)
-            .execute(pool)
-            .await
-            .map_err(db)?;
-        sqlx::query("DELETE FROM collaboration_spaces WHERE id = ? AND workspace_id = ?")
-            .bind(space_id)
-            .bind(workspace_id.to_string())
-            .execute(pool)
-            .await
-            .map_err(db)?;
+        for conv_id in archived_convs {
+            if !archived_conversation_ids.contains(&conv_id) {
+                archived_conversation_ids.push(conv_id);
+            }
+        }
         deleted_space_ids.push(space_id.clone());
     }
 

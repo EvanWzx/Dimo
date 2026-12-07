@@ -617,7 +617,10 @@ pub(crate) async fn resolve_workspace_peer(
         return Ok(vec![peer]);
     }
     let group_id: Option<String> = sqlx::query_scalar(
-        "SELECT id FROM collaboration_spaces WHERE workspace_id = ? AND name = ? LIMIT 1",
+        "SELECT id FROM collaboration_spaces
+         WHERE workspace_id = ? AND name = ?
+           AND id NOT IN (SELECT space_id FROM master_talks)
+         LIMIT 1",
     )
     .bind(workspace_id.to_string())
     .bind(nickname)
@@ -729,12 +732,15 @@ async fn workspace_group_mentioned(
     origin_space_id: &str,
     content: &str,
 ) -> Result<Option<String>, CollaborationError> {
-    let rows: Vec<(String, String)> =
-        sqlx::query_as("SELECT id, name FROM collaboration_spaces WHERE workspace_id = ?")
-            .bind(workspace_id.to_string())
-            .fetch_all(pool)
-            .await
-            .map_err(db)?;
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT id, name FROM collaboration_spaces
+         WHERE workspace_id = ?
+           AND id NOT IN (SELECT space_id FROM master_talks)",
+    )
+    .bind(workspace_id.to_string())
+    .fetch_all(pool)
+    .await
+    .map_err(db)?;
     Ok(rows.into_iter().find_map(|(id, name)| {
         if id == origin_space_id {
             return None;

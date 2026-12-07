@@ -518,16 +518,18 @@ pub async fn list_space_messages_window(
     audience: MessageAudience,
 ) -> Result<SpaceMessageWindow, CollaborationError> {
     let space_id_trimmed = space_id.trim();
-    if audience == MessageAudience::Agent
-        && (parse_unassigned_space_id(space_id_trimmed).is_some()
-            || space_id_trimmed.starts_with(identity::DIRECT_PREFIX))
-    {
-        return Err(CollaborationError::new(
-            "invalid_space_for_direct_chat",
-            format!(
-                "当前会话属于一对一私聊（{space_id_trimmed}）。私聊历史已在当前会话中，不必调用 read_space_messages。回复请直接输出普通文本。"
-            ),
-        ));
+    if audience == MessageAudience::Agent {
+        if parse_unassigned_space_id(space_id_trimmed).is_some()
+            || space_id_trimmed.starts_with(identity::DIRECT_PREFIX)
+        {
+            return Err(CollaborationError::new(
+                "invalid_space_for_direct_chat",
+                format!(
+                    "当前会话属于一对一私聊（{space_id_trimmed}）。私聊历史已在当前会话中，不必调用 read_space_messages。回复请直接输出普通文本。"
+                ),
+            ));
+        }
+        require_non_master_talk_space(pool, space_id_trimmed).await?;
     }
     load_space_or_unassigned(pool, space_id).await?;
     let limit = limit

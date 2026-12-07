@@ -22,7 +22,7 @@ mod topology_tests;
 mod work;
 
 pub use master_talk::CreateMasterTalkRequest;
-pub use provenance::ReviewArtifactRequest;
+pub use provenance::{ProvenanceAccessScope, ReviewArtifactRequest};
 pub use work::CreateWorkRequest;
 
 pub(super) const LEGACY_SESSION_WORK_ITEM_PREFIX: &str = "legacy-session:";
@@ -299,6 +299,24 @@ impl OperationsDeskService {
             .await
     }
 
+    /// Agent/MCP-facing read-only deliverable provenance lookup with fail-closed
+    /// caller scope resolution (Master supervisor across workspace projects vs
+    /// project-bound Bot strictly isolated to its own project; unbound non-supervisors rejected).
+    pub async fn inspect_artifact_provenance_for_caller(
+        &self,
+        artifact_id: &str,
+        caller_id: Uuid,
+        explicit_project_id: Option<&str>,
+    ) -> Result<api_types::ArtifactProvenanceView, OperationsDeskError> {
+        provenance::inspect_artifact_provenance_for_caller(
+            &self.read_pool,
+            artifact_id,
+            caller_id,
+            explicit_project_id,
+        )
+        .await
+    }
+
     /// Updates a deliverable's approval state (`approved` | `changes_requested`)
     /// and optionally advances the owning `WorkItem`.
     pub async fn review_artifact(
@@ -313,9 +331,16 @@ impl OperationsDeskService {
         &self,
         project_id: &str,
         stage_key: &str,
+        preferred_workspace_id: Option<&str>,
     ) -> Result<api_types::EnsureStageGroupSpaceResult, OperationsDeskError> {
-        provenance::ensure_stage_group_space(&self.read_pool, &self.write_pool, project_id, stage_key)
-            .await
+        provenance::ensure_stage_group_space(
+            &self.read_pool,
+            &self.write_pool,
+            project_id,
+            stage_key,
+            preferred_workspace_id,
+        )
+        .await
     }
 
     /// Lists isolated Master Talks for a workspace.
@@ -479,101 +504,16 @@ impl OperationsDeskService {
 
         let mut tx = self.write_pool.begin().await.map_err(db_err)?;
         let (work_item_id, _) = self.materialize_or_find_in_tx(&mut tx, &raw_id).await?;
-
-        let current_status_raw: String =
-            sqlx::query_scalar("SELECT status FROM work_items WHERE id = ? LIMIT 1")
-                .bind(&work_item_id)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(db_err)?;
-        let current_status = WorkItemStatus::parse(&current_status_raw).ok_or_else(|| {
-            OperationsDeskError::internal(format!(
-                "corrupt work_item status '{current_status_raw}' for {work_item_id}"
-            ))
-        })?;
-
-        validate_work_item_transition(current_status, req.target_status)?;
-
         let now = now_utc_iso();
-        sqlx::query(
-            "UPDATE work_items
-             SET status = ?, approval_note = ?, updated_at = ?
-             WHERE id = ?",
+        transition_work_item_in_tx(
+            &mut tx,
+            &work_item_id,
+            req.target_status,
+            approval_note.as_deref(),
+            true,
+            &now,
         )
-        .bind(req.target_status.as_str())
-        .bind(&approval_note)
-        .bind(&now)
-        .bind(&work_item_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(db_err)?;
-
-        // Gantt timing hooks: `started_at` freezes the first activation and
-        // `completed_at` tracks the latest delivery (cleared again when the boss
-        // sends the item back for changes).
-        if req.target_status == WorkItemStatus::Active {
-            sqlx::query("UPDATE work_items SET started_at = COALESCE(started_at, ?) WHERE id = ?")
-                .bind(&now)
-                .bind(&work_item_id)
-                .execute(&mut *tx)
-                .await
-                .map_err(db_err)?;
-        } else if req.target_status == WorkItemStatus::Completed {
-            sqlx::query("UPDATE work_items SET completed_at = ? WHERE id = ?")
-                .bind(&now)
-                .bind(&work_item_id)
-                .execute(&mut *tx)
-                .await
-                .map_err(db_err)?;
-        } else if req.target_status == WorkItemStatus::ChangesRequested {
-            sqlx::query("UPDATE work_items SET completed_at = NULL WHERE id = ?")
-                .bind(&work_item_id)
-                .execute(&mut *tx)
-                .await
-                .map_err(db_err)?;
-        }
-
-        if req.target_status == WorkItemStatus::PendingApproval {
-            sqlx::query(
-                "UPDATE work_item_artifacts
-                 SET approval_state = 'pending', updated_at = ?
-                 WHERE work_item_id = ? AND approval_state = 'changes_requested'",
-            )
-            .bind(&now)
-            .bind(&work_item_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(db_err)?;
-        } else if req.target_status == WorkItemStatus::Completed
-            && current_status == WorkItemStatus::PendingApproval
-        {
-            sqlx::query(
-                "UPDATE work_item_artifacts
-                 SET approval_state = 'approved', updated_at = ?
-                 WHERE work_item_id = ? AND approval_state != 'approved'",
-            )
-            .bind(&now)
-            .bind(&work_item_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(db_err)?;
-        } else if req.target_status == WorkItemStatus::ChangesRequested
-            && matches!(
-                current_status,
-                WorkItemStatus::PendingApproval | WorkItemStatus::Completed
-            )
-        {
-            sqlx::query(
-                "UPDATE work_item_artifacts
-                 SET approval_state = 'changes_requested', updated_at = ?
-                 WHERE work_item_id = ? AND approval_state != 'changes_requested'",
-            )
-            .bind(&now)
-            .bind(&work_item_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(db_err)?;
-        }
+        .await?;
 
         tx.commit().await.map_err(db_err)?;
         queries::load_persisted_work_item(&self.write_pool, &work_item_id).await
@@ -1010,6 +950,113 @@ impl OperationsDeskService {
             OperationsDeskError::not_found(format!("work item '{raw_id}' not found"))
         })
     }
+}
+
+pub(super) async fn transition_work_item_in_tx(
+    tx: &mut Transaction<'_, Sqlite>,
+    work_item_id: &str,
+    target_status: WorkItemStatus,
+    approval_note: Option<&str>,
+    cascade_artifacts: bool,
+    now: &str,
+) -> Result<WorkItemStatus, OperationsDeskError> {
+    let current_status_raw: String =
+        sqlx::query_scalar("SELECT status FROM work_items WHERE id = ? LIMIT 1")
+            .bind(work_item_id)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(db_err)?;
+    let current_status = WorkItemStatus::parse(&current_status_raw).ok_or_else(|| {
+        OperationsDeskError::internal(format!(
+            "corrupt work_item status '{current_status_raw}' for {work_item_id}"
+        ))
+    })?;
+
+    validate_work_item_transition(current_status, target_status)?;
+
+    sqlx::query(
+        "UPDATE work_items
+         SET status = ?, approval_note = ?, updated_at = ?
+         WHERE id = ?",
+    )
+    .bind(target_status.as_str())
+    .bind(approval_note)
+    .bind(now)
+    .bind(work_item_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(db_err)?;
+
+    // Gantt timing hooks: `started_at` freezes the first activation and
+    // `completed_at` tracks the latest delivery (cleared again when the boss
+    // sends the item back for changes).
+    if target_status == WorkItemStatus::Active {
+        sqlx::query("UPDATE work_items SET started_at = COALESCE(started_at, ?) WHERE id = ?")
+            .bind(now)
+            .bind(work_item_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(db_err)?;
+    } else if target_status == WorkItemStatus::Completed {
+        sqlx::query("UPDATE work_items SET completed_at = ? WHERE id = ?")
+            .bind(now)
+            .bind(work_item_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(db_err)?;
+    } else if target_status == WorkItemStatus::ChangesRequested {
+        sqlx::query("UPDATE work_items SET completed_at = NULL WHERE id = ?")
+            .bind(work_item_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(db_err)?;
+    }
+
+    if cascade_artifacts {
+        if target_status == WorkItemStatus::PendingApproval {
+            sqlx::query(
+                "UPDATE work_item_artifacts
+                 SET approval_state = 'pending', updated_at = ?
+                 WHERE work_item_id = ? AND approval_state = 'changes_requested'",
+            )
+            .bind(now)
+            .bind(work_item_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(db_err)?;
+        } else if target_status == WorkItemStatus::Completed
+            && current_status == WorkItemStatus::PendingApproval
+        {
+            sqlx::query(
+                "UPDATE work_item_artifacts
+                 SET approval_state = 'approved', updated_at = ?
+                 WHERE work_item_id = ? AND approval_state != 'approved'",
+            )
+            .bind(now)
+            .bind(work_item_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(db_err)?;
+        } else if target_status == WorkItemStatus::ChangesRequested
+            && matches!(
+                current_status,
+                WorkItemStatus::PendingApproval | WorkItemStatus::Completed
+            )
+        {
+            sqlx::query(
+                "UPDATE work_item_artifacts
+                 SET approval_state = 'changes_requested', updated_at = ?
+                 WHERE work_item_id = ? AND approval_state != 'changes_requested'",
+            )
+            .bind(now)
+            .bind(work_item_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(db_err)?;
+        }
+    }
+
+    Ok(current_status)
 }
 
 fn verify_member_project_isolation(

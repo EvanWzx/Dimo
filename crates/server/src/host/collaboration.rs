@@ -1189,8 +1189,12 @@ impl HostCollaborationHost {
         input: &Value,
     ) -> Result<Value, CollaborationHostError> {
         let operation_id = required_uuid(input, &["operationId", "operation_id"])?;
+        let mut extra_envelope = serde_json::Map::new();
+        if let Some(surface_context) = capped_surface_context(input) {
+            extra_envelope.insert("surfaceContext".to_string(), json!(surface_context));
+        }
         let delivery = self.delivery.lock().expect("delivery").clone();
-        let (posted, _workspace_id, member) = collaboration::post_direct_message_with(
+        let (posted, _workspace_id, member) = collaboration::post_direct_message_with_extra(
             &self.pool,
             collaboration::PostDirectMessage {
                 thread_id: thread_id.to_string(),
@@ -1200,6 +1204,7 @@ impl HostCollaborationHost {
                 operation_id,
             },
             &delivery,
+            extra_envelope,
         )
         .await
         .map_err(host_error)?;
@@ -1275,8 +1280,12 @@ impl HostCollaborationHost {
             .get("delaySeconds")
             .or_else(|| input.get("delay_seconds"))
             .and_then(Value::as_i64);
+        let mut extra_envelope = serde_json::Map::new();
+        if let Some(surface_context) = capped_surface_context(input) {
+            extra_envelope.insert("surfaceContext".to_string(), json!(surface_context));
+        }
         let delivery = self.delivery.lock().expect("delivery").clone();
-        let posted = collaboration::post_to_space_delayed_with(
+        let posted = collaboration::post_to_space_delayed_with_extra(
             &self.pool,
             collaboration::PostToSpace {
                 caller_id: None,
@@ -1289,6 +1298,7 @@ impl HostCollaborationHost {
             },
             delay_seconds,
             &delivery,
+            extra_envelope,
         )
         .await
         .map_err(host_error)?;
@@ -2363,6 +2373,18 @@ fn text(input: &Value, keys: &[&str]) -> String {
         .unwrap_or("")
         .trim()
         .to_string()
+}
+
+const MAX_SURFACE_CONTEXT_CHARS: usize = 1024;
+
+fn capped_surface_context(input: &Value) -> Option<String> {
+    optional_text(input, &["surfaceContext", "surface_context"]).map(|raw| {
+        let mut out: String = raw.chars().take(MAX_SURFACE_CONTEXT_CHARS).collect();
+        if raw.chars().count() > MAX_SURFACE_CONTEXT_CHARS {
+            out.push('…');
+        }
+        out
+    })
 }
 
 fn optional_text(input: &Value, keys: &[&str]) -> Option<String> {

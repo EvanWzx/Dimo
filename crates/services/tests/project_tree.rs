@@ -350,6 +350,25 @@ async fn archive_restore_duplicate_and_delete_project_lifecycle() {
     .await
     .unwrap();
 
+    // Seed collaboration spaces for Desk group and Master Talk to verify P1-4 cascade deletion.
+    sqlx::query(
+        "INSERT INTO collaboration_spaces (id, workspace_id, name, created_at)
+         VALUES ('space-src-1', 'ws-src-1', '数据收集组', '2026-12-07T00:00:00Z'),
+                ('space-talk-src-1', 'ws-src-1', 'Talk 1', '2026-12-07T00:00:00Z')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "INSERT INTO master_talks (id, workspace_id, project_id, title, space_id, created_at, updated_at)
+         VALUES ('talk-src-1', 'ws-src-1', ?, 'Talk 1', 'space-talk-src-1', '2026-12-07T00:00:00Z', '2026-12-07T00:00:00Z')",
+    )
+    .bind(&src_id_str)
+    .execute(&pool)
+    .await
+    .unwrap();
+
     sqlx::query(
         "INSERT INTO collaboration_members (
             id, name, role_id, agent, model, created_at, project_id, department,
@@ -542,6 +561,7 @@ async fn archive_restore_duplicate_and_delete_project_lifecycle() {
         "work_items",
         "works",
         "desk_stages",
+        "master_talks",
         "project_contexts",
         "collaboration_members",
     ] {
@@ -554,6 +574,13 @@ async fn archive_restore_duplicate_and_delete_project_lifecycle() {
         .unwrap();
         assert_eq!(remaining, 0, "expected 0 orphan rows in {table}");
     }
+    let remaining_spaces: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM collaboration_spaces WHERE id IN ('space-src-1', 'space-talk-src-1')",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(remaining_spaces, 0, "delete_project must purge desk and master talk spaces");
     let remaining_facts: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM member_facts WHERE member_id = 'bot-src-1'")
             .fetch_one(&pool)

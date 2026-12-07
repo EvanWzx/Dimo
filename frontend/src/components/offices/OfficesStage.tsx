@@ -162,6 +162,8 @@ type FloatingWindowOpenInput = FloatingWindowSpec extends infer T
 
 interface OfficesStageProps {
   workspaceId?: string | null;
+  /** Whether the Offices tab is foregrounded (prevents background KeepAlive mounts from overwriting Master surface context). */
+  isActive?: boolean;
 }
 
 /**
@@ -169,7 +171,10 @@ interface OfficesStageProps {
  * canvas on top, multi-run Gantt on the bottom, with a draggable split ratio,
  * linked stage/run highlighting, and floating Desk/Deliverable/Settings windows.
  */
-export function OfficesStage({ workspaceId = null }: OfficesStageProps = {}) {
+export function OfficesStage({
+  workspaceId = null,
+  isActive = false,
+}: OfficesStageProps = {}) {
   const { t } = useTranslation('panels');
   const { openSurfaceMenu } = useAppContextMenu();
   const openMasterWithContext = useFloatingMasterStore(
@@ -384,8 +389,9 @@ export function OfficesStage({ workspaceId = null }: OfficesStageProps = {}) {
   );
 
   // Continuously publish Offices live location context to the global Master
-  // widget so Master always knows the active project, selected Desk, and Work.
+  // widget ONLY while the Offices tab is active (KeepAlive mounts stay hidden).
   useEffect(() => {
+    if (!isActive) return;
     const selectedStage = selectedStageKey
       ? topology?.stages.find((s) => s.stage_key === selectedStageKey) ?? null
       : null;
@@ -402,6 +408,7 @@ export function OfficesStage({ workspaceId = null }: OfficesStageProps = {}) {
       workTitle: selectedWork?.title ?? null,
     });
   }, [
+    isActive,
     patchMasterSurfaceContext,
     selectedProject?.name,
     selectedProjectId,
@@ -444,6 +451,7 @@ export function OfficesStage({ workspaceId = null }: OfficesStageProps = {}) {
             await operationsDeskApi.ensureStageGroupSpace({
               projectId: selectedProjectId,
               stageKey,
+              workspaceId,
             })
           ).group_space_id;
         useFloatingPopupStore.getState().openPopup({
@@ -768,7 +776,7 @@ export function OfficesStage({ workspaceId = null }: OfficesStageProps = {}) {
   }, [deleteProject, deleteTarget, projects, selectedProjectId, t]);
 
   const renderedFloatingWindows = useMemo<OfficeFloatingWindowItem[]>(() => {
-    const allProjectArtifacts: WorkItemArtifactView[] =
+    const selectedProjectArtifacts: WorkItemArtifactView[] =
       projectSnapshot?.items.flatMap((item) => item.artifacts) ?? [];
 
     return floatingWindows
@@ -807,13 +815,19 @@ export function OfficesStage({ workspaceId = null }: OfficesStageProps = {}) {
         if (spec.kind === 'deliverable_review') {
           const proj =
             projects.find((p) => p.id === spec.projectId) ?? selectedProject;
-          const stageFiltered = spec.stageId
-            ? allProjectArtifacts.filter(
+          const projectArtifacts =
+            spec.projectId === projectSnapshot?.project_id
+              ? selectedProjectArtifacts
+              : [];
+          const matchingArtifacts = spec.stageId
+            ? projectArtifacts.filter(
                 (a) => a.desk_stage_id === spec.stageId
               )
-            : allProjectArtifacts;
-          const matchingArtifacts =
-            stageFiltered.length > 0 ? stageFiltered : allProjectArtifacts;
+            : spec.workItemId
+              ? projectArtifacts.filter(
+                  (a) => a.work_item_id === spec.workItemId
+                )
+              : [];
           return {
             id: spec.id,
             kind: spec.kind,

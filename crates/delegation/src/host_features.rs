@@ -817,36 +817,13 @@ async fn collaboration_tool(
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
                 .map(str::to_string);
-            // Enforce project isolation for non-supervisor project-scoped Bots.
-            let caller_scoped_project: Option<(Option<String>, i64)> = sqlx::query_as(
-                "SELECT m.project_id, m.is_supervisor
-                 FROM collaboration_thread_members tm
-                 JOIN collaboration_members m ON m.id = tm.member_id
-                 WHERE tm.conversation_id = ?
-                 LIMIT 1",
-            )
-            .bind(caller_id.to_string())
-            .fetch_optional(pool)
-            .await
-            .ok()
-            .flatten();
-            let enforced_project = match caller_scoped_project {
-                Some((Some(ref proj), 0)) if !proj.trim().is_empty() => {
-                    if let Some(ref requested) = explicit_project_id
-                        && requested.trim() != proj.trim()
-                    {
-                        return Err(collaboration::CollaborationError::new(
-                            "not_found",
-                            format!("artifact '{artifact_id}' not found"),
-                        ));
-                    }
-                    Some(proj.trim().to_string())
-                }
-                _ => explicit_project_id,
-            };
             let service = conversations::operations_desk::OperationsDeskService::new(pool.clone());
             let view = service
-                .inspect_artifact_provenance(&artifact_id, enforced_project.as_deref())
+                .inspect_artifact_provenance_for_caller(
+                    &artifact_id,
+                    caller_id,
+                    explicit_project_id.as_deref(),
+                )
                 .await
                 .map_err(|err| collaboration::CollaborationError::new(err.code, err.message))?;
             Ok(serde_json::to_value(view).unwrap_or_else(|_| json!({})))
@@ -1058,6 +1035,7 @@ async fn collaboration_tool(
                 collaboration::CollaborationError::new("not_found", "conversation was not found")
             })?;
             let space_id = text("space_id");
+            collaboration::require_non_master_talk_space(pool, &space_id).await?;
             collaboration::require_supervisor_or_group_admin(pool, caller_id, &space_id).await?;
             let member = collaboration::add_space_member(
                 pool,
@@ -1116,6 +1094,7 @@ async fn collaboration_tool(
         }
         "set_space_lead" => {
             let space_id = text("space_id");
+            collaboration::require_non_master_talk_space(pool, &space_id).await?;
             let member_ref = arguments
                 .get("member_id")
                 .or_else(|| arguments.get("identity_member_id"))
@@ -1147,6 +1126,7 @@ async fn collaboration_tool(
         }
         "leave_space" => {
             let space_id = text("space_id");
+            collaboration::require_non_master_talk_space(pool, &space_id).await?;
             let result =
                 collaboration::leave_space(pool, caller_id, &space_id, operation_id).await?;
             if let Some(listener) = on_space_changed.as_ref()
@@ -1161,6 +1141,7 @@ async fn collaboration_tool(
         }
         "remove_space_member" | "delete_space_member" => {
             let space_id = text("space_id");
+            collaboration::require_non_master_talk_space(pool, &space_id).await?;
             let member_ref = arguments
                 .get("member_id")
                 .or_else(|| arguments.get("identity_member_id"))
@@ -1207,6 +1188,7 @@ async fn collaboration_tool(
         }
         "interrupt_space_turn" => {
             let space_id = text("space_id");
+            collaboration::require_non_master_talk_space(pool, &space_id).await?;
             let member_ref = arguments
                 .get("member_id")
                 .or_else(|| arguments.get("identity_member_id"))
@@ -1243,6 +1225,7 @@ async fn collaboration_tool(
         }
         "delete_collaboration_space" => {
             let space_id = text("space_id");
+            collaboration::require_non_master_talk_space(pool, &space_id).await?;
             let workspace_id = collaboration::space_workspace_id(pool, &space_id)
                 .await
                 .ok();
@@ -1260,6 +1243,7 @@ async fn collaboration_tool(
         }
         "set_space_identity" => {
             let space_id = text("space_id");
+            collaboration::require_non_master_talk_space(pool, &space_id).await?;
             let member = collaboration::set_space_identity(
                 pool,
                 caller_id,
@@ -1284,6 +1268,7 @@ async fn collaboration_tool(
         }
         "request_approval" => {
             let space_id = text("space_id");
+            collaboration::require_non_master_talk_space(pool, &space_id).await?;
             let card = conversations::collaboration_cards::post_card(
                 pool,
                 conversations::collaboration_cards::PostCard {
@@ -1414,6 +1399,7 @@ async fn collaboration_tool(
                 .or_else(|| arguments.get("delaySeconds"))
                 .and_then(Value::as_i64);
             let space_id = text("space_id");
+            collaboration::require_non_master_talk_space(pool, &space_id).await?;
             let posted = collaboration::post_to_space_delayed_with(
                 pool,
                 collaboration::PostToSpace {
@@ -1447,9 +1433,11 @@ async fn collaboration_tool(
             Ok(serde_json::to_value(posted).unwrap_or(json!({})))
         }
         "read_space_messages" | "list_space_messages" => {
+            let space_id = text("space_id");
+            collaboration::require_non_master_talk_space(pool, &space_id).await?;
             let messages = collaboration::list_space_messages(
                 pool,
-                &text("space_id"),
+                &space_id,
                 arguments.get("since_seq").and_then(Value::as_i64),
                 arguments.get("limit").and_then(Value::as_i64),
                 collaboration::MessageAudience::Agent,
@@ -1557,6 +1545,7 @@ async fn collaboration_tool(
         }
         "remove_space_collection_item" => {
             let space_id = text("space_id");
+            collaboration::require_non_master_talk_space(pool, &space_id).await?;
             let item_id = arguments
                 .get("item_id")
                 .or_else(|| arguments.get("itemId"))
@@ -1853,6 +1842,9 @@ async fn manage_bot_tool(
     );
     if bot_ref.is_empty() && action != "create" && action != "update" {
         bot_ref = nickname.clone();
+    }
+    if !space_id.is_empty() && action != "create" {
+        collaboration::require_non_master_talk_space(pool, &space_id).await?;
     }
     match action {
         "list_agents" | "list_options" => {
@@ -2226,6 +2218,9 @@ async fn manage_group_tool(
     );
     if bot_ref.is_empty() {
         bot_ref = nickname.clone();
+    }
+    if !space_id.is_empty() && action != "create" {
+        collaboration::require_non_master_talk_space(pool, &space_id).await?;
     }
     match action {
         "create" => {

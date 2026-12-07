@@ -129,4 +129,70 @@ describe('DeliverableReviewWindow', () => {
     });
     expect(onReviewed).toHaveBeenCalledTimes(1);
   });
+
+  it('disables approval when provenance fails and ignores stale out-of-order responses', async () => {
+    const user = userEvent.setup();
+    const secondArtifact: WorkItemArtifactView = {
+      ...ARTIFACT,
+      id: 'art-2',
+      title: '二阶段校验报告',
+    };
+
+    let resolveFirst!: (val: ArtifactProvenanceView) => void;
+    const firstPromise = new Promise<ArtifactProvenanceView>((r) => {
+      resolveFirst = r;
+    });
+    mockOpsDeskApi.getArtifactProvenance
+      .mockReturnValueOnce(firstPromise)
+      .mockResolvedValueOnce({
+        ...PROVENANCE,
+        artifact: secondArtifact,
+        group_space_messages: [
+          {
+            id: 'msg-2',
+            seq: 2,
+            sender_name: '风控官',
+            content: '最新阶段专属校验已通过。',
+            created_at: '2026-12-07T09:00:00Z',
+          },
+        ],
+      });
+
+    render(
+      <DeliverableReviewWindow
+        projectId="proj-a"
+        projectName="quant-analysis"
+        title="裁决报告"
+        artifacts={[ARTIFACT, secondArtifact]}
+      />
+    );
+
+    // While loading provenance for art-1, Approve must be disabled.
+    expect(screen.getByTestId('deliverable-approve-btn')).toBeDisabled();
+
+    // Switch quickly to art-2 before art-1 resolves.
+    await user.click(screen.getByTestId('deliverable-tab-art-2'));
+    expect(
+      await screen.findByText('最新阶段专属校验已通过。')
+    ).toBeInTheDocument();
+
+    // Now resolve stale art-1 response late -> must NOT overwrite art-2's provenance!
+    resolveFirst(PROVENANCE);
+    await waitFor(() => {
+      expect(screen.getByText('最新阶段专属校验已通过。')).toBeInTheDocument();
+      expect(
+        screen.queryByText('已结合最新通胀数据完成交叉验证。')
+      ).not.toBeInTheDocument();
+    });
+
+    // When provenance fetch fails after switching back to art-1, Approve becomes disabled.
+    mockOpsDeskApi.getArtifactProvenance.mockRejectedValueOnce(
+      new Error('provenance unavailable')
+    );
+    await user.click(screen.getByTestId('deliverable-tab-art-1'));
+    expect(
+      await screen.findByText('provenance unavailable')
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('deliverable-approve-btn')).toBeDisabled();
+  });
 });

@@ -231,12 +231,14 @@ export const operationsDeskApi = {
   async ensureStageGroupSpace(params: {
     projectId: string;
     stageKey: string;
+    workspaceId?: string | null;
   }): Promise<EnsureStageGroupSpaceResult> {
     return (await getBackendTransport().call(
       'ops_desk.stage.ensure_group_space',
       {
         projectId: params.projectId,
         stageKey: params.stageKey,
+        ...(params.workspaceId ? { workspaceId: params.workspaceId } : {}),
       }
     )) as EnsureStageGroupSpaceResult;
   },

@@ -120,27 +120,47 @@ function writePersistedPanelSize(size: FloatingMasterPanelSize): void {
   }
 }
 
+function removeTalkFromWorkspaceMap(
+  map: Record<string, string[]>,
+  workspaceId: string | null | undefined,
+  talkId: string
+): Record<string, string[]> {
+  if (!workspaceId) return map;
+  const current = map[workspaceId];
+  if (!current || !current.includes(talkId)) return map;
+  const next = current.filter((id) => id !== talkId);
+  return {
+    ...map,
+    [workspaceId]: next,
+  };
+}
+
 interface FloatingMasterState {
   open: boolean;
   maximized: boolean;
   position: FloatingOrbPosition | null;
+  panelPosition: FloatingOrbPosition | null;
   panelSize: FloatingMasterPanelSize;
   injectedContext: FloatingMasterContext | null;
+  injectedContextNonce: number;
   activeTalkId: string;
-  unreadTalkIds: string[];
+  activeWorkspaceId: string | null;
+  unreadTalkIdsByWorkspace: Record<string, string[]>;
   surfaceContext: FloatingMasterSurfaceContext;
   includeLocationContext: boolean;
   setOpen: (open: boolean) => void;
   toggle: () => void;
   toggleMaximized: () => void;
   setPosition: (position: FloatingOrbPosition) => void;
+  setPanelPosition: (position: FloatingOrbPosition | null) => void;
   setPanelSize: (size: FloatingMasterPanelSize) => void;
+  setActiveWorkspaceId: (workspaceId: string | null) => void;
   openWithContext: (context: FloatingMasterContext) => void;
   clearContext: () => void;
   setActiveTalk: (talkId: string) => void;
-  markTalkUnread: (talkId: string) => void;
-  markTalkRead: (talkId: string) => void;
-  clearUnreadTalks: () => void;
+  markTalkUnread: (workspaceId: string, talkId: string) => void;
+  markTalkRead: (workspaceId: string, talkId: string) => void;
+  syncWorkspaceUnreadTalks: (workspaceId: string, talkIds: string[]) => void;
   setSurfaceContext: (context: FloatingMasterSurfaceContext) => void;
   patchSurfaceContext: (patch: Partial<FloatingMasterSurfaceContext>) => void;
   setIncludeLocationContext: (include: boolean) => void;
@@ -160,34 +180,47 @@ export const useFloatingMasterStore = create<FloatingMasterState>((set) => ({
   open: false,
   maximized: false,
   position: readPersistedPosition(),
+  panelPosition: null,
   panelSize: readPersistedPanelSize(),
   injectedContext: null,
+  injectedContextNonce: 0,
   activeTalkId: DEFAULT_MASTER_TALK_ID,
-  unreadTalkIds: [],
+  activeWorkspaceId: null,
+  unreadTalkIdsByWorkspace: {},
   surfaceContext: DEFAULT_SURFACE_CONTEXT,
   includeLocationContext: true,
   setOpen: (open) =>
     set((state) => ({
       open,
-      unreadTalkIds: open
-        ? state.unreadTalkIds.filter((id) => id !== state.activeTalkId)
-        : state.unreadTalkIds,
+      unreadTalkIdsByWorkspace: open
+        ? removeTalkFromWorkspaceMap(
+            state.unreadTalkIdsByWorkspace,
+            state.activeWorkspaceId,
+            state.activeTalkId
+          )
+        : state.unreadTalkIdsByWorkspace,
     })),
   toggle: () =>
     set((state) => {
       const nextOpen = !state.open;
       return {
         open: nextOpen,
-        unreadTalkIds: nextOpen
-          ? state.unreadTalkIds.filter((id) => id !== state.activeTalkId)
-          : state.unreadTalkIds,
+        unreadTalkIdsByWorkspace: nextOpen
+          ? removeTalkFromWorkspaceMap(
+              state.unreadTalkIdsByWorkspace,
+              state.activeWorkspaceId,
+              state.activeTalkId
+            )
+          : state.unreadTalkIdsByWorkspace,
       };
     }),
   toggleMaximized: () => set((state) => ({ maximized: !state.maximized })),
   setPosition: (position) => {
     writePersistedPosition(position);
-    set({ position });
+    // Reset explicit panelPosition when orb moves so panel re-anchors beside orb cleanly.
+    set({ position, panelPosition: null });
   },
+  setPanelPosition: (panelPosition) => set({ panelPosition }),
   setPanelSize: (panelSize) => {
     const next = {
       width: Math.max(360, Math.round(panelSize.width)),
@@ -196,39 +229,70 @@ export const useFloatingMasterStore = create<FloatingMasterState>((set) => ({
     writePersistedPanelSize(next);
     set({ panelSize: next });
   },
+  setActiveWorkspaceId: (workspaceId) =>
+    set((state) =>
+      state.activeWorkspaceId === workspaceId
+        ? state
+        : {
+            activeWorkspaceId: workspaceId,
+            activeTalkId: DEFAULT_MASTER_TALK_ID,
+          }
+    ),
   openWithContext: (context) =>
     set((state) => ({
       open: true,
       injectedContext: context,
-      unreadTalkIds: state.unreadTalkIds.filter(
-        (id) => id !== state.activeTalkId
+      injectedContextNonce: state.injectedContextNonce + 1,
+      unreadTalkIdsByWorkspace: removeTalkFromWorkspaceMap(
+        state.unreadTalkIdsByWorkspace,
+        state.activeWorkspaceId,
+        state.activeTalkId
       ),
     })),
   clearContext: () => set({ injectedContext: null }),
   setActiveTalk: (talkId) =>
+    set((state) => {
+      const resolved = talkId || DEFAULT_MASTER_TALK_ID;
+      return {
+        activeTalkId: resolved,
+        unreadTalkIdsByWorkspace: removeTalkFromWorkspaceMap(
+          state.unreadTalkIdsByWorkspace,
+          state.activeWorkspaceId,
+          resolved
+        ),
+      };
+    }),
+  markTalkUnread: (workspaceId, talkId) =>
+    set((state) => {
+      if (!workspaceId || !talkId) return state;
+      const existing = state.unreadTalkIdsByWorkspace[workspaceId] ?? [];
+      if (existing.includes(talkId)) return state;
+      return {
+        unreadTalkIdsByWorkspace: {
+          ...state.unreadTalkIdsByWorkspace,
+          [workspaceId]: [...existing, talkId],
+        },
+      };
+    }),
+  markTalkRead: (workspaceId, talkId) =>
     set((state) => ({
-      activeTalkId: talkId || DEFAULT_MASTER_TALK_ID,
-      unreadTalkIds: state.unreadTalkIds.filter(
-        (id) => id !== (talkId || DEFAULT_MASTER_TALK_ID)
+      unreadTalkIdsByWorkspace: removeTalkFromWorkspaceMap(
+        state.unreadTalkIdsByWorkspace,
+        workspaceId,
+        talkId
       ),
     })),
-  markTalkUnread: (talkId) =>
+  syncWorkspaceUnreadTalks: (workspaceId, talkIds) =>
     set((state) => {
-      if (!talkId || state.unreadTalkIds.includes(talkId)) {
-        return state;
-      }
+      if (!workspaceId) return state;
+      const unique = Array.from(new Set(talkIds.filter(Boolean)));
       return {
-        unreadTalkIds: [...state.unreadTalkIds, talkId],
+        unreadTalkIdsByWorkspace: {
+          ...state.unreadTalkIdsByWorkspace,
+          [workspaceId]: unique,
+        },
       };
     }),
-  markTalkRead: (talkId) =>
-    set((state) => {
-      if (!state.unreadTalkIds.includes(talkId)) return state;
-      return {
-        unreadTalkIds: state.unreadTalkIds.filter((id) => id !== talkId),
-      };
-    }),
-  clearUnreadTalks: () => set({ unreadTalkIds: [] }),
   setSurfaceContext: (surfaceContext) => set({ surfaceContext }),
   patchSurfaceContext: (patch) =>
     set((state) => ({

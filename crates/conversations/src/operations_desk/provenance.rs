@@ -1,4 +1,4 @@
-//! Iteration I6: read-only deliverable provenance inspection (shared by
+//! Read-only deliverable provenance inspection (shared by
 //! `DeliverableReviewWindow` and `Master`'s `ops_inspect_artifact_provenance`
 //! MCP tool), deliverable approval gate updates (`ops_desk.artifact.review`),
 //! and idempotent Desk `GroupSpace` linking (`ops_desk.stage.ensure_group_space`).
@@ -12,13 +12,28 @@ use api_types::{
 use sqlx::{FromRow, SqlitePool};
 use uuid::Uuid;
 
+use std::collections::HashSet;
+
 use super::{
     OperationsDeskError, OperationsDeskService, db_err, normalize_non_empty, normalize_project_id,
-    now_utc_iso, sanitize_legacy_prompt_preview,
+    now_utc_iso, sanitize_legacy_prompt_preview, transition_work_item_in_tx,
 };
-use crate::collaboration::parse_space_envelope_str;
+use crate::collaboration::{parse_space_envelope_str, purge_workspace_space_with_seats};
 
 const PROVENANCE_MESSAGE_LIMIT: i64 = 25;
+
+/// Explicit caller access policy for agent-facing deliverable provenance inspection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProvenanceAccessScope {
+    /// Project-scoped Bot: may only inspect artifacts in this exact `project_id`.
+    Project(String),
+    /// Workspace Supervisor (`Master`): may inspect across projects within its workspace,
+    /// optionally narrowed by `requested_project_id`.
+    Supervisor {
+        workspace_id: String,
+        requested_project_id: Option<String>,
+    },
+}
 
 /// Request payload for approving or requesting changes on a deliverable artifact.
 #[derive(Debug, Clone)]
@@ -324,6 +339,164 @@ pub(super) async fn inspect_artifact_provenance(
     })
 }
 
+#[derive(FromRow)]
+struct CallerScopeRow {
+    workspace_id: Option<String>,
+    member_project_id: Option<String>,
+    is_supervisor: Option<i64>,
+}
+
+/// Fail-closed caller provenance inspection for agent/MCP callers.
+///
+/// - Any database lookup error is propagated (never downgraded to unfiltered access).
+/// - A non-supervisor caller MUST be bound to a concrete `project_id`; unbound non-supervisors
+///   are denied fail-closed.
+/// - A Supervisor (`Master`) may inspect artifacts within projects belonging to its workspace,
+///   optionally narrowed by `explicit_project_id`.
+pub(super) async fn inspect_artifact_provenance_for_caller(
+    read_pool: &SqlitePool,
+    artifact_id: &str,
+    caller_id: Uuid,
+    explicit_project_id: Option<&str>,
+) -> Result<ArtifactProvenanceView, OperationsDeskError> {
+    let artifact_id = normalize_non_empty(artifact_id, "artifact_id")?;
+    let caller_id_text = caller_id.to_string();
+    let scope_row: Option<CallerScopeRow> = sqlx::query_as(
+        "SELECT
+            lower(
+                substr(hex(s.workspace_id), 1, 8) || '-' ||
+                substr(hex(s.workspace_id), 9, 4) || '-' ||
+                substr(hex(s.workspace_id), 13, 4) || '-' ||
+                substr(hex(s.workspace_id), 17, 4) || '-' ||
+                substr(hex(s.workspace_id), 21, 12)
+            ) AS workspace_id,
+            m.project_id AS member_project_id,
+            m.is_supervisor AS is_supervisor
+         FROM sessions s
+         LEFT JOIN collaboration_thread_members tm
+           ON tm.conversation_id = ? AND tm.status = 'active'
+         LEFT JOIN collaboration_members m ON m.id = tm.member_id
+         WHERE s.id = ?
+         LIMIT 1",
+    )
+    .bind(&caller_id_text)
+    .bind(caller_id)
+    .fetch_optional(read_pool)
+    .await
+    .map_err(db_err)?;
+
+    let row = scope_row.ok_or_else(|| {
+        OperationsDeskError::not_found(format!("artifact '{artifact_id}' not found"))
+    })?;
+    let workspace_id = row
+        .workspace_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .ok_or_else(|| {
+            OperationsDeskError::not_found(format!("artifact '{artifact_id}' not found"))
+        })?;
+
+    let scope = if row.is_supervisor.unwrap_or(0) != 0 {
+        let requested_project_id = match explicit_project_id
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            Some(raw) => Some(normalize_project_id(raw)?),
+            None => None,
+        };
+        ProvenanceAccessScope::Supervisor {
+            workspace_id,
+            requested_project_id,
+        }
+    } else if let Some(member_proj) = row
+        .member_project_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let canonical_member_project = normalize_project_id(member_proj)?;
+        if let Some(requested) = explicit_project_id
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            && normalize_project_id(requested)? != canonical_member_project
+        {
+            return Err(OperationsDeskError::not_found(format!(
+                "artifact '{artifact_id}' not found"
+            )));
+        }
+        ProvenanceAccessScope::Project(canonical_member_project)
+    } else {
+        // Non-supervisor session without an explicit project binding fails closed.
+        return Err(OperationsDeskError::not_found(format!(
+            "artifact '{artifact_id}' not found"
+        )));
+    };
+
+    match scope {
+        ProvenanceAccessScope::Project(proj) => {
+            inspect_artifact_provenance(read_pool, &artifact_id, Some(&proj)).await
+        }
+        ProvenanceAccessScope::Supervisor {
+            workspace_id: caller_workspace_id,
+            requested_project_id,
+        } => {
+            let view = inspect_artifact_provenance(
+                read_pool,
+                &artifact_id,
+                requested_project_id.as_deref(),
+            )
+            .await?;
+            let project_uuid = Uuid::parse_str(&view.project_id).map_err(|_| {
+                OperationsDeskError::not_found(format!("artifact '{artifact_id}' not found"))
+            })?;
+            let caller_ws_uuid = Uuid::parse_str(&caller_workspace_id).map_err(|_| {
+                OperationsDeskError::not_found(format!("artifact '{artifact_id}' not found"))
+            })?;
+            let belongs_to_workspace: i64 = sqlx::query_scalar(
+                "SELECT EXISTS(
+                    SELECT 1
+                    FROM workspaces w
+                    LEFT JOIN tasks t ON t.id = w.task_id
+                    WHERE w.id = ?
+                      AND (w.project_id = ? OR t.project_id = ?)
+                )",
+            )
+            .bind(caller_ws_uuid)
+            .bind(project_uuid)
+            .bind(project_uuid)
+            .fetch_one(read_pool)
+            .await
+            .map_err(db_err)?;
+            // Global Supervisors live in the home workspace (`projects.is_home = 1`) and oversee
+            // every business project, so grant access when the caller's workspace either owns the
+            // target project or is the Global home workspace.
+            if belongs_to_workspace == 0 {
+                let caller_is_home: i64 = sqlx::query_scalar(
+                    "SELECT EXISTS(
+                        SELECT 1
+                        FROM workspaces w
+                        LEFT JOIN tasks t ON t.id = w.task_id
+                        JOIN projects p ON p.id = COALESCE(w.project_id, t.project_id)
+                        WHERE w.id = ? AND p.is_home = 1
+                    )",
+                )
+                .bind(caller_ws_uuid)
+                .fetch_one(read_pool)
+                .await
+                .map_err(db_err)?;
+                if caller_is_home == 0 {
+                    return Err(OperationsDeskError::not_found(format!(
+                        "artifact '{artifact_id}' not found"
+                    )));
+                }
+            }
+            Ok(view)
+        }
+    }
+}
+
 /// Updates a deliverable's `approval_state` (`approved` | `changes_requested`)
 /// and optionally advances the owning `WorkItem` according to state-machine rules.
 pub(super) async fn review_artifact(
@@ -397,21 +570,15 @@ pub(super) async fn review_artifact(
                     .await
                     .map_err(db_err)?;
                     if remaining_unapproved == 0 {
-                        sqlx::query(
-                            "UPDATE work_items
-                             SET status = 'completed',
-                                 approval_note = COALESCE(?, approval_note),
-                                 completed_at = COALESCE(completed_at, ?),
-                                 updated_at = ?
-                             WHERE id = ?",
+                        transition_work_item_in_tx(
+                            &mut tx,
+                            &work_item_id,
+                            WorkItemStatus::Completed,
+                            note.as_deref(),
+                            false,
+                            &now,
                         )
-                        .bind(&note)
-                        .bind(&now)
-                        .bind(&now)
-                        .bind(&work_item_id)
-                        .execute(&mut *tx)
-                        .await
-                        .map_err(db_err)?;
+                        .await?;
                     } else if note.is_some() {
                         sqlx::query(
                             "UPDATE work_items SET approval_note = ?, updated_at = ? WHERE id = ?",
@@ -440,19 +607,15 @@ pub(super) async fn review_artifact(
                     current_status,
                     WorkItemStatus::PendingApproval | WorkItemStatus::Completed
                 ) {
-                    sqlx::query(
-                        "UPDATE work_items
-                         SET status = 'changes_requested',
-                             approval_note = COALESCE(?, approval_note),
-                             updated_at = ?
-                         WHERE id = ?",
+                    transition_work_item_in_tx(
+                        &mut tx,
+                        &work_item_id,
+                        WorkItemStatus::ChangesRequested,
+                        note.as_deref(),
+                        false,
+                        &now,
                     )
-                    .bind(&note)
-                    .bind(&now)
-                    .bind(&work_item_id)
-                    .execute(&mut *tx)
-                    .await
-                    .map_err(db_err)?;
+                    .await?;
                 } else if note.is_some() {
                     sqlx::query(
                         "UPDATE work_items SET approval_note = ?, updated_at = ? WHERE id = ?",
@@ -494,6 +657,7 @@ pub(super) async fn ensure_stage_group_space(
     write_pool: &SqlitePool,
     project_id: &str,
     stage_key: &str,
+    preferred_workspace_id: Option<&str>,
 ) -> Result<EnsureStageGroupSpaceResult, OperationsDeskError> {
     let project_id = normalize_project_id(project_id)?;
     let stage_key = normalize_non_empty(stage_key, "stage_key")?;
@@ -560,20 +724,48 @@ pub(super) async fn ensure_stage_group_space(
         }
     }
 
-    // Resolve an active workspace belonging to this project to host the GroupSpace.
-    let workspace_id: Option<Uuid> = sqlx::query_scalar(
-        "SELECT w.id
-         FROM workspaces w
-         LEFT JOIN tasks t ON t.id = w.task_id
-         WHERE w.project_id = ? OR t.project_id = ?
-         ORDER BY w.updated_at DESC
-         LIMIT 1",
-    )
-    .bind(project_uuid)
-    .bind(project_uuid)
-    .fetch_optional(read_pool)
-    .await
-    .map_err(db_err)?;
+    // Resolve the target workspace belonging to this project (preferring caller-specified
+    // workspace when it belongs to this project, otherwise the newest active project workspace).
+    let preferred_ws_uuid = preferred_workspace_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .and_then(|raw| Uuid::parse_str(raw).ok());
+    let validated_preferred_ws: Option<Uuid> = if let Some(pref_ws) = preferred_ws_uuid {
+        sqlx::query_scalar(
+            "SELECT w.id
+             FROM workspaces w
+             LEFT JOIN tasks t ON t.id = w.task_id
+             WHERE w.id = ? AND (w.project_id = ? OR t.project_id = ?)
+             LIMIT 1",
+        )
+        .bind(pref_ws)
+        .bind(project_uuid)
+        .bind(project_uuid)
+        .fetch_optional(read_pool)
+        .await
+        .map_err(db_err)?
+    } else {
+        None
+    };
+
+    let workspace_id: Option<Uuid> = match validated_preferred_ws {
+        Some(ws) => Some(ws),
+        None => {
+            sqlx::query_scalar(
+                "SELECT w.id
+                 FROM workspaces w
+                 LEFT JOIN tasks t ON t.id = w.task_id
+                 WHERE w.project_id = ? OR t.project_id = ?
+                 ORDER BY w.archived ASC, w.updated_at DESC
+                 LIMIT 1",
+            )
+            .bind(project_uuid)
+            .bind(project_uuid)
+            .fetch_optional(read_pool)
+            .await
+            .map_err(db_err)?
+        }
+    };
 
     let workspace_id = workspace_id.ok_or_else(|| {
         OperationsDeskError::conflict(
@@ -588,31 +780,83 @@ pub(super) async fn ensure_stage_group_space(
         Uuid::new_v4(),
     )
     .await
-    .map_err(|err| OperationsDeskError::internal(format!("create Desk group space: {}", err.message)))?;
+    .map_err(|err| {
+        OperationsDeskError::internal(format!("create Desk group space: {}", err.message))
+    })?;
 
     let now = now_utc_iso();
-    // Compare-and-swap style update: if a concurrent request linked a space first, prefer it.
-    let mut tx = write_pool.begin().await.map_err(db_err)?;
-    let current_linked: Option<String> = sqlx::query_scalar::<_, Option<String>>(
-        "SELECT group_space_id FROM desk_stages WHERE id = ? LIMIT 1",
+    // Atomic CAS update: only bind if no live space won the race first; otherwise purge our
+    // speculative orphan space cleanly and return the winner.
+    let cas_res = sqlx::query(
+        "UPDATE desk_stages
+         SET group_space_id = ?, updated_at = ?
+         WHERE id = ?
+           AND (
+             group_space_id IS NULL
+             OR TRIM(group_space_id) = ''
+             OR NOT EXISTS (
+               SELECT 1 FROM collaboration_spaces WHERE id = desk_stages.group_space_id
+             )
+           )",
     )
+    .bind(&space.space_id)
+    .bind(&now)
     .bind(&stage.id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(db_err)?
-    .flatten()
-    .map(|s| s.trim().to_string())
-    .filter(|s| !s.is_empty());
+    .execute(write_pool)
+    .await;
 
-    if let Some(winner_id) = current_linked {
-        let winner_name: Option<String> =
-            sqlx::query_scalar("SELECT name FROM collaboration_spaces WHERE id = ? LIMIT 1")
-                .bind(&winner_id)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db_err)?;
-        if let Some(space_name) = winner_name {
-            tx.commit().await.map_err(db_err)?;
+    let cas_rows = match cas_res {
+        Ok(done) => done.rows_affected(),
+        Err(err) => {
+            let deleting = HashSet::from([space.space_id.clone()]);
+            if let Err(purge_err) = purge_workspace_space_with_seats(
+                write_pool,
+                workspace_id,
+                &space.space_id,
+                &deleting,
+                &HashSet::new(),
+            )
+            .await
+            {
+                tracing::warn!(
+                    space_id = %space.space_id,
+                    error = %purge_err.message,
+                    "failed to purge speculative stage space after CAS failure"
+                );
+            }
+            return Err(db_err(err));
+        }
+    };
+
+    if cas_rows == 0 {
+        let deleting = HashSet::from([space.space_id.clone()]);
+        if let Err(purge_err) = purge_workspace_space_with_seats(
+            write_pool,
+            workspace_id,
+            &space.space_id,
+            &deleting,
+            &HashSet::new(),
+        )
+        .await
+        {
+            tracing::warn!(
+                space_id = %space.space_id,
+                error = %purge_err.message,
+                "failed to purge speculative stage space after losing CAS race"
+            );
+        }
+        let winner: Option<(String, String)> = sqlx::query_as(
+            "SELECT ds.group_space_id, cs.name
+             FROM desk_stages ds
+             JOIN collaboration_spaces cs ON cs.id = ds.group_space_id
+             WHERE ds.id = ?
+             LIMIT 1",
+        )
+        .bind(&stage.id)
+        .fetch_optional(write_pool)
+        .await
+        .map_err(db_err)?;
+        if let Some((winner_id, space_name)) = winner {
             return Ok(EnsureStageGroupSpaceResult {
                 stage_id: stage.id,
                 stage_key: stage.stage_key,
@@ -620,16 +864,11 @@ pub(super) async fn ensure_stage_group_space(
                 space_name,
             });
         }
+        return Err(OperationsDeskError::conflict(format!(
+            "failed to bind group space for desk stage '{}'",
+            stage.stage_key
+        )));
     }
-
-    sqlx::query("UPDATE desk_stages SET group_space_id = ?, updated_at = ? WHERE id = ?")
-        .bind(&space.space_id)
-        .bind(&now)
-        .bind(&stage.id)
-        .execute(&mut *tx)
-        .await
-        .map_err(db_err)?;
-    tx.commit().await.map_err(db_err)?;
 
     Ok(EnsureStageGroupSpaceResult {
         stage_id: stage.id,
@@ -733,11 +972,11 @@ mod tests {
 
         // Ensure Desk GroupSpace and seed a real message + private bootstrap message (must be stripped).
         let ensured = service
-            .ensure_stage_group_space(&proj_a_str, &stage.stage_key)
+            .ensure_stage_group_space(&proj_a_str, &stage.stage_key, None)
             .await
             .unwrap();
         let ensured_again = service
-            .ensure_stage_group_space(&proj_a_str, &stage.stage_key)
+            .ensure_stage_group_space(&proj_a_str, &stage.stage_key, None)
             .await
             .unwrap();
         assert_eq!(ensured.group_space_id, ensured_again.group_space_id);
@@ -863,6 +1102,31 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(err.code, "not_found");
+
+        // Unbound non-supervisor caller session MUST fail closed.
+        let unbound_conv = Uuid::new_v4();
+        let task_id: Uuid = sqlx::query_scalar("SELECT id FROM tasks WHERE project_id = ? LIMIT 1")
+            .bind(project_a)
+            .fetch_one(&pool)
+            .await
+            .unwrap_or_else(|_| Uuid::new_v4());
+        let ws_id: Uuid = sqlx::query_scalar("SELECT id FROM workspaces WHERE project_id = ? LIMIT 1")
+            .bind(project_a)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO sessions (id, workspace_id, executor) VALUES (?, ?, 'codex')")
+            .bind(unbound_conv)
+            .bind(ws_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let _ = task_id;
+        let unbound_err = service
+            .inspect_artifact_provenance_for_caller(&artifact_id, unbound_conv, Some(&proj_a_str))
+            .await
+            .unwrap_err();
+        assert_eq!(unbound_err.code, "not_found");
     }
 
     #[tokio::test]

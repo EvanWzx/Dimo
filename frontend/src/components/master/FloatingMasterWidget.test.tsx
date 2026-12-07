@@ -72,13 +72,15 @@ vi.mock('@/features/collaboration/space/SpaceContext', () => ({
   CollaborationSpaceProvider: (props: {
     children: React.ReactNode;
     initialTarget?: unknown;
-    messageContextPrefix?: string | null;
+    postSurfaceContext?: string | null;
     defaultRecipients?: readonly string[];
+    draftPrefill?: { id: string; text: string } | null;
   }) => {
     capturedSpaceProviderProps.last = {
       initialTarget: props.initialTarget,
-      messageContextPrefix: props.messageContextPrefix,
+      postSurfaceContext: props.postSurfaceContext,
       defaultRecipients: props.defaultRecipients,
+      draftPrefill: props.draftPrefill,
     };
     return <div data-testid="mock-master-space-provider">{props.children}</div>;
   },
@@ -121,10 +123,12 @@ describe('FloatingMasterWidget', () => {
       open: false,
       maximized: false,
       position: { x: 800, y: 500 },
+      panelPosition: null,
       panelSize: DEFAULT_MASTER_PANEL_SIZE,
       injectedContext: null,
       activeTalkId: DEFAULT_MASTER_TALK_ID,
-      unreadTalkIds: [],
+      activeWorkspaceId: 'ws-1',
+      unreadTalkIdsByWorkspace: {},
       surfaceContext: {
         activeTab: 'offices',
         projectId: 'proj-1',
@@ -140,21 +144,37 @@ describe('FloatingMasterWidget', () => {
     mockListenSpaceChanged.mockResolvedValue(() => {});
     mockBackendListen.mockResolvedValue(() => {});
     mockListMasterTalks.mockResolvedValue([]);
-    mockCollaborationCall.mockResolvedValue({
-      supervisor_member_id: 'master-1',
-      items: [
-        {
-          kind: 'direct',
-          thread_id: 'direct:master-1',
-          member: {
-            member_id: 'master-1',
-            name: '首席总管',
-            is_supervisor: true,
-            conversation_id: 'conv-master-1',
-          },
-        },
-      ],
-    });
+    mockCollaborationCall.mockImplementation(
+      async (_ns: string, method: string, params?: Record<string, unknown>) => {
+        if (method === 'space.listMessages') {
+          return {
+            messages: [
+              {
+                seq: typeof params?.seq === 'number' ? params.seq : 2,
+                streaming: false,
+                envelope: { sender: '首席总管' },
+              },
+            ],
+          };
+        }
+        return {
+          supervisor_member_id: 'master-1',
+          items: [
+            {
+              kind: 'direct',
+              thread_id: 'direct:master-1',
+              unread_count: 0,
+              member: {
+                member_id: 'master-1',
+                name: '首席总管',
+                is_supervisor: true,
+                conversation_id: 'conv-master-1',
+              },
+            },
+          ],
+        };
+      }
+    );
   });
 
   it('opens, maximizes, collapses, and displays live omni-location context', async () => {
@@ -186,12 +206,15 @@ describe('FloatingMasterWidget', () => {
     expect(
       screen.getByTestId('floating-master-location-value')
     ).toHaveTextContent('宏微观分析组');
-    expect(capturedSpaceProviderProps.last?.messageContextPrefix).toContain(
+    expect(capturedSpaceProviderProps.last?.postSurfaceContext).toContain(
       'quant-analysis'
     );
-    expect(capturedSpaceProviderProps.last?.messageContextPrefix).toContain(
+    expect(capturedSpaceProviderProps.last?.postSurfaceContext).toContain(
       '宏微观分析组'
     );
+    expect(
+      screen.getByTestId('floating-master-resize-se')
+    ).toBeInTheDocument();
 
     // Toggle maximize on and off
     await user.click(screen.getByTestId('floating-master-maximize'));
@@ -224,6 +247,7 @@ describe('FloatingMasterWidget', () => {
       updated_at: '2026-12-07T00:00:00Z',
       message_count: 0,
       last_agent_seq: 0,
+      unread_count: 0,
     };
     mockCreateMasterTalk.mockResolvedValue(talk1);
     mockRenameMasterTalk.mockResolvedValue({ ...talk1, title: '量化策略讨论' });
@@ -256,10 +280,12 @@ describe('FloatingMasterWidget', () => {
     // Create a new Master talk
     await user.click(screen.getByTestId('floating-master-new-talk'));
     await waitFor(() => {
-      expect(mockCreateMasterTalk).toHaveBeenCalledWith({
-        workspaceId: 'ws-1',
-        projectId: 'proj-1',
-      });
+      expect(mockCreateMasterTalk).toHaveBeenCalledWith(
+        expect.objectContaining({
+          workspaceId: 'ws-1',
+          projectId: 'proj-1',
+        })
+      );
       expect(useFloatingMasterStore.getState().activeTalkId).toBe('talk-1');
     });
 
@@ -293,6 +319,9 @@ describe('FloatingMasterWidget', () => {
       expect(mockArchiveMasterTalk).toHaveBeenCalledWith('talk-1', false);
     });
     await user.click(screen.getByTestId('floating-master-delete-talk-1'));
+    await user.click(
+      await screen.findByTestId('floating-master-confirm-delete-talk-1')
+    );
     await waitFor(() => {
       expect(mockDeleteMasterTalk).toHaveBeenCalledWith('talk-1');
     });
@@ -310,10 +339,11 @@ describe('FloatingMasterWidget', () => {
       updated_at: '2026-12-07T00:00:00Z',
       message_count: 0,
       last_agent_seq: 0,
+      unread_count: 0,
     };
     mockListMasterTalks.mockResolvedValue([talk1]);
 
-    render(
+    const { rerender } = render(
       <FloatingMasterWidget
         workspaceId="ws-1"
         projectId="proj-1"
@@ -335,23 +365,58 @@ describe('FloatingMasterWidget', () => {
       spaceChangedHandler?.({
         workspaceId: 'ws-1',
         spaceId: 'space-talk-1',
-        kind: 'reply_completed',
+        seq: 2,
       });
     });
 
     const badge = await screen.findByTestId('floating-master-unread-badge');
     expect(badge).toHaveTextContent('2');
+    expect(mockCollaborationCall).toHaveBeenCalledWith(
+      'collaboration',
+      'space.listMessages',
+      expect.objectContaining({
+        spaceId: 'space-talk-1',
+        latest: true,
+        limit: 1,
+      })
+    );
 
-    // Opening Master views default talk -> badge drops to 1
+    // Unread counts are isolated per workspaceId (P1-6)
+    mockListMasterTalks.mockResolvedValueOnce([]);
+    rerender(
+      <FloatingMasterWidget
+        workspaceId="ws-2"
+        projectId="proj-1"
+        collaborationEnabled
+      />
+    );
+    await waitFor(() => {
+      expect(
+        screen.queryByTestId('floating-master-unread-badge')
+      ).not.toBeInTheDocument();
+    });
+
+    // Switching back restores ws-1 persisted/pending unread badge
+    mockListMasterTalks.mockResolvedValueOnce([
+      { ...talk1, unread_count: 1 },
+    ]);
+    rerender(
+      <FloatingMasterWidget
+        workspaceId="ws-1"
+        projectId="proj-1"
+        collaborationEnabled
+      />
+    );
+    await waitFor(() => {
+      expect(
+        screen.getByTestId('floating-master-unread-badge')
+      ).toHaveTextContent('1');
+    });
+
+    // Opening Master views default talk -> badge still shows 1 (talk-1 unread)
     act(() => {
       useFloatingMasterStore.getState().setOpen(true);
     });
-    await waitFor(() => {
-      expect(screen.getByTestId('floating-master-unread-badge')).toHaveTextContent(
-        '1'
-      );
-    });
-
     // Switching to talk-1 clears the remaining unread count
     act(() => {
       useFloatingMasterStore.getState().setActiveTalk('talk-1');
@@ -408,6 +473,10 @@ describe('FloatingMasterWidget', () => {
     const banner = await screen.findByTestId('floating-master-context-banner');
     expect(banner).toHaveTextContent('裁决报告');
     expect(banner).toHaveTextContent('artifact_id: art-42');
+    expect(
+      (capturedSpaceProviderProps.last?.draftPrefill as { text?: string } | null)
+        ?.text
+    ).toContain('art-42');
 
     await user.click(screen.getByTestId('floating-master-clear-context'));
     expect(

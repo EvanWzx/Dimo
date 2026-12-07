@@ -428,6 +428,23 @@ pub async fn post_to_space_delayed_with(
     delay_seconds: Option<i64>,
     turn_delivery: &DeliveryContext,
 ) -> Result<SpacePostResult, CollaborationError> {
+    post_to_space_delayed_with_extra(
+        pool,
+        input,
+        delay_seconds,
+        turn_delivery,
+        serde_json::Map::new(),
+    )
+    .await
+}
+
+pub async fn post_to_space_delayed_with_extra(
+    pool: &SqlitePool,
+    input: PostToSpace,
+    delay_seconds: Option<i64>,
+    turn_delivery: &DeliveryContext,
+    extra_envelope: serde_json::Map<String, Value>,
+) -> Result<SpacePostResult, CollaborationError> {
     if parse_unassigned_space_id(input.space_id.trim()).is_some() {
         return Err(CollaborationError::new(
             "invalid_space_for_direct_chat",
@@ -436,7 +453,7 @@ pub async fn post_to_space_delayed_with(
     }
     let seconds = delay_seconds.unwrap_or(0);
     if seconds <= 0 {
-        return post_to_space_with(pool, input, turn_delivery).await;
+        return post_to_space_with_extra(pool, input, turn_delivery, extra_envelope).await;
     }
     let cap_seconds = Duration::hours(HARD_DELAY_HOURS).num_seconds();
     if seconds > cap_seconds {

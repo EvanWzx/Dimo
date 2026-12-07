@@ -892,6 +892,8 @@ pub struct MasterTalkSummary {
     pub message_count: i64,
     #[ts(type = "number")]
     pub last_agent_seq: i64,
+    #[ts(type = "number")]
+    pub unread_count: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_message_preview: Option<String>,
     pub created_at: String,

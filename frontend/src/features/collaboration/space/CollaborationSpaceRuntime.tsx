@@ -386,16 +386,21 @@ export function useCollaborationSpaceRuntime(
   workspaceId: string | null,
   options?: {
     initialTarget?: SpaceInitialTarget | null;
-    messageContextPrefix?: string | null;
+    postSurfaceContext?: string | null;
     defaultRecipients?: readonly string[];
+    draftPrefill?: { nonce: number; text: string } | null;
   }
 ) {
   const initialTarget = options?.initialTarget ?? null;
   const hasScopedTarget = Boolean(initialTarget);
-  const messageContextPrefixRef = useRef(options?.messageContextPrefix ?? null);
-  messageContextPrefixRef.current = options?.messageContextPrefix ?? null;
+  const postSurfaceContextRef = useRef(options?.postSurfaceContext ?? null);
   const defaultRecipientsRef = useRef(options?.defaultRecipients ?? null);
-  defaultRecipientsRef.current = options?.defaultRecipients ?? null;
+  useEffect(() => {
+    postSurfaceContextRef.current = options?.postSurfaceContext ?? null;
+  }, [options?.postSurfaceContext]);
+  useEffect(() => {
+    defaultRecipientsRef.current = options?.defaultRecipients ?? null;
+  }, [options?.defaultRecipients]);
   const { t } = useTranslation('panels');
   const workspace = workspaceId ?? '';
   const workspaceRef = useRef(workspace);
@@ -2095,6 +2100,11 @@ export function useCollaborationSpaceRuntime(
     [setMembersBySpace]
   );
 
+  const scopedGroupSpaceId =
+    initialTarget?.targetType === 'group'
+      ? initialTarget.spaceId || initialTarget.threadId || ''
+      : '';
+
   const pruneMembersBySpace = useCallback(
     (liveSpaces: readonly Space[], removedSpaceIds?: readonly string[]) => {
       const liveIds = new Set(liveSpaces.map((space) => space.space_id));
@@ -2113,6 +2123,7 @@ export function useCollaborationSpaceRuntime(
             spaceId.startsWith('unassigned:') ||
             spaceId.startsWith('direct:') ||
             spaceId === VIRTUAL_DEFAULT_SPACE_ID ||
+            (scopedGroupSpaceId && spaceId === scopedGroupSpaceId) ||
             liveIds.has(spaceId);
           if (keep) {
             next[spaceId] = list;
@@ -2123,7 +2134,7 @@ export function useCollaborationSpaceRuntime(
         return changed ? next : current;
       });
     },
-    [setMembersBySpace]
+    [scopedGroupSpaceId, setMembersBySpace]
   );
 
   useEffect(() => {
@@ -3181,6 +3192,7 @@ export function useCollaborationSpaceRuntime(
         apply: (state) => {
           const current = state.selectedId;
           if (
+            (hasScopedTarget && Boolean(current)) ||
             current.startsWith('direct:') ||
             current.startsWith('unassigned:') ||
             current === VIRTUAL_DEFAULT_SPACE_ID ||
@@ -3522,6 +3534,7 @@ export function useCollaborationSpaceRuntime(
     };
   }, [
     applyDirectMessages,
+    hasScopedTarget,
     loadConversations,
     openSpaceKey,
     patchSidebarUnread,
@@ -5047,6 +5060,20 @@ export function useCollaborationSpaceRuntime(
     replaceDraftRef.current?.(value);
   };
 
+  const lastAppliedPrefillNonceRef = useRef<number>(0);
+  useEffect(() => {
+    const nonce = options?.draftPrefill?.nonce ?? 0;
+    const prefillText = options?.draftPrefill?.text?.trim() ?? '';
+    if (!nonce || !prefillText || nonce === lastAppliedPrefillNonceRef.current) {
+      return;
+    }
+    lastAppliedPrefillNonceRef.current = nonce;
+    const current = draftRef.current.trim();
+    const nextDraft = current ? `${current}\n\n${prefillText}` : prefillText;
+    setDraft(nextDraft);
+    replaceDraftRef.current?.(nextDraft);
+  }, [options?.draftPrefill?.nonce, options?.draftPrefill?.text]);
+
   const warmupCooldownRef = useRef(new SpaceWarmupCooldown());
   useEffect(() => {
     const spaceId = selected?.space_id;
@@ -5615,15 +5642,8 @@ export function useCollaborationSpaceRuntime(
 
   const send = async (rawText: string) => {
     const sendingAttachments = attachedImagesRef.current;
-    const rawContent = buildCollaborationSendContent(
-      rawText,
-      sendingAttachments
-    );
-    const contextPrefix = messageContextPrefixRef.current?.trim() ?? '';
-    const content =
-      rawContent && contextPrefix && !rawContent.startsWith(contextPrefix)
-        ? `${contextPrefix}\n\n${rawContent}`
-        : rawContent;
+    const content = buildCollaborationSendContent(rawText, sendingAttachments);
+    const surfaceContext = postSurfaceContextRef.current?.trim() || undefined;
     const textPart = rawText.replace(/\u00a0/g, ' ').trim();
     if (!selected || !content || sending || isBotSessionLoading) return;
     const unmatchedMentions =
@@ -5701,7 +5721,8 @@ export function useCollaborationSpaceRuntime(
             content,
             op,
             mentionTargets,
-            replyTargetId
+            replyTargetId,
+            surfaceContext
           );
         } catch (cause) {
           setPendingDirectMessages((current) =>
@@ -5768,6 +5789,7 @@ export function useCollaborationSpaceRuntime(
           to: recipients,
           operationId: op,
           ...(replyTargetId ? { inReplyTo: replyTargetId } : {}),
+          ...(surfaceContext ? { surfaceContext } : {}),
         });
       } catch (cause) {
         setPendingDirectMessages((current) =>
