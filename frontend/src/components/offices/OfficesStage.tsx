@@ -64,15 +64,28 @@ export function OfficesStage() {
     string | null
   >(null);
 
+  // Track the last routeProjectId we synced into Offices so stream updates to
+  // `projects` or clearing `pendingSelectProjectId` never yank the user back
+  // to the route's project after they switch, duplicate, or restore another one.
+  const lastSyncedRouteProjectIdRef = useRef<string | null>(
+    routeProjectId ?? null
+  );
+
   useEffect(() => {
     if (
-      routeProjectId &&
-      !pendingSelectProjectId &&
-      projects.some((project) => project.id === routeProjectId)
+      !routeProjectId ||
+      routeProjectId === lastSyncedRouteProjectIdRef.current
     ) {
-      setSelectedProjectId(routeProjectId);
+      return;
     }
-  }, [routeProjectId, pendingSelectProjectId, projects]);
+    if (projects.some((project) => project.id === routeProjectId)) {
+      lastSyncedRouteProjectIdRef.current = routeProjectId;
+      setPendingSelectProjectId(null);
+      setSelectedProjectId(routeProjectId);
+      setSelectedStageKey(null);
+      setSelectedWorkId(null);
+    }
+  }, [routeProjectId, projects]);
   // Keep selectedProjectId pointing at an active project whenever at least one
   // exists (e.g., on initial load or after archiving/deleting the active project).
   useEffect(() => {

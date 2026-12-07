@@ -731,4 +731,65 @@ describe('OfficesStage', () => {
     });
     expect(screen.getByTestId('office-project-nav')).toBeInTheDocument();
   });
+
+  it('keeps duplicated project selected after projects stream delivers it without snapping back to routeProjectId', async () => {
+    const user = userEvent.setup();
+    const duplicatedProject: Project = {
+      ...PROJECTS[0],
+      id: 'proj-dup-1',
+      name: 'quant-system-实验版',
+    };
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const renderTree = () => (
+      <QueryClientProvider client={client}>
+        <HotkeysProvider initiallyActiveScopes={['dialog', 'kanban', 'projects']}>
+          <AppContextMenuHost>
+            <OfficesStage />
+          </AppContextMenuHost>
+        </HotkeysProvider>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(renderTree());
+
+    await waitFor(() => {
+      expect(screen.getByTestId('react-flow-mock')).toBeInTheDocument();
+    });
+
+    // Switch away from routeProjectId ('proj-a') to 'proj-b', then duplicate 'proj-b'.
+    await user.click(screen.getByTestId('office-project-row-proj-b'));
+    await waitFor(() => {
+      expect(mockApi.getOfficeTopology).toHaveBeenCalledWith('proj-b');
+    });
+
+    fireEvent.contextMenu(screen.getByTestId('office-project-row-proj-b'));
+    await user.click(await screen.findByRole('menuitem', { name: '复制项目' }));
+    const dupDialog = await screen.findByTestId('duplicate-project-dialog');
+    await user.click(within(dupDialog).getByTestId('duplicate-project-submit'));
+
+    await waitFor(() => {
+      expect(mockApi.getOfficeTopology).toHaveBeenCalledWith('proj-dup-1');
+    });
+
+    // Simulate projects-stream arriving with the newly duplicated project while routeProjectId is still 'proj-a'.
+    const updatedProjects = [duplicatedProject, ...PROJECTS];
+    mockUseProjects.mockReturnValue({
+      projects: updatedProjects,
+      projectsById: Object.fromEntries(updatedProjects.map((p) => [p.id, p])),
+      isLoading: false,
+      isConnected: true,
+      error: null,
+    });
+    rerender(renderTree());
+
+    await waitFor(() => {
+      expect(
+        screen.getByTestId('office-project-row-proj-dup-1')
+      ).toHaveAttribute('data-selected', 'true');
+    });
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      'quant-system-实验版'
+    );
+  });
 });
