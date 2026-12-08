@@ -194,7 +194,10 @@ async fn create_assign_concurrent_bots_and_full_approval_loop() {
         rev_assign.agent_session_id.as_deref(),
         Some("agent-sess-rev-1")
     );
-    assert_eq!(rev_assign.agent_task_id.as_deref(), Some("agent-task-rev-1"));
+    assert_eq!(
+        rev_assign.agent_task_id.as_deref(),
+        Some("agent-task-rev-1")
+    );
     assert_eq!(
         rev_assign.override_skills,
         vec!["local/skill/factor-audit@1.0.0".to_string()]
@@ -1058,4 +1061,332 @@ async fn mixed_sqlite_and_rfc3339_timestamps_sort_accurately() {
     assert_eq!(snap.items.len(), 2);
     assert_eq!(snap.items[0].title, "较新的历史会话");
     assert_eq!(snap.items[1].title, "较早的原生任务单");
+}
+
+#[tokio::test]
+async fn cross_project_inbox_aggregates_orders_by_urgency_enriches_work_stage_and_excludes_archived()
+ {
+    let pool = setup_pool().await;
+    let service = OperationsDeskService::new(pool.clone());
+
+    let proj_a = Uuid::new_v4();
+    let proj_b = Uuid::new_v4();
+    let proj_archived = Uuid::new_v4();
+    let proj_hidden = Uuid::new_v4();
+
+    sqlx::query("INSERT INTO projects (id, name) VALUES (?, ?)")
+        .bind(proj_a)
+        .bind("quant-system")
+        .execute(&pool)
+        .await
+        .expect("seed proj_a");
+    sqlx::query("INSERT INTO projects (id, name) VALUES (?, ?)")
+        .bind(proj_b)
+        .bind("quant-analysis")
+        .execute(&pool)
+        .await
+        .expect("seed proj_b");
+    sqlx::query(
+        "INSERT INTO projects (id, name, archived_at) VALUES (?, ?, '2026-12-07T00:00:00Z')",
+    )
+    .bind(proj_archived)
+    .bind("archived-project")
+    .execute(&pool)
+    .await
+    .expect("seed proj_archived");
+    sqlx::query("INSERT INTO projects (id, name, hidden) VALUES (?, ?, 1)")
+        .bind(proj_hidden)
+        .bind("hidden-project")
+        .execute(&pool)
+        .await
+        .expect("seed proj_hidden");
+
+    // Seed two real Works (one per active project) so work_id, work_title, desk_stage_key, and
+    // desk_stage_name are populated on their WorkItems.
+    let work_a = service
+        .create_work(CreateWorkRequest {
+            project_id: proj_a.to_string(),
+            title: "量化系统风控上线".to_string(),
+            flow_blueprint_ref: None,
+        })
+        .await
+        .expect("create work A");
+    let stage_a = &work_a.topology.stages[0];
+    let item_a = &work_a.topology.works[0]
+        .bars
+        .iter()
+        .find(|bar| bar.desk_stage_id == stage_a.id)
+        .expect("bar for stage_a")
+        .work_item_id;
+
+    let work_b = service
+        .create_work(CreateWorkRequest {
+            project_id: proj_b.to_string(),
+            title: "公司 B 研报分析".to_string(),
+            flow_blueprint_ref: None,
+        })
+        .await
+        .expect("create work B");
+    let stage_b = &work_b.topology.stages[1];
+    let item_b = &work_b.topology.works[0]
+        .bars
+        .iter()
+        .find(|bar| bar.desk_stage_id == stage_b.id)
+        .expect("bar for stage_b")
+        .work_item_id;
+
+    // Move item_a -> Active -> PendingApproval -> Completed (archive candidate), item_b -> Active -> PendingApproval WITH pending artifact.
+    service
+        .transition_work_item(TransitionWorkItemRequest {
+            work_item_id: item_a.clone(),
+            target_status: WorkItemStatus::Active,
+            approval_note: None,
+        })
+        .await
+        .expect("activate item_a");
+    service
+        .transition_work_item(TransitionWorkItemRequest {
+            work_item_id: item_a.clone(),
+            target_status: WorkItemStatus::PendingApproval,
+            approval_note: None,
+        })
+        .await
+        .expect("pending_approval item_a");
+    service
+        .transition_work_item(TransitionWorkItemRequest {
+            work_item_id: item_a.clone(),
+            target_status: WorkItemStatus::Completed,
+            approval_note: None,
+        })
+        .await
+        .expect("complete item_a");
+    service
+        .transition_work_item(TransitionWorkItemRequest {
+            work_item_id: item_b.clone(),
+            target_status: WorkItemStatus::Active,
+            approval_note: None,
+        })
+        .await
+        .expect("activate item_b");
+    service
+        .transition_work_item(TransitionWorkItemRequest {
+            work_item_id: item_b.clone(),
+            target_status: WorkItemStatus::PendingApproval,
+            approval_note: None,
+        })
+        .await
+        .expect("pending_approval item_b");
+    service
+        .add_artifact(AddWorkItemArtifactRequest {
+            work_item_id: item_b.clone(),
+            desk_stage_id: Some(stage_b.id.clone()),
+            source_kind: WorkItemArtifactSourceKind::Artifact,
+            title: "公司 B 研报正文".to_string(),
+            relative_path: "reports/company-b.md".to_string(),
+            source_member_id: None,
+        })
+        .await
+        .expect("add pending artifact on item_b");
+
+    // Second PendingApproval item in proj_a WITHOUT pending artifacts (should sort AFTER item_b).
+    let item_a_pending = service
+        .create_work_item(CreateWorkItemRequest {
+            project_id: proj_a.to_string(),
+            title: "风控参数微调确认".to_string(),
+            summary: String::new(),
+            desk_stage_id: Some(stage_a.id.clone()),
+            created_by: None,
+            initial_member_ids: Vec::new(),
+            auto_activate: true,
+        })
+        .await
+        .expect("create extra item_a");
+    service
+        .transition_work_item(TransitionWorkItemRequest {
+            work_item_id: item_a_pending.id.clone(),
+            target_status: WorkItemStatus::PendingApproval,
+            approval_note: None,
+        })
+        .await
+        .expect("pending_approval extra item_a");
+
+    // Creating items directly on archived or hidden projects must fail closed.
+    assert_eq!(
+        service
+            .create_work_item(CreateWorkItemRequest {
+                project_id: proj_archived.to_string(),
+                title: "已归档项目拒绝新建".to_string(),
+                summary: String::new(),
+                desk_stage_id: None,
+                created_by: None,
+                initial_member_ids: Vec::new(),
+                auto_activate: true,
+            })
+            .await
+            .expect_err("archived project create_work_item must fail")
+            .code,
+        "conflict"
+    );
+    assert_eq!(
+        service
+            .create_work_item(CreateWorkItemRequest {
+                project_id: proj_hidden.to_string(),
+                title: "隐藏项目拒绝新建".to_string(),
+                summary: String::new(),
+                desk_stage_id: None,
+                created_by: None,
+                initial_member_ids: Vec::new(),
+                auto_activate: true,
+            })
+            .await
+            .expect_err("hidden project create_work_item must fail")
+            .code,
+        "not_found"
+    );
+
+    // Pre-existing pending items inside archived or hidden projects must NEVER appear in the inbox.
+    sqlx::query(
+        "INSERT INTO work_items (id, project_id, title, summary, status, created_by, created_at, updated_at)
+         VALUES ('wi-archived-leak', ?, '已归档项目遗留待批', '', 'pending_approval', 'user', '2026-12-08T00:00:00Z', '2026-12-08T00:00:00Z')",
+    )
+    .bind(proj_archived.to_string())
+    .execute(&pool)
+    .await
+    .expect("seed archived pending row");
+
+    sqlx::query(
+        "INSERT INTO work_items (id, project_id, title, summary, status, created_by, created_at, updated_at)
+         VALUES ('wi-hidden-leak', ?, '隐藏项目内部单', '', 'pending_approval', 'user', '2026-12-08T00:00:00Z', '2026-12-08T00:00:00Z')",
+    )
+    .bind(proj_hidden.to_string())
+    .execute(&pool)
+    .await
+    .expect("seed hidden pending row");
+
+    // Legacy `inreview` session whose task belongs to proj_b while workspace belongs to proj_a:
+    // union candidate query must surface it in BOTH projects without silent drops.
+    let mismatch_task_id = Uuid::new_v4();
+    let mismatch_ws_id = Uuid::new_v4();
+    let mismatch_session_id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO tasks (id, project_id, title, status, created_at, updated_at)
+         VALUES (?, ?, '历史任务级待审单', 'inreview', datetime('now'), datetime('now'))",
+    )
+    .bind(mismatch_task_id)
+    .bind(proj_b)
+    .execute(&pool)
+    .await
+    .expect("seed task");
+    sqlx::query(
+        "INSERT INTO workspaces (id, project_id, task_id, branch)
+         VALUES (?, ?, ?, 'main')",
+    )
+    .bind(mismatch_ws_id)
+    .bind(proj_a)
+    .bind(mismatch_task_id)
+    .execute(&pool)
+    .await
+    .expect("seed workspace");
+    create_session(
+        &pool,
+        mismatch_session_id,
+        mismatch_ws_id,
+        Some("遗留待审批会话"),
+    )
+    .await;
+    sqlx::query("UPDATE sessions SET status = 'inreview' WHERE id = ?")
+        .bind(mismatch_session_id)
+        .execute(&pool)
+        .await
+        .expect("set inreview status");
+
+    let inbox = service
+        .list_cross_project_inbox(None, true)
+        .await
+        .expect("load cross project inbox");
+    assert_eq!(inbox.pending_approval_count, 4);
+    assert_eq!(inbox.completed_count, 1);
+    assert_eq!(inbox.pending_artifact_count, 1);
+    assert_eq!(inbox.total_count, 5);
+    assert!(inbox.bots_by_project.contains_key(&proj_a.to_string()));
+    assert!(inbox.bots_by_project.contains_key(&proj_b.to_string()));
+
+    // Order: item_b (PendingApproval + 1 pending artifact) first, item_a (Completed) last;
+    // legacy inreview projections from both task_project and workspace_project are present.
+    assert_eq!(inbox.items[0].work_item.id, *item_b);
+    assert_eq!(inbox.items[0].project_name, "quant-analysis");
+    assert_eq!(
+        inbox.items[0].work_id.as_deref(),
+        Some(work_b.work_id.as_str())
+    );
+    assert_eq!(
+        inbox.items[0].work_title.as_deref(),
+        Some("公司 B 研报分析")
+    );
+    assert_eq!(
+        inbox.items[0].desk_stage_key.as_deref(),
+        Some(stage_b.stage_key.as_str())
+    );
+    assert_eq!(
+        inbox.items[0].desk_stage_name.as_deref(),
+        Some(stage_b.name.as_str())
+    );
+    assert!(inbox.items.iter().any(|entry| {
+        entry.work_item.is_legacy_projected
+            && entry.work_item.project_id == proj_b.to_string()
+            && entry.work_item.status == WorkItemStatus::PendingApproval
+    }));
+
+    assert_eq!(inbox.items[4].work_item.id, *item_a);
+    assert_eq!(inbox.items[4].project_name, "quant-system");
+    assert_eq!(
+        inbox.items[4].work_id.as_deref(),
+        Some(work_a.work_id.as_str())
+    );
+    assert_eq!(
+        inbox.items[4].work_title.as_deref(),
+        Some("量化系统风控上线")
+    );
+
+    // Project filter + include_completed=false narrows cleanly without leaking archived projects.
+    let only_a_pending = service
+        .list_cross_project_inbox(Some(&proj_a.to_string()), false)
+        .await
+        .expect("filtered inbox");
+    assert_eq!(only_a_pending.total_count, 2);
+    assert!(
+        only_a_pending
+            .items
+            .iter()
+            .any(|entry| entry.work_item.id == item_a_pending.id)
+    );
+
+    let archived_direct = service
+        .list_cross_project_inbox(Some(&proj_archived.to_string()), true)
+        .await
+        .expect("archived project direct filter stays empty");
+    assert_eq!(archived_direct.total_count, 0);
+
+    // Approving/materializing the legacy session (stored under workspace's proj_a) must
+    // deduplicate its virtual ghost across ALL projects (including task's proj_b).
+    let legacy_work_item_id = format!("legacy-session:{mismatch_session_id}");
+    service
+        .transition_work_item(TransitionWorkItemRequest {
+            work_item_id: legacy_work_item_id.clone(),
+            target_status: WorkItemStatus::Completed,
+            approval_note: None,
+        })
+        .await
+        .expect("materialize and complete mismatch legacy session");
+    let after_legacy_approve = service
+        .list_cross_project_inbox(Some(&proj_b.to_string()), false)
+        .await
+        .expect("proj_b pending inbox after legacy materialize");
+    assert!(
+        !after_legacy_approve.items.iter().any(|entry| entry
+            .work_item
+            .legacy_session_id
+            .as_deref()
+            == Some(&mismatch_session_id.to_string()))
+    );
 }

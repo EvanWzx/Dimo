@@ -171,9 +171,7 @@ export function DeliverableReviewWindow({
     });
   };
 
-  const handleDecision = async (
-    decision: 'approved' | 'changes_requested'
-  ) => {
+  const handleDecision = async (decision: 'approved' | 'changes_requested') => {
     if (!selectedId || submitting) return;
     setSubmitting(true);
     setActionError(null);
@@ -285,7 +283,8 @@ export function DeliverableReviewWindow({
               <div className="flex flex-wrap items-center gap-2">
                 {matchingProvenance?.work_title ? (
                   <span>
-                    {t('offices.deliverable.workLabel')}：{matchingProvenance.work_title}
+                    {t('offices.deliverable.workLabel')}：
+                    {matchingProvenance.work_title}
                   </span>
                 ) : null}
                 {matchingProvenance?.desk_stage_name ? (
@@ -380,7 +379,9 @@ export function DeliverableReviewWindow({
                       <span className="font-semibold text-foreground">
                         {msg.sender_name}：
                       </span>
-                      <span className="text-muted-foreground">{msg.content}</span>
+                      <span className="text-muted-foreground">
+                        {msg.content}
+                      </span>
                     </div>
                   ))}
                 </div>
@@ -404,7 +405,7 @@ export function DeliverableReviewWindow({
             {actionError}
           </p>
         ) : null}
-        <div className="flex items-center justify-end gap-2">
+        <div className="flex items-center justify-end gap-2 pr-14">
           <Button
             type="button"
             variant="outline"
@@ -420,7 +421,9 @@ export function DeliverableReviewWindow({
           <Button
             type="button"
             size="sm"
-            disabled={submitting || loading || Boolean(loadError) || !selectedId}
+            disabled={
+              submitting || loading || Boolean(loadError) || !selectedId
+            }
             data-testid="deliverable-approve-btn"
             className="gap-1 text-xs"
             onClick={() => void handleDecision('approved')}

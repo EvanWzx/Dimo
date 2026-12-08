@@ -270,6 +270,15 @@ impl OperationsDeskService {
         queries::load_snapshot(&self.read_pool, project_id, include_archived).await
     }
 
+    /// Loads the cross-project human Approval & Archive Inbox (`ops_desk.inbox.list`, I7).
+    pub async fn list_cross_project_inbox(
+        &self,
+        project_id: Option<&str>,
+        include_completed: bool,
+    ) -> Result<api_types::OperationsDeskInboxResponse, OperationsDeskError> {
+        queries::load_cross_project_inbox(&self.read_pool, project_id, include_completed).await
+    }
+
     /// Loads the `Offices` topology snapshot (canvas stages + edges + multi-run Gantt).
     pub async fn get_topology(
         &self,
@@ -438,6 +447,27 @@ impl OperationsDeskService {
         let work_item_id = Uuid::new_v4().to_string();
         let now = now_utc_iso();
         let mut tx = self.write_pool.begin().await.map_err(db_err)?;
+        if let Ok(project_uuid) = Uuid::parse_str(&project_id) {
+            let row: Option<(bool, Option<String>)> =
+                sqlx::query_as("SELECT hidden, archived_at FROM projects WHERE id = ? LIMIT 1")
+                    .bind(project_uuid)
+                    .fetch_optional(&mut *tx)
+                    .await
+                    .map_err(db_err)?;
+            match row {
+                Some((true, _)) => {
+                    return Err(OperationsDeskError::not_found(format!(
+                        "project '{project_id}' not found"
+                    )));
+                }
+                Some((false, Some(_))) => {
+                    return Err(OperationsDeskError::conflict(format!(
+                        "project '{project_id}' is archived; restore it before creating new work item"
+                    )));
+                }
+                _ => {}
+            }
+        }
         if let Some(stage_id) = desk_stage_id.as_deref() {
             verify_desk_stage_project_isolation_in_tx(&mut tx, stage_id, &project_id).await?;
         }

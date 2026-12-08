@@ -13,6 +13,7 @@ import {
   AlertCircle,
   Building2,
   ChartGantt,
+  ClipboardCheck,
   FileCheck2,
   MessageSquare,
   PanelBottomClose,
@@ -45,6 +46,7 @@ import { toast } from '@/components/ui/toast';
 import { cn } from '@/lib/utils';
 import { useFloatingMasterStore } from '@/stores/useFloatingMasterStore';
 import { useFloatingPopupStore } from '@/stores/useFloatingPopupStore';
+import { useOfficeNavigationStore } from '@/stores/useOfficeNavigationStore';
 import { CreateWorkDialog } from './CreateWorkDialog';
 import { DeliverableReviewWindow } from './DeliverableReviewWindow';
 import { DeskGroupChatWindow } from './DeskGroupChatWindow';
@@ -235,7 +237,10 @@ export function OfficesStage({
       setPendingSelectProjectId(null);
       return;
     }
-    if (pendingSelectProjectId && selectedProjectId === pendingSelectProjectId) {
+    if (
+      pendingSelectProjectId &&
+      selectedProjectId === pendingSelectProjectId
+    ) {
       return;
     }
     if (projectsLoading) {
@@ -257,6 +262,14 @@ export function OfficesStage({
   const [paneMode, setPaneMode] = useState<OfficePaneMode>('split');
   const [selectedStageKey, setSelectedStageKey] = useState<string | null>(null);
   const [selectedWorkId, setSelectedWorkId] = useState<string | null>(null);
+  const [jumpFocusNonce, setJumpFocusNonce] = useState(0);
+  const pendingFocus = useOfficeNavigationStore((s) => s.pendingFocus);
+  const clearPendingFocus = useOfficeNavigationStore(
+    (s) => s.clearPendingFocus
+  );
+  const requestOpenWorkspaceInbox = useOfficeNavigationStore(
+    (s) => s.requestOpenWorkspaceInbox
+  );
   const [createOpen, setCreateOpen] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [duplicateTarget, setDuplicateTarget] = useState<Project | null>(null);
@@ -265,7 +278,10 @@ export function OfficesStage({
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const splitContainerRef = useRef<HTMLDivElement | null>(null);
 
-  const projectIds = useMemo(() => projects.map((project) => project.id), [projects]);
+  const projectIds = useMemo(
+    () => projects.map((project) => project.id),
+    [projects]
+  );
   const badges = useOfficeProjectBadges(projectIds);
   const memberNames = useOfficeMemberNames(selectedProjectId);
   const { data: projectSnapshot, refetch: refetchSnapshot } =
@@ -278,43 +294,116 @@ export function OfficesStage({
     createWork,
   } = useOfficeTopology(selectedProjectId);
 
+  const appliedFocusNonceRef = useRef<number | null>(null);
+
+  // Consume Workspace -> Offices one-click context jumps (Iteration I7):
+  // switches to target project once per nonce, restores split view, highlights the Desk
+  // on canvas, and scrolls the Work row into view in Gantt; fails open if topology errors
+  // or if the user manually selects another project before topology settles.
+  useEffect(() => {
+    if (!pendingFocus) return;
+    if (projectsLoading) return;
+    const targetExists = projects.some(
+      (project) => project.id === pendingFocus.projectId
+    );
+    if (!targetExists) {
+      clearPendingFocus(pendingFocus.nonce);
+      return;
+    }
+
+    if (appliedFocusNonceRef.current !== pendingFocus.nonce) {
+      appliedFocusNonceRef.current = pendingFocus.nonce;
+      setPaneMode('split');
+      if (selectedProjectId !== pendingFocus.projectId) {
+        lastSyncedRouteProjectIdRef.current = routeProjectId ?? null;
+        setPendingSelectProjectId(pendingFocus.projectId);
+        setSelectedProjectId(pendingFocus.projectId);
+        setSelectedStageKey(null);
+        setSelectedWorkId(null);
+        return;
+      }
+    }
+
+    // Never override a project the user already switched away to after initial apply.
+    if (selectedProjectId !== pendingFocus.projectId) {
+      clearPendingFocus(pendingFocus.nonce);
+      return;
+    }
+
+    if (topologyError) {
+      clearPendingFocus(pendingFocus.nonce);
+      return;
+    }
+
+    if (!topology || topology.project_id !== pendingFocus.projectId) {
+      return;
+    }
+
+    const resolvedStageKey =
+      pendingFocus.stageKey ??
+      (pendingFocus.stageId
+        ? topology.stages.find((s) => s.id === pendingFocus.stageId)?.stage_key
+        : null) ??
+      null;
+    const resolvedWorkId =
+      pendingFocus.workId ??
+      (pendingFocus.workItemId
+        ? topology.works.find((w) =>
+            w.bars.some((bar) => bar.work_item_id === pendingFocus.workItemId)
+          )?.id
+        : null) ??
+      null;
+
+    setSelectedStageKey(resolvedStageKey);
+    setSelectedWorkId(resolvedWorkId);
+    setJumpFocusNonce((n) => n + 1);
+    clearPendingFocus(pendingFocus.nonce);
+  }, [
+    clearPendingFocus,
+    pendingFocus,
+    projects,
+    projectsLoading,
+    routeProjectId,
+    selectedProjectId,
+    topology,
+    topologyError,
+  ]);
+
   const [floatingWindows, setFloatingWindows] = useState<FloatingWindowSpec[]>(
     []
   );
   const nextZIndexRef = useRef(10);
 
   const openOrFocusWindow = useCallback((spec: FloatingWindowOpenInput) => {
-      setFloatingWindows((prev) => {
-        const zIndex = (nextZIndexRef.current += 1);
-        const existingIndex = prev.findIndex((win) => win.id === spec.id);
-        if (existingIndex >= 0) {
-          return prev.map((win, idx) =>
-            idx === existingIndex
-              ? ({
-                  ...win,
-                  ...spec,
-                  minimized: false,
-                  zIndex,
-                  position: win.position,
-                } as FloatingWindowSpec)
-              : win
-          );
-        }
-        const offset = (prev.length % 5) * 28;
-        const position = spec.position ?? { x: 48 + offset, y: 48 + offset };
-        return [
-          ...prev,
-          {
-            ...spec,
-            minimized: false,
-            zIndex,
-            position,
-          } as FloatingWindowSpec,
-        ];
-      });
-    },
-    []
-  );
+    setFloatingWindows((prev) => {
+      const zIndex = (nextZIndexRef.current += 1);
+      const existingIndex = prev.findIndex((win) => win.id === spec.id);
+      if (existingIndex >= 0) {
+        return prev.map((win, idx) =>
+          idx === existingIndex
+            ? ({
+                ...win,
+                ...spec,
+                minimized: false,
+                zIndex,
+                position: win.position,
+              } as FloatingWindowSpec)
+            : win
+        );
+      }
+      const offset = (prev.length % 5) * 28;
+      const position = spec.position ?? { x: 48 + offset, y: 48 + offset };
+      return [
+        ...prev,
+        {
+          ...spec,
+          minimized: false,
+          zIndex,
+          position,
+        } as FloatingWindowSpec,
+      ];
+    });
+  }, []);
 
   const handleFocusWindow = useCallback((id: string) => {
     setFloatingWindows((prev) => {
@@ -393,10 +482,10 @@ export function OfficesStage({
   useEffect(() => {
     if (!isActive) return;
     const selectedStage = selectedStageKey
-      ? topology?.stages.find((s) => s.stage_key === selectedStageKey) ?? null
+      ? (topology?.stages.find((s) => s.stage_key === selectedStageKey) ?? null)
       : null;
     const selectedWork = selectedWorkId
-      ? topology?.works.find((w) => w.id === selectedWorkId) ?? null
+      ? (topology?.works.find((w) => w.id === selectedWorkId) ?? null)
       : null;
     patchMasterSurfaceContext({
       activeTab: 'offices',
@@ -614,12 +703,18 @@ export function OfficesStage({
     [openOrFocusWindow, t]
   );
 
-  const handleSelectProject = useCallback((projectId: string) => {
-    setPendingSelectProjectId(null);
-    setSelectedProjectId(projectId);
-    setSelectedStageKey(null);
-    setSelectedWorkId(null);
-  }, []);
+  const handleSelectProject = useCallback(
+    (projectId: string) => {
+      if (pendingFocus) {
+        clearPendingFocus(pendingFocus.nonce);
+      }
+      setPendingSelectProjectId(null);
+      setSelectedProjectId(projectId);
+      setSelectedStageKey(null);
+      setSelectedWorkId(null);
+    },
+    [clearPendingFocus, pendingFocus]
+  );
 
   const handleSelectStageFromCanvas = useCallback(
     (stageKey: string) => {
@@ -820,9 +915,7 @@ export function OfficesStage({
               ? selectedProjectArtifacts
               : [];
           const matchingArtifacts = spec.stageId
-            ? projectArtifacts.filter(
-                (a) => a.desk_stage_id === spec.stageId
-              )
+            ? projectArtifacts.filter((a) => a.desk_stage_id === spec.stageId)
             : spec.workItemId
               ? projectArtifacts.filter(
                   (a) => a.work_item_id === spec.workItemId
@@ -945,7 +1038,11 @@ export function OfficesStage({
     workspaceId,
   ]);
 
-  if (!projectsLoading && projects.length === 0 && archivedProjects.length === 0) {
+  if (
+    !projectsLoading &&
+    projects.length === 0 &&
+    archivedProjects.length === 0
+  ) {
     return (
       <div className="flex h-full w-full items-center justify-center bg-background">
         <EmptyState
@@ -1057,6 +1154,17 @@ export function OfficesStage({
             </div>
             <Button
               type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 gap-1 px-2.5 text-xs"
+              data-testid="office-jump-approval-inbox"
+              onClick={requestOpenWorkspaceInbox}
+            >
+              <ClipboardCheck className="h-3.5 w-3.5" />
+              {t('offices.header.approvalInbox')}
+            </Button>
+            <Button
+              type="button"
               size="sm"
               className="h-7 gap-1 px-2.5 text-xs"
               data-testid="office-create-work-btn"
@@ -1155,6 +1263,7 @@ export function OfficesStage({
                     stages={topology.stages}
                     edges={topology.edges}
                     selectedStageKey={selectedStageKey}
+                    focusNonce={jumpFocusNonce}
                     onSelectStage={handleSelectStageFromCanvas}
                     onOpenDesk={handleOpenDeskWindow}
                     onDeskContextMenu={handleDeskContextMenu}
@@ -1183,6 +1292,7 @@ export function OfficesStage({
                     stages={topology.stages}
                     selectedStageKey={selectedStageKey}
                     selectedWorkId={selectedWorkId}
+                    focusNonce={jumpFocusNonce}
                     onSelectBar={handleSelectBar}
                     memberNames={memberNames}
                   />

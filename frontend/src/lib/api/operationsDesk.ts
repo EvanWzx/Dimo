@@ -3,6 +3,7 @@ import type {
   EnsureStageGroupSpaceResult,
   MasterTalkSummary,
   OfficeTopologySnapshot,
+  OperationsDeskInboxResponse,
   OperationsDeskSnapshot,
   ReviewArtifactResult,
   WorkCreateResult,
@@ -64,6 +65,19 @@ export interface OpsDeskCreateWorkParams {
 }
 
 export const operationsDeskApi = {
+  async listInbox(
+    options: { projectId?: string | null; includeCompleted?: boolean } = {}
+  ): Promise<OperationsDeskInboxResponse> {
+    return (await getBackendTransport().call('ops_desk.inbox.list', {
+      ...(options.projectId?.trim()
+        ? { projectId: options.projectId.trim() }
+        : {}),
+      ...(options.includeCompleted !== undefined
+        ? { includeCompleted: options.includeCompleted }
+        : {}),
+    })) as OperationsDeskInboxResponse;
+  },
+
   async getSnapshot(
     projectId: string,
     includeArchived = false
@@ -98,22 +112,19 @@ export const operationsDeskApi = {
   async createWorkItem(
     params: OpsDeskCreateWorkItemParams
   ): Promise<WorkItemView> {
-    const res = (await getBackendTransport().call(
-      'ops_desk.work_item.create',
-      {
-        projectId: params.projectId,
-        title: params.title,
-        summary: params.summary ?? '',
-        ...(params.deskStageId ? { deskStageId: params.deskStageId } : {}),
-        ...(params.createdBy ? { createdBy: params.createdBy } : {}),
-        ...(params.initialMemberIds && params.initialMemberIds.length > 0
-          ? { initialMemberIds: params.initialMemberIds }
-          : {}),
-        ...(params.autoActivate !== undefined
-          ? { autoActivate: params.autoActivate }
-          : {}),
-      }
-    )) as { item: WorkItemView };
+    const res = (await getBackendTransport().call('ops_desk.work_item.create', {
+      projectId: params.projectId,
+      title: params.title,
+      summary: params.summary ?? '',
+      ...(params.deskStageId ? { deskStageId: params.deskStageId } : {}),
+      ...(params.createdBy ? { createdBy: params.createdBy } : {}),
+      ...(params.initialMemberIds && params.initialMemberIds.length > 0
+        ? { initialMemberIds: params.initialMemberIds }
+        : {}),
+      ...(params.autoActivate !== undefined
+        ? { autoActivate: params.autoActivate }
+        : {}),
+    })) as { item: WorkItemView };
     return res.item;
   },
 
@@ -132,28 +143,25 @@ export const operationsDeskApi = {
   },
 
   async assignBot(params: OpsDeskAssignBotParams): Promise<WorkItemView> {
-    const res = (await getBackendTransport().call(
-      'ops_desk.work_item.assign',
-      {
-        workItemId: params.workItemId,
-        memberId: params.memberId,
-        ...(params.agentSessionId
-          ? { agentSessionId: params.agentSessionId }
-          : {}),
-        ...(params.agentTaskId ? { agentTaskId: params.agentTaskId } : {}),
-        ...(params.workspaceId ? { workspaceId: params.workspaceId } : {}),
-        ...(params.overrideSkills && params.overrideSkills.length > 0
-          ? { overrideSkills: params.overrideSkills }
-          : {}),
-        ...(params.overrideMcps && params.overrideMcps.length > 0
-          ? { overrideMcps: params.overrideMcps }
-          : {}),
-        ...(params.writeAccess ? { writeAccess: params.writeAccess } : {}),
-        ...(params.autoActivate !== undefined
-          ? { autoActivate: params.autoActivate }
-          : {}),
-      }
-    )) as { item: WorkItemView };
+    const res = (await getBackendTransport().call('ops_desk.work_item.assign', {
+      workItemId: params.workItemId,
+      memberId: params.memberId,
+      ...(params.agentSessionId
+        ? { agentSessionId: params.agentSessionId }
+        : {}),
+      ...(params.agentTaskId ? { agentTaskId: params.agentTaskId } : {}),
+      ...(params.workspaceId ? { workspaceId: params.workspaceId } : {}),
+      ...(params.overrideSkills && params.overrideSkills.length > 0
+        ? { overrideSkills: params.overrideSkills }
+        : {}),
+      ...(params.overrideMcps && params.overrideMcps.length > 0
+        ? { overrideMcps: params.overrideMcps }
+        : {}),
+      ...(params.writeAccess ? { writeAccess: params.writeAccess } : {}),
+      ...(params.autoActivate !== undefined
+        ? { autoActivate: params.autoActivate }
+        : {}),
+    })) as { item: WorkItemView };
     return res.item;
   },
 
@@ -182,17 +190,13 @@ export const operationsDeskApi = {
     return res.item;
   },
 
-  async getOfficeTopology(
-    projectId: string
-  ): Promise<OfficeTopologySnapshot> {
+  async getOfficeTopology(projectId: string): Promise<OfficeTopologySnapshot> {
     return (await getBackendTransport().call('ops_desk.topology.get', {
       projectId,
     })) as OfficeTopologySnapshot;
   },
 
-  async createWork(
-    params: OpsDeskCreateWorkParams
-  ): Promise<WorkCreateResult> {
+  async createWork(params: OpsDeskCreateWorkParams): Promise<WorkCreateResult> {
     return (await getBackendTransport().call('ops_desk.work.create', {
       projectId: params.projectId,
       title: params.title,

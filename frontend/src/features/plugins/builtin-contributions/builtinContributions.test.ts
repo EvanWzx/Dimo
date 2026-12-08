@@ -36,6 +36,7 @@ describe('builtin panel manifests', () => {
       ['git', 'left', false, 'panelRegistry.git'],
       ['merge', 'editor', false, 'panelRegistry.merge'],
       ['welcome', 'editor', false, 'panelRegistry.welcome'],
+      ['approval-inbox', 'editor', false, 'panelRegistry.approvalInbox'],
       ['logs', 'editor', false, 'panelRegistry.logs'],
       ['notes', 'editor', false, 'panelRegistry.notes'],
       ['session-details', 'editor', false, 'panelRegistry.sessionDetails'],

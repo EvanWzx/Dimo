@@ -3,6 +3,8 @@
 //! Single source of truth for Rust, SQLite `snake_case` CHECK constraints,
 //! and generated TypeScript bindings in `shared/types.ts`.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -645,6 +647,36 @@ pub struct OperationsDeskSnapshot {
     pub available_bots: Vec<OperationsDeskBotSummary>,
 }
 
+/// Cross-project action item returned by `ops_desk.inbox.list` (Iteration I7).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct OperationsDeskInboxItem {
+    pub work_item: WorkItemView,
+    pub project_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work_title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desk_stage_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desk_stage_name: Option<String>,
+}
+
+/// Cross-project human Approval & Archive Inbox snapshot (`ops_desk.inbox.list`, Iteration I7).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct OperationsDeskInboxResponse {
+    pub pending_approval_count: u32,
+    pub completed_count: u32,
+    pub pending_artifact_count: u32,
+    pub total_count: u32,
+    #[serde(default)]
+    pub items: Vec<OperationsDeskInboxItem>,
+    #[serde(default)]
+    pub bots_by_project: BTreeMap<String, Vec<OperationsDeskBotSummary>>,
+}
+
 /// Directed edge kind between two `DeskStage`s: forward pipeline handoff (`flow`)
 /// or downstream-to-upstream feedback iteration (`loop`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
@@ -916,7 +948,10 @@ mod tests {
         for (variant, expected) in cases {
             assert_eq!(variant.as_str(), expected);
             assert_eq!(AssetKind::parse(expected), Some(variant));
-            assert_eq!(serde_json::to_string(&variant).unwrap(), format!("\"{expected}\""));
+            assert_eq!(
+                serde_json::to_string(&variant).unwrap(),
+                format!("\"{expected}\"")
+            );
             let decoded: AssetKind = serde_json::from_str(&format!("\"{expected}\"")).unwrap();
             assert_eq!(decoded, variant);
         }
@@ -933,7 +968,10 @@ mod tests {
         for (variant, expected) in cases {
             assert_eq!(variant.as_str(), expected);
             assert_eq!(WriteAccess::parse(expected), Some(variant));
-            assert_eq!(serde_json::to_string(&variant).unwrap(), format!("\"{expected}\""));
+            assert_eq!(
+                serde_json::to_string(&variant).unwrap(),
+                format!("\"{expected}\"")
+            );
             let decoded: WriteAccess = serde_json::from_str(&format!("\"{expected}\"")).unwrap();
             assert_eq!(decoded, variant);
         }
@@ -941,8 +979,14 @@ mod tests {
         assert!(!WriteAccess::WriteIsolated.is_read_only());
         assert!(!WriteAccess::WriteSerialized.is_read_only());
         assert_eq!(WriteAccess::parse("readonly"), None);
-        assert_eq!(WriteAccess::parse("isolated"), Some(WriteAccess::WriteIsolated));
-        assert_eq!(WriteAccess::parse("serialized"), Some(WriteAccess::WriteSerialized));
+        assert_eq!(
+            WriteAccess::parse("isolated"),
+            Some(WriteAccess::WriteIsolated)
+        );
+        assert_eq!(
+            WriteAccess::parse("serialized"),
+            Some(WriteAccess::WriteSerialized)
+        );
         assert_eq!(WriteAccess::parse("invalid"), None);
     }
 
@@ -961,7 +1005,10 @@ mod tests {
         for (variant, expected) in cases {
             assert_eq!(variant.as_str(), expected);
             assert_eq!(Department::parse(expected), Some(variant));
-            assert_eq!(serde_json::to_string(&variant).unwrap(), format!("\"{expected}\""));
+            assert_eq!(
+                serde_json::to_string(&variant).unwrap(),
+                format!("\"{expected}\"")
+            );
             let decoded: Department = serde_json::from_str(&format!("\"{expected}\"")).unwrap();
             assert_eq!(decoded, variant);
         }
@@ -980,9 +1027,11 @@ mod tests {
         for (variant, expected) in cases {
             assert_eq!(variant.as_str(), expected);
             assert_eq!(WorkItemStatus::parse(expected), Some(variant));
-            assert_eq!(serde_json::to_string(&variant).unwrap(), format!("\"{expected}\""));
-            let decoded: WorkItemStatus =
-                serde_json::from_str(&format!("\"{expected}\"")).unwrap();
+            assert_eq!(
+                serde_json::to_string(&variant).unwrap(),
+                format!("\"{expected}\"")
+            );
+            let decoded: WorkItemStatus = serde_json::from_str(&format!("\"{expected}\"")).unwrap();
             assert_eq!(decoded, variant);
         }
         assert_eq!(
@@ -1019,7 +1068,10 @@ mod tests {
         ] {
             assert_eq!(variant.as_str(), expected);
             assert_eq!(DeskStageStatus::parse(expected), Some(variant));
-            assert_eq!(serde_json::to_string(&variant).unwrap(), format!("\"{expected}\""));
+            assert_eq!(
+                serde_json::to_string(&variant).unwrap(),
+                format!("\"{expected}\"")
+            );
         }
         for (variant, expected) in [
             (PromotionScope::ProjectPrivate, "project_private"),
@@ -1027,7 +1079,10 @@ mod tests {
         ] {
             assert_eq!(variant.as_str(), expected);
             assert_eq!(PromotionScope::parse(expected), Some(variant));
-            assert_eq!(serde_json::to_string(&variant).unwrap(), format!("\"{expected}\""));
+            assert_eq!(
+                serde_json::to_string(&variant).unwrap(),
+                format!("\"{expected}\"")
+            );
         }
     }
 
@@ -1039,7 +1094,10 @@ mod tests {
         ] {
             assert_eq!(variant.as_str(), expected);
             assert_eq!(DeskStageEdgeKind::parse(expected), Some(variant));
-            assert_eq!(serde_json::to_string(&variant).unwrap(), format!("\"{expected}\""));
+            assert_eq!(
+                serde_json::to_string(&variant).unwrap(),
+                format!("\"{expected}\"")
+            );
             let decoded: DeskStageEdgeKind =
                 serde_json::from_str(&format!("\"{expected}\"")).unwrap();
             assert_eq!(decoded, variant);
@@ -1057,7 +1115,10 @@ mod tests {
         ] {
             assert_eq!(variant.as_str(), expected);
             assert_eq!(AssignmentClaimState::parse(expected), Some(variant));
-            assert_eq!(serde_json::to_string(&variant).unwrap(), format!("\"{expected}\""));
+            assert_eq!(
+                serde_json::to_string(&variant).unwrap(),
+                format!("\"{expected}\"")
+            );
         }
         for (variant, expected) in [
             (WorkItemArtifactSourceKind::Artifact, "artifact"),
@@ -1067,16 +1128,28 @@ mod tests {
         ] {
             assert_eq!(variant.as_str(), expected);
             assert_eq!(WorkItemArtifactSourceKind::parse(expected), Some(variant));
-            assert_eq!(serde_json::to_string(&variant).unwrap(), format!("\"{expected}\""));
+            assert_eq!(
+                serde_json::to_string(&variant).unwrap(),
+                format!("\"{expected}\"")
+            );
         }
         for (variant, expected) in [
             (WorkItemArtifactApprovalState::Pending, "pending"),
             (WorkItemArtifactApprovalState::Approved, "approved"),
-            (WorkItemArtifactApprovalState::ChangesRequested, "changes_requested"),
+            (
+                WorkItemArtifactApprovalState::ChangesRequested,
+                "changes_requested",
+            ),
         ] {
             assert_eq!(variant.as_str(), expected);
-            assert_eq!(WorkItemArtifactApprovalState::parse(expected), Some(variant));
-            assert_eq!(serde_json::to_string(&variant).unwrap(), format!("\"{expected}\""));
+            assert_eq!(
+                WorkItemArtifactApprovalState::parse(expected),
+                Some(variant)
+            );
+            assert_eq!(
+                serde_json::to_string(&variant).unwrap(),
+                format!("\"{expected}\"")
+            );
         }
     }
 }

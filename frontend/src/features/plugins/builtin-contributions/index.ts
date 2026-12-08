@@ -18,6 +18,7 @@ import { botsPanelManifest } from './bots';
 import { collaborationSpacePanelManifest } from './collaborationSpace';
 import { terminalPanelManifest } from './terminal';
 import { welcomePanelManifest } from './welcome';
+import { approvalInboxPanelManifest } from './approvalInbox';
 import { workflowStudioPanelManifest } from './workflowStudio';
 import { agentConfigPanelManifest } from './agentConfig';
 import { skillsConfigPanelManifest } from './skillsConfig';
@@ -39,6 +40,7 @@ const panelManifests = [
   gitPanelManifest,
   mergePanelManifest,
   welcomePanelManifest,
+  approvalInboxPanelManifest,
   logsPanelManifest,
   notesPanelManifest,
   sessionDetailsPanelManifest,

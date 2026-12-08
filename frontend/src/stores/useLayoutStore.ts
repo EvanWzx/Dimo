@@ -17,6 +17,7 @@ export const PANEL_IDS = {
   GIT: 'git',
   MERGE: 'merge',
   WELCOME: 'welcome',
+  APPROVAL_INBOX: 'approval-inbox',
   LOGS: 'logs',
   NOTES: 'notes',
   SESSION_DETAILS: 'session-details',

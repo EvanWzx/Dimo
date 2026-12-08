@@ -2693,3 +2693,7 @@ export type EnsureStageGroupSpaceResult = { stage_id: string, stage_key: string,
 export type ReviewArtifactResult = { artifact: WorkItemArtifactView, work_item: WorkItemView, };
 
 export type MasterTalkSummary = { id: string, workspace_id: string, project_id?: string | null, title: string, space_id: string, archived_at?: string | null, message_count: number, last_agent_seq: number, unread_count: number, last_message_preview?: string | null, created_at: string, updated_at: string, };
+
+export type OperationsDeskInboxItem = { work_item: WorkItemView, project_name: string, work_id?: string | null, work_title?: string | null, desk_stage_key?: string | null, desk_stage_name?: string | null, };
+
+export type OperationsDeskInboxResponse = { pending_approval_count: number, completed_count: number, pending_artifact_count: number, total_count: number, items: Array<OperationsDeskInboxItem>, bots_by_project: { [key in string]?: Array<OperationsDeskBotSummary> }, };

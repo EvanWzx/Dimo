@@ -1,6 +1,13 @@
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HotkeysProvider } from 'react-hotkeys-hook';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,6 +22,7 @@ import type {
 import { AppContextMenuHost } from '@/components/context-menu';
 import { OPERATIONS_DESK_CHANGED_EVENT } from '@/hooks/useOperationsDesk';
 import { useFloatingPopupStore } from '@/stores/useFloatingPopupStore';
+import { useOfficeNavigationStore } from '@/stores/useOfficeNavigationStore';
 import { OfficesStage } from './OfficesStage';
 
 const {
@@ -81,7 +89,10 @@ vi.mock('@xyflow/react', () => ({
         stage: { name: string };
         selected: boolean;
         onSelect?: (stageKey: string) => void;
-        onContextMenu?: (event: React.MouseEvent<HTMLElement>, stageKey: string) => void;
+        onContextMenu?: (
+          event: React.MouseEvent<HTMLElement>,
+          stageKey: string
+        ) => void;
       };
     }>;
     edges: Array<{
@@ -231,7 +242,9 @@ function buildTopology(projectId: string): OfficeTopologySnapshot {
             planned_end_at: null,
             started_at: '2026-01-10T09:00:00Z',
             completed_at: '2026-01-12T09:00:00Z',
-            claimed_member_ids: [{ member_id: 'bot-a', claim_state: 'completed' }],
+            claimed_member_ids: [
+              { member_id: 'bot-a', claim_state: 'completed' },
+            ],
             pending_artifact_count: 0,
           },
           {
@@ -243,7 +256,9 @@ function buildTopology(projectId: string): OfficeTopologySnapshot {
             planned_end_at: '2026-01-15T09:00:00Z',
             started_at: null,
             completed_at: null,
-            claimed_member_ids: [{ member_id: 'bot-c', claim_state: 'running' }],
+            claimed_member_ids: [
+              { member_id: 'bot-c', claim_state: 'running' },
+            ],
             pending_artifact_count: 2,
           },
           {
@@ -556,9 +571,7 @@ describe('OfficesStage', () => {
 
     // Blank submission is rejected locally without hitting the backend.
     await user.click(within(dialog).getByTestId('create-work-submit'));
-    expect(
-      await screen.findByTestId('create-work-error')
-    ).toBeInTheDocument();
+    expect(await screen.findByTestId('create-work-error')).toBeInTheDocument();
     expect(mockApi.createWork).not.toHaveBeenCalled();
 
     // Selecting a different project and submitting switches Offices to that project.
@@ -599,7 +612,8 @@ describe('OfficesStage', () => {
     const callsBefore = mockApi.getOfficeTopology.mock.calls.length;
 
     act(() => {
-      for (const listener of pushListeners.get(OPERATIONS_DESK_CHANGED_EVENT) ?? []) {
+      for (const listener of pushListeners.get(OPERATIONS_DESK_CHANGED_EVENT) ??
+        []) {
         listener({ project_id: 'proj-a' });
       }
     });
@@ -619,7 +633,9 @@ describe('OfficesStage', () => {
     renderStage();
 
     await waitFor(() => {
-      expect(screen.getByTestId('office-empty-create-work')).toBeInTheDocument();
+      expect(
+        screen.getByTestId('office-empty-create-work')
+      ).toBeInTheDocument();
     });
     expect(screen.queryByTestId('react-flow-mock')).not.toBeInTheDocument();
   });
@@ -709,7 +725,9 @@ describe('OfficesStage', () => {
     fireEvent.contextMenu(screen.getByTestId('office-project-row-proj-b'));
     await user.click(await screen.findByRole('menuitem', { name: '删除项目' }));
     const deleteDialog = await screen.findByTestId('delete-project-dialog');
-    expect(deleteDialog).toHaveTextContent('不会删除你本地磁盘上的代码仓库目录');
+    expect(deleteDialog).toHaveTextContent(
+      '不会删除你本地磁盘上的代码仓库目录'
+    );
     await user.click(
       within(deleteDialog).getByTestId('delete-project-confirm')
     );
@@ -748,7 +766,9 @@ describe('OfficesStage', () => {
     });
     const renderTree = () => (
       <QueryClientProvider client={client}>
-        <HotkeysProvider initiallyActiveScopes={['dialog', 'kanban', 'projects']}>
+        <HotkeysProvider
+          initiallyActiveScopes={['dialog', 'kanban', 'projects']}
+        >
           <AppContextMenuHost>
             <OfficesStage />
           </AppContextMenuHost>
@@ -868,6 +888,169 @@ describe('OfficesStage', () => {
       expect(popups[0].params.spaceId).toBe('space-desk-analysis');
       expect(popups[0].params.variant).toBe('group');
       expect(popups[0].params.initialTab).toBe('members');
+    });
+  });
+
+  it('consumes Workspace -> Offices pendingFocus to switch project, restore split mode, highlight Desk + Work row, and jump back to Inbox', async () => {
+    const user = userEvent.setup();
+    useOfficeNavigationStore.setState({
+      pendingFocus: null,
+      pendingWorkspaceInboxNonce: 0,
+    });
+    renderStage();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('rf-node-analysis')).toBeInTheDocument();
+    });
+
+    // Collapse canvas first to verify jump restores split mode so both Desk and Gantt show.
+    await user.click(screen.getByTestId('office-collapse-canvas'));
+    expect(screen.getByTestId('office-split-container')).toHaveAttribute(
+      'data-pane-mode',
+      'gantt_only'
+    );
+
+    const scrollSpy = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scrollSpy;
+
+    act(() => {
+      useOfficeNavigationStore.getState().requestFocusInOffices({
+        projectId: 'proj-b',
+        stageKey: 'analysis',
+        workId: 'work-1',
+        workItemId: 'wi-2',
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('office-project-row-proj-b')).toHaveAttribute(
+        'data-selected',
+        'true'
+      );
+      expect(screen.getByTestId('rf-node-analysis')).toHaveAttribute(
+        'data-selected',
+        'true'
+      );
+      expect(screen.getByTestId('office-gantt-work-work-1')).toHaveAttribute(
+        'data-selected',
+        'true'
+      );
+    });
+    expect(screen.getByTestId('office-split-container')).toHaveAttribute(
+      'data-pane-mode',
+      'split'
+    );
+    expect(useOfficeNavigationStore.getState().pendingFocus).toBeNull();
+    expect(scrollSpy).toHaveBeenCalled();
+
+    // Jump back to Workspace Approval Inbox
+    await user.click(screen.getByTestId('office-jump-approval-inbox'));
+    expect(
+      useOfficeNavigationStore.getState().pendingWorkspaceInboxNonce
+    ).toBeGreaterThan(0);
+  });
+
+  it('clears pendingFocus on topologyError so subsequent manual project selection is never snapped back', async () => {
+    const user = userEvent.setup();
+    useOfficeNavigationStore.setState({
+      pendingFocus: null,
+      pendingWorkspaceInboxNonce: 0,
+    });
+    mockApi.getOfficeTopology.mockImplementation((projectId: string) => {
+      if (projectId === 'proj-b') {
+        return Promise.reject(new Error('topology unavailable'));
+      }
+      return Promise.resolve(buildTopology(projectId));
+    });
+    renderStage();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('rf-node-analysis')).toBeInTheDocument();
+    });
+
+    act(() => {
+      useOfficeNavigationStore.getState().requestFocusInOffices({
+        projectId: 'proj-b',
+        stageKey: 'analysis',
+        workId: 'work-1',
+      });
+    });
+
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('office-topology-retry')).toBeInTheDocument();
+        expect(useOfficeNavigationStore.getState().pendingFocus).toBeNull();
+      },
+      { timeout: 5000 }
+    );
+
+    // User manually switches back to proj-a — must NOT snap back to proj-b.
+    await user.click(screen.getByTestId('office-project-row-proj-a'));
+    await waitFor(() => {
+      expect(screen.getByTestId('office-project-row-proj-a')).toHaveAttribute(
+        'data-selected',
+        'true'
+      );
+    });
+    expect(useOfficeNavigationStore.getState().pendingFocus).toBeNull();
+  });
+
+  it('keeps user manual project switch during pending jump loading without snapping back', async () => {
+    const user = userEvent.setup();
+    useOfficeNavigationStore.setState({
+      pendingFocus: null,
+      pendingWorkspaceInboxNonce: 0,
+    });
+
+    let resolveProjB: ((val: OfficeTopologySnapshot) => void) | null = null;
+    mockApi.getOfficeTopology.mockImplementation((projectId: string) => {
+      if (projectId === 'proj-b') {
+        return new Promise<OfficeTopologySnapshot>((resolve) => {
+          resolveProjB = resolve;
+        });
+      }
+      return Promise.resolve(buildTopology(projectId));
+    });
+
+    renderStage();
+    await waitFor(() => {
+      expect(screen.getByTestId('rf-node-analysis')).toBeInTheDocument();
+    });
+
+    act(() => {
+      useOfficeNavigationStore.getState().requestFocusInOffices({
+        projectId: 'proj-b',
+        stageKey: 'analysis',
+        workId: 'work-1',
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('office-project-row-proj-b')).toHaveAttribute(
+        'data-selected',
+        'true'
+      );
+    });
+
+    // User manually switches back to proj-a BEFORE proj-b topology finishes loading.
+    await user.click(screen.getByTestId('office-project-row-proj-a'));
+    await waitFor(() => {
+      expect(screen.getByTestId('office-project-row-proj-a')).toHaveAttribute(
+        'data-selected',
+        'true'
+      );
+      expect(useOfficeNavigationStore.getState().pendingFocus).toBeNull();
+    });
+
+    // Even if proj-b's stale promise resolves later, selection stays on proj-a.
+    act(() => {
+      resolveProjB?.(buildTopology('proj-b'));
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('office-project-row-proj-a')).toHaveAttribute(
+        'data-selected',
+        'true'
+      );
     });
   });
 });

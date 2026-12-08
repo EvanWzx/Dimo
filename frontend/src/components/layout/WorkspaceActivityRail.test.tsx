@@ -120,6 +120,7 @@ describe('WorkspaceActivityRail', () => {
       'Bot 助手',
       '文件',
       'Git',
+      '待办与审批中心',
       'Agent 配置',
       'Skills 技能',
       'MCP 服务',
@@ -179,6 +180,7 @@ describe('WorkspaceActivityRail', () => {
       '会话列表',
       'Bot 助手',
       'Git',
+      '待办与审批中心',
       'Agent 配置',
       'Skills 技能',
       'MCP 服务',
@@ -196,8 +198,15 @@ describe('WorkspaceActivityRail', () => {
       />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Agent 配置' }));
+    fireEvent.click(screen.getByRole('button', { name: '待办与审批中心' }));
     expect(onToggleEditorArea).toHaveBeenCalledTimes(1);
+    expect(mocks.openOrFocusPanel).toHaveBeenCalledWith(
+      PANEL_IDS.APPROVAL_INBOX,
+      '待办与审批中心'
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Agent 配置' }));
+    expect(onToggleEditorArea).toHaveBeenCalledTimes(2);
     expect(mocks.openOrFocusPanel).toHaveBeenCalledWith(
       PANEL_IDS.AGENT_CONFIG,
       'Agent 配置'

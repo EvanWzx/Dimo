@@ -5,6 +5,7 @@ import { type IDockviewPanelHeaderProps } from 'dockview-react';
 import {
   BookOpenText,
   Bot,
+  ClipboardCheck,
   ClipboardList,
   Columns3,
   File,
@@ -93,6 +94,7 @@ const PANEL_TAB_ICONS: Partial<Record<string, [LucideIcon, string]>> = {
   [PANEL_IDS.SESSION_LIST]: [MessagesSquare, 'session-list'],
   [PANEL_IDS.TERMINAL]: [SquareTerminal, 'terminal'],
   [PANEL_IDS.WELCOME]: [House, 'welcome'],
+  [PANEL_IDS.APPROVAL_INBOX]: [ClipboardCheck, 'approval-inbox'],
   [PANEL_IDS.AGENT_CONFIG]: [Bot, 'agent-config'],
   [PANEL_IDS.SKILLS_CONFIG]: [BookOpenText, 'skills-config'],
   [PANEL_IDS.MCP_CONFIG]: [PlugZap, 'mcp-config'],

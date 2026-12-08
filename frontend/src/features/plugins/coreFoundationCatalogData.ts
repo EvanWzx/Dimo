@@ -1719,7 +1719,11 @@ export const CORE_FOUNDATION_PLUGIN_DESCRIPTORS: readonly CoreFoundationPluginDe
       onActivate: (ctx) => {
         registerBuiltinPanels({
           ctx,
-          panelIds: [PANEL_IDS.WELCOME, PANEL_IDS.LOGS],
+          panelIds: [
+            PANEL_IDS.WELCOME,
+            PANEL_IDS.APPROVAL_INBOX,
+            PANEL_IDS.LOGS,
+          ],
         });
         registerBuiltinCommands({ ctx });
         bindCoreDomainServices(

@@ -1,11 +1,7 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ShieldCheck } from 'lucide-react';
-import type {
-  DeskStageSummary,
-  GanttBar,
-  WorkGanttRow,
-} from 'shared/types';
+import type { DeskStageSummary, GanttBar, WorkGanttRow } from 'shared/types';
 import {
   MemberBotAvatar,
   resolveMemberBotAvatar,
@@ -25,6 +21,7 @@ interface OfficeGanttProps {
   stages: DeskStageSummary[];
   selectedStageKey: string | null;
   selectedWorkId: string | null;
+  focusNonce?: number;
   onSelectBar: (stageKey: string, workId: string) => void;
   memberNames: Record<string, string>;
 }
@@ -88,7 +85,9 @@ function buildStageLanes(
   bars: GanttBar[],
   stages: DeskStageSummary[]
 ): StageLane[] {
-  const stageById = new Map(stages.map((stage, index) => [stage.id, { stage, index }]));
+  const stageById = new Map(
+    stages.map((stage, index) => [stage.id, { stage, index }])
+  );
   const lanes = new Map<string, StageLane>();
 
   for (const bar of bars) {
@@ -204,7 +203,10 @@ function GanttBarBlock({
     >
       <span
         aria-hidden="true"
-        className={cn('h-1.5 w-1.5 shrink-0 rounded-full', officeToneDotClass(tone))}
+        className={cn(
+          'h-1.5 w-1.5 shrink-0 rounded-full',
+          officeToneDotClass(tone)
+        )}
       />
       <span className="min-w-0 flex-1 truncate font-medium text-foreground">
         {bar.title}
@@ -248,15 +250,27 @@ export function OfficeGantt({
   stages,
   selectedStageKey,
   selectedWorkId,
+  focusNonce = 0,
   onSelectBar,
   memberNames,
 }: OfficeGanttProps) {
   const { t } = useTranslation('panels');
+  const workRowRefs = useRef(new Map<string, HTMLElement>());
+
+  useEffect(() => {
+    if (focusNonce <= 0 || !selectedWorkId) return;
+    const rowEl = workRowRefs.current.get(selectedWorkId);
+    if (rowEl && typeof rowEl.scrollIntoView === 'function') {
+      rowEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }, [focusNonce, selectedWorkId, works]);
 
   const lanesByWork = useMemo(
     () =>
       new Map(
-        works.map((work) => [work.id, buildStageLanes(work.bars, stages)] as const)
+        works.map(
+          (work) => [work.id, buildStageLanes(work.bars, stages)] as const
+        )
       ),
     [works, stages]
   );
@@ -295,6 +309,13 @@ export function OfficeGantt({
         return (
           <section
             key={work.id}
+            ref={(el) => {
+              if (el) {
+                workRowRefs.current.set(work.id, el);
+              } else {
+                workRowRefs.current.delete(work.id);
+              }
+            }}
             data-testid={`office-gantt-work-${work.id}`}
             data-selected={workSelected ? 'true' : 'false'}
             className={cn(
@@ -349,7 +370,8 @@ export function OfficeGantt({
                   </div>
                   <div className="relative h-6 min-w-0 flex-1">
                     {lane.scheduled.map(({ bar, startMs, endMs }) => {
-                      const left = ((startMs - domainMinMs) / domainSpanMs) * 100;
+                      const left =
+                        ((startMs - domainMinMs) / domainSpanMs) * 100;
                       const width = Math.max(
                         ((endMs - startMs) / domainSpanMs) * 100,
                         0

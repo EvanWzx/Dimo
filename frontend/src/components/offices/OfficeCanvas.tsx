@@ -1,5 +1,5 @@
-import { useMemo, type MouseEvent } from 'react';
-import { MarkerType, ReactFlow } from '@xyflow/react';
+import { useEffect, useMemo, useRef, type MouseEvent } from 'react';
+import { MarkerType, ReactFlow, type ReactFlowInstance } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { useTranslation } from 'react-i18next';
 import { Network } from 'lucide-react';
@@ -22,6 +22,7 @@ interface OfficeCanvasProps {
   stages: OfficeTopologySnapshot['stages'];
   edges: OfficeTopologySnapshot['edges'];
   selectedStageKey: string | null;
+  focusNonce?: number;
   onSelectStage: (stageKey: string) => void;
   /** Opens the I6 floating Desk group-chat window. */
   onOpenDesk?: (stageKey: string) => void;
@@ -71,12 +72,35 @@ export function OfficeCanvas({
   stages,
   edges,
   selectedStageKey,
+  focusNonce = 0,
   onSelectStage,
   onOpenDesk,
   onDeskContextMenu,
   onOpenDeliverable,
 }: OfficeCanvasProps) {
   const { t } = useTranslation('panels');
+  const flowInstanceRef = useRef<ReactFlowInstance<
+    DeskStageFlowNode,
+    DeskStageFlowEdge
+  > | null>(null);
+
+  useEffect(() => {
+    if (focusNonce <= 0 || !selectedStageKey) return;
+    const instance = flowInstanceRef.current;
+    if (!instance || !stages.some((s) => s.stage_key === selectedStageKey)) {
+      return;
+    }
+    try {
+      void instance.fitView({
+        nodes: [{ id: selectedStageKey }],
+        duration: 240,
+        padding: 0.45,
+        maxZoom: 1.1,
+      });
+    } catch {
+      // Ignore in mocked/headless tests where viewport measurement is unavailable.
+    }
+  }, [focusNonce, selectedStageKey, stages]);
 
   const flowNodes = useMemo<DeskStageFlowNode[]>(
     () =>
@@ -160,6 +184,9 @@ export function OfficeCanvas({
     >
       <ReactFlow
         key={projectId}
+        onInit={(instance) => {
+          flowInstanceRef.current = instance;
+        }}
         nodes={flowNodes}
         edges={flowEdges}
         nodeTypes={nodeTypes}

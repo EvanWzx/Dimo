@@ -718,6 +718,7 @@
     "externalDirectory": "Directory Explorer",
     "gitManager": "Git Manager",
     "welcome": "Welcome",
+    "approvalInbox": "Approval Inbox",
     "notes": "Notes",
     "sessionDetails": "Session details",
     "processes": "Processes",
@@ -2045,12 +2046,27 @@
     "approveShort": "Approve",
     "emptyColumn": "No work items in this column",
     "columns": {
-      "queued": { "title": "Queued", "subtitle": "Awaiting Bot claim or start" },
+      "queued": {
+        "title": "Queued",
+        "subtitle": "Awaiting Bot claim or start"
+      },
       "active": { "title": "Active", "subtitle": "Concurrent Bot execution" },
-      "pending_approval": { "title": "Pending Approval", "subtitle": "Awaiting decision-maker sign-off" },
-      "changes_requested": { "title": "Changes Requested", "subtitle": "Returned with review notes" },
-      "completed": { "title": "Completed", "subtitle": "Approved and delivered" },
-      "archived": { "title": "Archived", "subtitle": "Archived historical items" }
+      "pending_approval": {
+        "title": "Pending Approval",
+        "subtitle": "Awaiting decision-maker sign-off"
+      },
+      "changes_requested": {
+        "title": "Changes Requested",
+        "subtitle": "Returned with review notes"
+      },
+      "completed": {
+        "title": "Completed",
+        "subtitle": "Approved and delivered"
+      },
+      "archived": {
+        "title": "Archived",
+        "subtitle": "Archived historical items"
+      }
     },
     "actions": {
       "start": "Start",
@@ -2148,7 +2164,8 @@
       "collapseCanvas": "Hide canvas, show Gantt full screen",
       "collapseGantt": "Hide Gantt chart, show canvas full screen",
       "restoreSplit": "Restore split view",
-      "projectSettings": "Project Settings"
+      "projectSettings": "Project Settings",
+      "approvalInbox": "Approval Inbox"
     },
     "canvas": {
       "ariaLabel": "Workflow topology canvas",
@@ -2376,5 +2393,33 @@
   "floatingPopup": {
     "loading": "Loading panel...",
     "unsupported": "Unsupported popup panel: {{component}}"
+  },
+  "approvalInbox": {
+    "title": "Cross-Project Approval Inbox",
+    "subtitle": "All pending approvals and completed deliverables across active projects, with one-click jump to Offices context.",
+    "refresh": "Refresh",
+    "loading": "Loading cross-project inbox...",
+    "loadError": "Failed to load cross-project approval inbox",
+    "stats": {
+      "pendingApproval": "Awaiting Approval",
+      "completed": "Ready to Archive",
+      "pendingArtifacts": "Pending Deliverables",
+      "projects": "Projects"
+    },
+    "filters": {
+      "all": "All ({{count}})",
+      "pendingApproval": "Pending ({{count}})",
+      "completed": "Archive Ready ({{count}})",
+      "allProjects": "All Projects",
+      "searchPlaceholder": "Search work item, project, work, or Desk..."
+    },
+    "emptyTitle": "No pending approvals or deliverables to archive",
+    "emptyHint": "Pending approvals and completed outputs from all active projects will appear here automatically.",
+    "emptyFilteredTitle": "No matching inbox items",
+    "emptyFilteredHint": "Try clearing the search query or switching project/status filters.",
+    "jumpToOffice": "View Context in Offices",
+    "reviewDeliverables": "Review Deliverables",
+    "reviewPanelTitle": "Deliverable Review",
+    "closeReview": "Close"
   }
 }

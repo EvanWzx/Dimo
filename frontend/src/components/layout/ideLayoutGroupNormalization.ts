@@ -268,6 +268,7 @@ export function buildDefaultLayout(api: DockviewApi): void {
     component: PANEL_IDS.WELCOME,
     title: i18n.t('panels:panelRegistry.welcome', { defaultValue: 'Welcome' }),
     renderer: 'onlyWhenVisible',
+    inactive: true,
   });
   assignDockviewGroupIdAndRole(
     api,
@@ -275,6 +276,18 @@ export function buildDefaultLayout(api: DockviewApi): void {
     `${EDITOR_GROUP_PREFIX}1`,
     'editor'
   );
+  api.addPanel({
+    id: PANEL_IDS.APPROVAL_INBOX,
+    component: PANEL_IDS.APPROVAL_INBOX,
+    title: i18n.t('panels:panelRegistry.approvalInbox', {
+      defaultValue: 'Approval Inbox',
+    }),
+    renderer: 'onlyWhenVisible',
+    position: {
+      referencePanel: welcomePanel,
+      direction: 'within',
+    },
+  });
 
   const leftGroup = api.addGroup({
     id: GROUP_IDS.LEFT,

@@ -24,6 +24,7 @@ import {
   BarChart3,
   BookOpenText,
   Bot,
+  ClipboardCheck,
   Code2,
   Columns3,
   Combine,
@@ -218,7 +219,12 @@ function WorkspacePanelActivityRail({
       }
       openOrFocusPanel(target.id, target.label);
     },
-    [configPanelItems, isEditorAreaVisible, onToggleEditorArea, openOrFocusPanel]
+    [
+      configPanelItems,
+      isEditorAreaVisible,
+      onToggleEditorArea,
+      openOrFocusPanel,
+    ]
   );
   const persistedOrder = useActivityRailOrder();
   const sensors = useSensors(
@@ -485,6 +491,28 @@ function WorkspacePanelActivityRail({
         role="separator"
         aria-orientation="horizontal"
       />
+      <button
+        type="button"
+        data-testid="rail-approval-inbox"
+        aria-label={t('panelRegistry.approvalInbox')}
+        aria-pressed={isPanelOpen(PANEL_IDS.APPROVAL_INBOX)}
+        title={t('panelRegistry.approvalInbox')}
+        className={cn(
+          'workspace-side-rail-button flex h-7 w-7 items-center justify-center',
+          isPanelOpen(PANEL_IDS.APPROVAL_INBOX) && 'is-active'
+        )}
+        onClick={() => {
+          if (!isEditorAreaVisible) {
+            onToggleEditorArea();
+          }
+          openOrFocusPanel(
+            PANEL_IDS.APPROVAL_INBOX,
+            t('panelRegistry.approvalInbox')
+          );
+        }}
+      >
+        <ClipboardCheck className="h-3.5 w-3.5" />
+      </button>
       {configPanelItems.map(({ id, label, Icon, guideId }) => {
         const active = isPanelOpen(id);
         return (

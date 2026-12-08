@@ -3,6 +3,7 @@ import type { IDockviewHeaderActionsProps } from 'dockview-react';
 import {
   Activity,
   Bot,
+  ClipboardCheck,
   FileDiff,
   GitFork,
   House,
@@ -339,6 +340,20 @@ export function WorkspaceTabAddMenu({
         <DropdownMenuLabel className="px-2 py-1 text-[11px] font-medium text-muted-foreground">
           {t('tabCreation.sections.features')}
         </DropdownMenuLabel>
+        <DropdownMenuItem
+          data-testid="workspace-tab-add-approval-inbox"
+          onSelect={() =>
+            runInThisGroup(() =>
+              openOrFocusPanel(
+                PANEL_IDS.APPROVAL_INBOX,
+                t('panelRegistry.approvalInbox')
+              )
+            )
+          }
+        >
+          <ClipboardCheck />
+          {t('panelRegistry.approvalInbox')}
+        </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => runInThisGroup(openWelcomeTab)}>
           <House />
           {t('panelRegistry.welcome')}

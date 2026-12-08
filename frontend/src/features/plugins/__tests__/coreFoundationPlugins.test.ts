@@ -239,8 +239,11 @@ describe('System Bundle (coreFoundationPlugins) lifecycle & EffectScope isolatio
     expect(typeof themeService?.listThemes).toBe('function');
     expect(typeof themeService?.toggleTheme).toBe('function');
 
-    // 8. dimo.webui.layout owns welcome & logs panels, NOT notes (notes belongs to dimo.notes)
+    // 8. dimo.webui.layout owns welcome, approval-inbox & logs panels, NOT notes (notes belongs to dimo.notes)
     expect(panelRegistry.get(PANEL_IDS.WELCOME)?.pluginId).toBe(
+      'dimo.webui.layout'
+    );
+    expect(panelRegistry.get(PANEL_IDS.APPROVAL_INBOX)?.pluginId).toBe(
       'dimo.webui.layout'
     );
     expect(panelRegistry.get(PANEL_IDS.LOGS)?.pluginId).toBe(

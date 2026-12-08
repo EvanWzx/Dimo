@@ -51,9 +51,11 @@ import {
   useFloatingMasterStore,
   type FloatingMasterSurfaceTab,
 } from '@/stores/useFloatingMasterStore';
+import { useOfficeNavigationStore } from '@/stores/useOfficeNavigationStore';
 import { WorkspaceZeroProjectStage } from '@/components/layout/WorkspaceZeroProjectStage';
 import { ProjectLayoutScope, useProject } from '@/contexts/ProjectContext';
-import { useLayoutStore } from '@/stores/useLayoutStore';
+import { PANEL_IDS, useLayoutStore } from '@/stores/useLayoutStore';
+import { builtinPanelTitle } from '@/lib/builtinPanelTitles';
 import {
   RightPanelSlotContext,
   type SessionPanelPlacement,
@@ -296,12 +298,7 @@ export function IDELayout({
       workId: null,
       workTitle: null,
     });
-  }, [
-    effectiveActiveTab,
-    patchMasterSurfaceContext,
-    project?.name,
-    projectId,
-  ]);
+  }, [effectiveActiveTab, patchMasterSurfaceContext, project?.name, projectId]);
   const hasProject = Boolean(projectId);
   const [isDockviewMounted, setIsDockviewMounted] = useState(
     () => hasProject && effectiveActiveTab === 'workspace'
@@ -415,6 +412,61 @@ export function IDELayout({
     showWorkspaceTab,
     revealEditorArea,
   });
+
+  const pendingWorkspaceInboxNonce = useOfficeNavigationStore(
+    (state) => state.pendingWorkspaceInboxNonce
+  );
+  const clearPendingWorkspaceInbox = useOfficeNavigationStore(
+    (state) => state.clearPendingWorkspaceInbox
+  );
+
+  useEffect(() => {
+    if (pendingWorkspaceInboxNonce <= 0) return;
+    if (effectiveActiveTab !== 'workspace') {
+      showWorkspaceTab();
+    }
+    revealEditorArea();
+    if (!isLayoutScopeReady || !readyDockviewApi) return;
+    openOrFocusPanel(
+      PANEL_IDS.APPROVAL_INBOX,
+      builtinPanelTitle(PANEL_IDS.APPROVAL_INBOX)
+    );
+    clearPendingWorkspaceInbox(pendingWorkspaceInboxNonce);
+  }, [
+    clearPendingWorkspaceInbox,
+    effectiveActiveTab,
+    isLayoutScopeReady,
+    openOrFocusPanel,
+    pendingWorkspaceInboxNonce,
+    readyDockviewApi,
+    revealEditorArea,
+    showWorkspaceTab,
+  ]);
+
+  useEffect(() => {
+    if (!isLayoutScopeReady || !readyDockviewApi) return;
+    if (effectiveActiveTab !== 'workspace') return;
+    const seededKey = 'dimo.workspace.approvalInboxSeeded';
+    try {
+      if (window.localStorage.getItem(seededKey) === '1') return;
+      window.localStorage.setItem(seededKey, '1');
+    } catch {
+      return;
+    }
+    if (!readyDockviewApi.getPanel(PANEL_IDS.APPROVAL_INBOX)) {
+      revealEditorArea();
+      openOrFocusPanel(
+        PANEL_IDS.APPROVAL_INBOX,
+        builtinPanelTitle(PANEL_IDS.APPROVAL_INBOX)
+      );
+    }
+  }, [
+    effectiveActiveTab,
+    isLayoutScopeReady,
+    openOrFocusPanel,
+    readyDockviewApi,
+    revealEditorArea,
+  ]);
   if (!isLayoutScopeReady && apiRef.current !== null) {
     apiRef.current = null;
   }

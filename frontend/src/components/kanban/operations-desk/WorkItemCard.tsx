@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AlertTriangle,
@@ -49,6 +49,9 @@ interface WorkItemCardProps {
     title: string;
     relativePath: string;
   }) => Promise<boolean> | boolean;
+  headerContextSlot?: ReactNode;
+  extraActions?: ReactNode;
+  onReviewArtifacts?: (item: WorkItemView) => void;
 }
 
 export function WorkItemCard({
@@ -59,6 +62,9 @@ export function WorkItemCard({
   onAssignBot,
   onReleaseBot,
   onAddArtifact,
+  headerContextSlot,
+  extraActions,
+  onReviewArtifacts,
 }: WorkItemCardProps) {
   const { t } = useTranslation('panels');
   const [showAssignPicker, setShowAssignPicker] = useState(false);
@@ -133,6 +139,11 @@ export function WorkItemCard({
     >
       {/* Top badges & title */}
       <div className="space-y-1">
+        {headerContextSlot ? (
+          <div className="flex flex-wrap items-center gap-1.5 pb-0.5">
+            {headerContextSlot}
+          </div>
+        ) : null}
         <div className="flex flex-wrap items-center justify-between gap-1.5">
           <div className="flex flex-wrap items-center gap-1">
             {isPendingApproval ? (
@@ -149,7 +160,7 @@ export function WorkItemCard({
                 {t('operationsDesk.card.legacyBadge')}
               </Badge>
             ) : null}
-            {item.desk_stage_id ? (
+            {!headerContextSlot && item.desk_stage_id ? (
               <Badge variant="secondary" className="text-[10px]">
                 {item.desk_stage_id}
               </Badge>
@@ -206,7 +217,9 @@ export function WorkItemCard({
                 <button
                   type="button"
                   disabled={isMutating}
-                  onClick={() => void onReleaseBot(item.id, assignment.member_id)}
+                  onClick={() =>
+                    void onReleaseBot(item.id, assignment.member_id)
+                  }
                   className="ml-0.5 rounded-xs text-muted-foreground hover:text-destructive"
                   aria-label={t('operationsDesk.card.removeBotAria', {
                     name: assignment.member_name,
@@ -293,6 +306,16 @@ export function WorkItemCard({
                   : ''}
               </span>
             )}
+            {onReviewArtifacts && item.artifacts.length > 0 ? (
+              <button
+                type="button"
+                data-testid={`work-item-review-artifacts-${item.id}`}
+                onClick={() => onReviewArtifacts(item)}
+                className="ml-1 rounded px-1 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/10"
+              >
+                {t('approvalInbox.reviewDeliverables')}
+              </button>
+            ) : null}
           </span>
 
           {item.status !== 'archived' && item.status !== 'completed' ? (
@@ -312,7 +335,12 @@ export function WorkItemCard({
           <div className="space-y-1.5 rounded-lg border border-border bg-muted/25 p-2">
             <div className="flex items-center gap-1">
               {(
-                ['artifact', 'collection', 'diff', 'file'] as WorkItemArtifactSourceKind[]
+                [
+                  'artifact',
+                  'collection',
+                  'diff',
+                  'file',
+                ] as WorkItemArtifactSourceKind[]
               ).map((kind) => (
                 <button
                   key={kind}
@@ -355,7 +383,9 @@ export function WorkItemCard({
                 type="button"
                 size="sm"
                 className="h-6 px-2 text-[11px]"
-                disabled={!artifactTitle.trim() || !artifactPath.trim() || isMutating}
+                disabled={
+                  !artifactTitle.trim() || !artifactPath.trim() || isMutating
+                }
                 onClick={() => void handleSaveArtifact()}
               >
                 {t('operationsDesk.card.confirmArtifact')}
@@ -434,6 +464,7 @@ export function WorkItemCard({
             {t(action.labelKey)}
           </Button>
         ))}
+        {extraActions}
       </div>
 
       {/* Reserved card footer slot for per-work-item usage metering */}
@@ -446,7 +477,9 @@ export function WorkItemCard({
           {t('operationsDesk.card.usageSlot')}
         </span>
         <span>
-          {t('operationsDesk.card.botCount', { count: item.assignments.length })}
+          {t('operationsDesk.card.botCount', {
+            count: item.assignments.length,
+          })}
         </span>
       </div>
     </article>

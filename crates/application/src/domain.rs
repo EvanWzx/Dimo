@@ -690,6 +690,7 @@ domain_commands! {
     AssetPackageSetEnabled => "asset.package.set_enabled" / "plugin.write",
     OpsDeskTopologyGet => "ops_desk.topology.get" / "conversation.read",
     OpsDeskWorkCreate => "ops_desk.work.create" / "conversation.write",
+    OpsDeskInboxList => "ops_desk.inbox.list" / "conversation.read",
     OpsDeskSnapshotGet => "ops_desk.snapshot.get" / "conversation.read",
     OpsDeskWorkItemList => "ops_desk.work_item.list" / "conversation.read",
     OpsDeskWorkItemGet => "ops_desk.work_item.get" / "conversation.read",

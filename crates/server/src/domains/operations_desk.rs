@@ -36,7 +36,17 @@ pub(crate) fn is_operations_desk_domain_command(command: DomainCommand) -> bool 
             | DomainCommand::OpsDeskMasterTalkDelete
             | DomainCommand::OpsDeskTopologyGet
             | DomainCommand::OpsDeskWorkCreate
+            | DomainCommand::OpsDeskInboxList
     )
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct OpsDeskInboxListArgs {
+    #[serde(default, alias = "project_id")]
+    project_id: Option<String>,
+    #[serde(default = "default_true", alias = "include_completed")]
+    include_completed: bool,
 }
 
 #[derive(Deserialize)]
@@ -263,6 +273,21 @@ pub(crate) async fn execute_operations_desk_domain_command(
     args: Value,
 ) -> Result<Value, ApplicationError> {
     match command {
+        DomainCommand::OpsDeskInboxList => {
+            let parsed: OpsDeskInboxListArgs = if args.is_null() {
+                OpsDeskInboxListArgs {
+                    project_id: None,
+                    include_completed: true,
+                }
+            } else {
+                parse(args)?
+            };
+            let inbox = service
+                .list_cross_project_inbox(parsed.project_id.as_deref(), parsed.include_completed)
+                .await
+                .map_err(map_ops_desk_err)?;
+            serde_json::to_value(inbox).map_err(internal_error)
+        }
         DomainCommand::OpsDeskSnapshotGet => {
             let parsed: OpsDeskSnapshotGetArgs = parse(args)?;
             let snapshot = service
@@ -273,7 +298,12 @@ pub(crate) async fn execute_operations_desk_domain_command(
         }
         DomainCommand::OpsDeskWorkItemList => {
             let parsed: OpsDeskWorkItemListArgs = parse(args)?;
-            let status = match parsed.status.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            let status = match parsed
+                .status
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
                 Some(raw) => Some(WorkItemStatus::parse(raw).ok_or_else(|| {
                     ApplicationError::bad_request(format!("unrecognized WorkItemStatus '{raw}'"))
                 })?),
@@ -409,14 +439,13 @@ pub(crate) async fn execute_operations_desk_domain_command(
         }
         DomainCommand::OpsDeskArtifactReview => {
             let parsed: OpsDeskArtifactReviewArgs = parse(args)?;
-            let decision = WorkItemArtifactApprovalState::parse(&parsed.decision).ok_or_else(
-                || {
+            let decision =
+                WorkItemArtifactApprovalState::parse(&parsed.decision).ok_or_else(|| {
                     ApplicationError::bad_request(format!(
                         "unrecognized WorkItemArtifactApprovalState '{}'",
                         parsed.decision
                     ))
-                },
-            )?;
+                })?;
             let result = service
                 .review_artifact(ReviewArtifactRequest {
                     artifact_id: parsed.artifact_id,
@@ -426,7 +455,11 @@ pub(crate) async fn execute_operations_desk_domain_command(
                 })
                 .await
                 .map_err(map_ops_desk_err)?;
-            emit_ops_desk_changed(events, &result.work_item.project_id, Some(&result.work_item.id));
+            emit_ops_desk_changed(
+                events,
+                &result.work_item.project_id,
+                Some(&result.work_item.id),
+            );
             serde_json::to_value(result).map_err(internal_error)
         }
         DomainCommand::OpsDeskStageEnsureGroupSpace => {
@@ -658,10 +691,7 @@ mod tests {
             created["topology"]["stages"].as_array().map(Vec::len),
             Some(3)
         );
-        assert_eq!(
-            created["topology"]["works"][0]["title"],
-            "公司 A 量化分析"
-        );
+        assert_eq!(created["topology"]["works"][0]["title"], "公司 A 量化分析");
         assert_eq!(
             created["topology"]["flow_blueprint_ref"],
             "local/flow_blueprint/quant-analysis@1.0.0"
@@ -724,5 +754,104 @@ mod tests {
         )
         .await;
         assert!(blank.is_err());
+    }
+
+    #[tokio::test]
+    async fn adapter_dispatches_cross_project_inbox_list_with_empty_or_filtered_args() {
+        let pool = setup_test_pool().await;
+        let proj_a = uuid::Uuid::new_v4();
+        let proj_b = uuid::Uuid::new_v4();
+        sqlx::query("INSERT INTO projects (id, name) VALUES (?, ?)")
+            .bind(proj_a)
+            .bind("Alpha")
+            .execute(&pool)
+            .await
+            .expect("seed project A");
+        sqlx::query("INSERT INTO projects (id, name) VALUES (?, ?)")
+            .bind(proj_b)
+            .bind("Beta")
+            .execute(&pool)
+            .await
+            .expect("seed project B");
+
+        let service = OperationsDeskService::new(pool);
+        let events = HostEventBus::new();
+
+        let item_a = service
+            .create_work_item(CreateWorkItemRequest {
+                project_id: proj_a.to_string(),
+                title: "Alpha 待审批单".to_string(),
+                summary: String::new(),
+                desk_stage_id: None,
+                created_by: None,
+                initial_member_ids: Vec::new(),
+                auto_activate: true,
+            })
+            .await
+            .expect("create item A");
+        service
+            .transition_work_item(TransitionWorkItemRequest {
+                work_item_id: item_a.id.clone(),
+                target_status: WorkItemStatus::PendingApproval,
+                approval_note: None,
+            })
+            .await
+            .expect("move A to pending_approval");
+
+        let item_b = service
+            .create_work_item(CreateWorkItemRequest {
+                project_id: proj_b.to_string(),
+                title: "Beta 待归档单".to_string(),
+                summary: String::new(),
+                desk_stage_id: None,
+                created_by: None,
+                initial_member_ids: Vec::new(),
+                auto_activate: true,
+            })
+            .await
+            .expect("create item B");
+        service
+            .transition_work_item(TransitionWorkItemRequest {
+                work_item_id: item_b.id.clone(),
+                target_status: WorkItemStatus::PendingApproval,
+                approval_note: None,
+            })
+            .await
+            .expect("move B to pending_approval");
+        service
+            .transition_work_item(TransitionWorkItemRequest {
+                work_item_id: item_b.id.clone(),
+                target_status: WorkItemStatus::Completed,
+                approval_note: None,
+            })
+            .await
+            .expect("move B to completed");
+
+        let all = execute_operations_desk_domain_command(
+            &service,
+            &events,
+            DomainCommand::OpsDeskInboxList,
+            json!({}),
+        )
+        .await
+        .expect("list cross project inbox");
+        assert_eq!(all["pending_approval_count"], 1);
+        assert_eq!(all["completed_count"], 1);
+        assert_eq!(all["total_count"], 2);
+        assert_eq!(all["items"][0]["project_name"], "Alpha");
+        assert_eq!(all["items"][1]["project_name"], "Beta");
+
+        let filtered = execute_operations_desk_domain_command(
+            &service,
+            &events,
+            DomainCommand::OpsDeskInboxList,
+            json!({
+                "project_id": proj_b.to_string(),
+                "include_completed": false
+            }),
+        )
+        .await
+        .expect("list filtered inbox");
+        assert_eq!(filtered["total_count"], 0);
     }
 }

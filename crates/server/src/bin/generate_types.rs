@@ -77,17 +77,17 @@ use api_types::{
     DshCatalogProviderView, DshExtensionKind, DshPluginSummaryView, DshPluginView,
     DshProviderDiscoverRequest, DshProviderKind, DshProviderModelView, DshProviderSaveRequest,
     DshProviderView, DshProvidersView, GrokPluginSummaryView, GrokPluginView,
-    LocalAcpCliProbeRequest, LocalAcpCliProbeView, MusePluginSummaryView, MusePluginView, OpenCodeCatalogModelView, OpenCodeCatalogProviderView,
-    OpenCodePluginStatus, OpenCodePluginSummaryView, OpenCodePluginView,
-    OpenCodeProviderCatalogSource, OpenCodeProviderCatalogView, OpenCodeProviderConnectRequest,
-    OpenCodeProviderConnectionView, OpenCodeProviderConnectionsView, OpenCodeProviderModelRequest,
-    OpenCodeProviderModelView, PiCommandValidationView, PiConfigurationView,
-    PiCredentialsSaveRequest, PiCustomModelView, PiCustomProviderView, PiModelReasoningSpec,
-    PiPluginSummaryView, PiPluginView, PiProjectResourceView, PiProjectTrustStateView,
-    PiRuntimeConfigurationView, PiRuntimeSaveRequest, PiTrustEntryView, PiTrustSetRequest,
-    PiTrustWorkspaceRequest, UserAgentDefinitionRequest, UserAgentDefinitionView,
-    UserAgentDistributionKind, UserAgentDistributionView, UserAgentEnvironmentVariableView,
-    UserAgentIntegrityKind,
+    LocalAcpCliProbeRequest, LocalAcpCliProbeView, MusePluginSummaryView, MusePluginView,
+    OpenCodeCatalogModelView, OpenCodeCatalogProviderView, OpenCodePluginStatus,
+    OpenCodePluginSummaryView, OpenCodePluginView, OpenCodeProviderCatalogSource,
+    OpenCodeProviderCatalogView, OpenCodeProviderConnectRequest, OpenCodeProviderConnectionView,
+    OpenCodeProviderConnectionsView, OpenCodeProviderModelRequest, OpenCodeProviderModelView,
+    PiCommandValidationView, PiConfigurationView, PiCredentialsSaveRequest, PiCustomModelView,
+    PiCustomProviderView, PiModelReasoningSpec, PiPluginSummaryView, PiPluginView,
+    PiProjectResourceView, PiProjectTrustStateView, PiRuntimeConfigurationView,
+    PiRuntimeSaveRequest, PiTrustEntryView, PiTrustSetRequest, PiTrustWorkspaceRequest,
+    UserAgentDefinitionRequest, UserAgentDefinitionView, UserAgentDistributionKind,
+    UserAgentDistributionView, UserAgentEnvironmentVariableView, UserAgentIntegrityKind,
     firm_domain::{
         ArtifactProvenanceAssignment, ArtifactProvenanceMessage, ArtifactProvenanceView,
         AssembledContextPreview, AssetBundleExportItem, AssetBundleExportResult,
@@ -97,7 +97,8 @@ use api_types::{
         EnsureStageGroupSpaceResult, ExportSanitizeReport, ExportSanitizeSeverity,
         ExportSanitizeViolation, GanttBar, GanttBarClaimedMember, MasterTalkSummary,
         MemberProfileView, OfficeTopologySnapshot, OperationsDeskBotSummary,
-        OperationsDeskSnapshot, ProjectContextView, PromotionScope, ReviewArtifactResult, WorkCreateResult, WorkGanttRow,
+        OperationsDeskInboxItem, OperationsDeskInboxResponse, OperationsDeskSnapshot,
+        ProjectContextView, PromotionScope, ReviewArtifactResult, WorkCreateResult, WorkGanttRow,
         WorkItemArtifactApprovalState, WorkItemArtifactSourceKind, WorkItemArtifactSummary,
         WorkItemArtifactView, WorkItemAssignmentView, WorkItemStatus, WorkItemView, WriteAccess,
     },
@@ -784,6 +785,8 @@ fn replacement_declarations() -> BTreeMap<String, String> {
     insert_declaration::<OperationsDeskBotSummary>(&mut decls);
     insert_declaration::<WorkItemView>(&mut decls);
     insert_declaration::<OperationsDeskSnapshot>(&mut decls);
+    insert_declaration::<OperationsDeskInboxItem>(&mut decls);
+    insert_declaration::<OperationsDeskInboxResponse>(&mut decls);
     insert_declaration::<DeskStageEdgeKind>(&mut decls);
     insert_declaration::<DeskStagePosition>(&mut decls);
     insert_declaration::<DeskStageEdgeSpec>(&mut decls);

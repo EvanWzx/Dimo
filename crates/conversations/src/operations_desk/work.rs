@@ -101,7 +101,7 @@ pub(super) async fn create_work(
     })
 }
 
-async fn ensure_project_active_in_tx(
+pub(super) async fn ensure_project_active_in_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     uuid: Uuid,
     project_id: &str,
