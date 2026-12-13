@@ -7,8 +7,10 @@ use application::{ApplicationError, DomainCommand};
 use conversations::operations_desk::{
     AddWorkItemArtifactRequest, AssignWorkItemBotRequest, CreateMasterTalkRequest,
     CreateWorkItemRequest, CreateWorkRequest, OperationsDeskError, OperationsDeskService,
-    ReviewArtifactRequest, TransitionWorkItemRequest, operations_desk_changed_payload,
+    ReviewArtifactRequest, ReviewRuntimeDeps, TransitionWorkItemRequest,
+    operations_desk_changed_payload,
 };
+use deployment::Deployment;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -16,6 +18,9 @@ use super::{ServerApplicationDomains, internal_error, parse};
 use crate::host::events::{HostEventBus, OPERATIONS_DESK_CHANGED_EVENT};
 
 pub(crate) fn is_operations_desk_domain_command(command: DomainCommand) -> bool {
+    if super::operations_desk_review::is_operations_desk_review_command(command) {
+        return true;
+    }
     matches!(
         command,
         DomainCommand::OpsDeskSnapshotGet
@@ -250,7 +255,7 @@ struct OpsDeskMasterTalkDeleteArgs {
     talk_id: String,
 }
 
-fn map_ops_desk_err(err: OperationsDeskError) -> ApplicationError {
+pub(super) fn map_ops_desk_err(err: OperationsDeskError) -> ApplicationError {
     match err.code {
         "invalid_argument" => ApplicationError::bad_request(err.message),
         "not_found" => ApplicationError::not_found(err.message),
@@ -259,7 +264,7 @@ fn map_ops_desk_err(err: OperationsDeskError) -> ApplicationError {
     }
 }
 
-fn emit_ops_desk_changed(events: &HostEventBus, project_id: &str, work_item_id: Option<&str>) {
+pub(super) fn emit_ops_desk_changed(events: &HostEventBus, project_id: &str, work_item_id: Option<&str>) {
     events.emit(
         OPERATIONS_DESK_CHANGED_EVENT,
         operations_desk_changed_payload(project_id, work_item_id),
@@ -268,10 +273,17 @@ fn emit_ops_desk_changed(events: &HostEventBus, project_id: &str, work_item_id: 
 
 pub(crate) async fn execute_operations_desk_domain_command(
     service: &OperationsDeskService,
+    deps: &ReviewRuntimeDeps<'_>,
     events: &HostEventBus,
     command: DomainCommand,
     args: Value,
 ) -> Result<Value, ApplicationError> {
+    if super::operations_desk_review::is_operations_desk_review_command(command) {
+        return super::operations_desk_review::execute_operations_desk_review_command(
+            service, deps, events, command, args,
+        )
+        .await;
+    }
     match command {
         DomainCommand::OpsDeskInboxList => {
             let parsed: OpsDeskInboxListArgs = if args.is_null() {
@@ -349,7 +361,7 @@ pub(crate) async fn execute_operations_desk_domain_command(
                 ))
             })?;
             let item = service
-                .transition_work_item(TransitionWorkItemRequest {
+                .transition_work_item_with_review(deps, TransitionWorkItemRequest {
                     work_item_id: parsed.work_item_id,
                     target_status,
                     approval_note: parsed.approval_note,
@@ -447,7 +459,7 @@ pub(crate) async fn execute_operations_desk_domain_command(
                     ))
                 })?;
             let result = service
-                .review_artifact(ReviewArtifactRequest {
+                .review_artifact_with_deps(deps, ReviewArtifactRequest {
                     artifact_id: parsed.artifact_id,
                     decision,
                     approval_note: parsed.approval_note,
@@ -548,7 +560,15 @@ impl ServerApplicationDomains {
             self.reader_pool().clone(),
             self.writer_pool().clone(),
         );
-        execute_operations_desk_domain_command(&service, &self.events, command, args).await
+        let runtime = super::operations_desk_review_runtime::ServerReviewRuntime::new(
+            self.reader_pool().clone(),
+            self.writer_pool().clone(),
+            self.conversations.clone(),
+            self.deployment.git().clone(),
+            self.deployment.db().writer().clone(),
+        );
+        let deps = runtime.deps();
+        execute_operations_desk_domain_command(&service, &deps, &self.events, command, args).await
     }
 }
 
@@ -562,6 +582,63 @@ mod tests {
     };
 
     use super::*;
+    use conversations::operations_desk::{
+        ConversationDeliveryRequest, GroupSpaceDeliveryRequest, ReviewCommitFence,
+        ReviewDeliverySink, ReviewGitBaseResolver, ReviewGitFileDiff,
+    };
+
+    struct TestReviewGit;
+
+    #[async_trait::async_trait]
+    impl ReviewGitBaseResolver for TestReviewGit {
+        async fn list_worktree_diffs(
+            &self,
+            _workspace_id: uuid::Uuid,
+            _workspace_root: &std::path::Path,
+        ) -> Result<Vec<ReviewGitFileDiff>, OperationsDeskError> {
+            Ok(Vec::new())
+        }
+    }
+
+    struct TestReviewFence;
+
+    #[async_trait::async_trait]
+    impl ReviewCommitFence for TestReviewFence {
+        async fn wait_visible(&self) -> Result<(), OperationsDeskError> {
+            Ok(())
+        }
+    }
+
+    struct TestReviewDelivery;
+
+    #[async_trait::async_trait]
+    impl ReviewDeliverySink for TestReviewDelivery {
+        async fn deliver_to_group_space(
+            &self,
+            _req: GroupSpaceDeliveryRequest,
+        ) -> Result<String, OperationsDeskError> {
+            Ok("group-message-test".to_string())
+        }
+
+        async fn deliver_to_conversation(
+            &self,
+            _req: ConversationDeliveryRequest,
+        ) -> Result<(), OperationsDeskError> {
+            Ok(())
+        }
+    }
+
+    fn test_review_deps<'a>(
+        git: &'a TestReviewGit,
+        fence: &'a TestReviewFence,
+        delivery: &'a TestReviewDelivery,
+    ) -> ReviewRuntimeDeps<'a> {
+        ReviewRuntimeDeps {
+            git_base: git,
+            commit_fence: fence,
+            delivery,
+        }
+    }
 
     async fn setup_test_pool() -> SqlitePool {
         let options = SqliteConnectOptions::from_str("sqlite::memory:")
@@ -592,10 +669,15 @@ mod tests {
         let pool = setup_test_pool().await;
         let service = OperationsDeskService::new(pool);
         let events = HostEventBus::new();
+        let review_git = TestReviewGit;
+        let review_fence = TestReviewFence;
+        let review_delivery = TestReviewDelivery;
+        let deps = test_review_deps(&review_git, &review_fence, &review_delivery);
         let mut rx = events.subscribe();
 
         let created = execute_operations_desk_domain_command(
             &service,
+            &deps,
             &events,
             DomainCommand::OpsDeskWorkItemCreate,
             json!({
@@ -619,6 +701,7 @@ mod tests {
         // Assign Bot & activate -> emits event
         let assigned = execute_operations_desk_domain_command(
             &service,
+            &deps,
             &events,
             DomainCommand::OpsDeskWorkItemAssign,
             json!({
@@ -636,6 +719,7 @@ mod tests {
         // Invalid status string rejected with bad request
         let bad = execute_operations_desk_domain_command(
             &service,
+            &deps,
             &events,
             DomainCommand::OpsDeskWorkItemTransition,
             json!({
@@ -649,6 +733,7 @@ mod tests {
         // Snapshot reflects created item and bot
         let snap = execute_operations_desk_domain_command(
             &service,
+            &deps,
             &events,
             DomainCommand::OpsDeskSnapshotGet,
             json!({ "projectId": "proj-srv" }),
@@ -672,11 +757,16 @@ mod tests {
         let project_id = project_uuid.to_string();
         let service = OperationsDeskService::new(pool);
         let events = HostEventBus::new();
+        let review_git = TestReviewGit;
+        let review_fence = TestReviewFence;
+        let review_delivery = TestReviewDelivery;
+        let deps = test_review_deps(&review_git, &review_fence, &review_delivery);
         let mut rx = events.subscribe();
 
         // work.create accepts snake_case args and emits the invalidation event.
         let created = execute_operations_desk_domain_command(
             &service,
+            &deps,
             &events,
             DomainCommand::OpsDeskWorkCreate,
             json!({
@@ -711,6 +801,7 @@ mod tests {
         // topology.get accepts camelCase args and returns the same snapshot shape.
         let topology = execute_operations_desk_domain_command(
             &service,
+            &deps,
             &events,
             DomainCommand::OpsDeskTopologyGet,
             json!({ "projectId": project_id }),
@@ -732,6 +823,7 @@ mod tests {
         // Unknown projects are rejected with a clear error through the adapter.
         let unknown = execute_operations_desk_domain_command(
             &service,
+            &deps,
             &events,
             DomainCommand::OpsDeskWorkCreate,
             json!({
@@ -745,6 +837,7 @@ mod tests {
         // Blank titles are rejected before any row is written.
         let blank = execute_operations_desk_domain_command(
             &service,
+            &deps,
             &events,
             DomainCommand::OpsDeskWorkCreate,
             json!({
@@ -776,6 +869,10 @@ mod tests {
 
         let service = OperationsDeskService::new(pool);
         let events = HostEventBus::new();
+        let review_git = TestReviewGit;
+        let review_fence = TestReviewFence;
+        let review_delivery = TestReviewDelivery;
+        let deps = test_review_deps(&review_git, &review_fence, &review_delivery);
 
         let item_a = service
             .create_work_item(CreateWorkItemRequest {
@@ -829,6 +926,7 @@ mod tests {
 
         let all = execute_operations_desk_domain_command(
             &service,
+            &deps,
             &events,
             DomainCommand::OpsDeskInboxList,
             json!({}),
@@ -843,6 +941,7 @@ mod tests {
 
         let filtered = execute_operations_desk_domain_command(
             &service,
+            &deps,
             &events,
             DomainCommand::OpsDeskInboxList,
             json!({

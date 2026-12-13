@@ -6,11 +6,12 @@
 //! credential files. A scratch workspace's root can be the user's home directory,
 //! so the policy cannot rely on the root being a clean project.
 
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use application::ApplicationError;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use utils::path::{ResolveInsideError, is_readable_name};
 use uuid::Uuid;
 
 use crate::domains::{ServerApplicationDomains, internal_error, parse, serialize};
@@ -202,77 +203,22 @@ fn forbidden(reason: &str) -> ApplicationError {
     ApplicationError::forbidden(reason)
 }
 
-/// Hidden project files that are safe and useful to read from a phone.
-const VISIBLE_DOT_NAMES: &[&str] = &[
-    ".github",
-    ".vscode",
-    ".claude",
-    ".agents",
-    ".cursor",
-    ".codex",
-    ".dimo-plugin",
-    ".gitignore",
-    ".gitattributes",
-    ".editorconfig",
-    ".prettierrc",
-    ".eslintrc",
-    ".babelrc",
-    ".npmrc",
-    ".yarnrc",
-    ".nvmrc",
-    ".node-version",
-];
-
-/// Names that hold credentials wherever they appear.
-fn is_credential_name(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    lower.ends_with(".pem")
-        || lower.ends_with(".key")
-        || lower.ends_with(".p12")
-        || lower.ends_with(".pfx")
-        || lower.starts_with("id_rsa")
-        || lower.starts_with("id_ed25519")
-        || lower.starts_with("id_ecdsa")
-        || lower == "credentials"
-        || lower == ".netrc"
-}
-
-/// A name the phone may list and read.
-fn is_readable_name(name: &str) -> bool {
-    if is_credential_name(name) {
-        return false;
-    }
-    !name.starts_with('.')
-        || VISIBLE_DOT_NAMES
-            .iter()
-            .any(|allowed| name.starts_with(allowed))
-}
-
 /// Resolves `relative` below `root`, refusing anything that could escape or expose secrets.
+///
+/// Thin wrapper over `utils::path::resolve_inside` mapping every rejection onto the
+/// exact `ApplicationError` codes the paired-device contract has always returned.
 fn resolve_inside(root: &Path, relative: &str) -> Result<PathBuf, ApplicationError> {
-    let relative_path = Path::new(relative);
-    for component in relative_path.components() {
-        match component {
-            Component::Normal(name) => {
-                if !is_readable_name(&name.to_string_lossy()) {
-                    return Err(forbidden("this path is not readable from a paired device"));
-                }
-            }
-            Component::CurDir => {}
-            _ => return Err(ApplicationError::bad_request("path must be relative")),
+    utils::path::resolve_inside(root, relative).map_err(|error| match error {
+        ResolveInsideError::InvalidPath => ApplicationError::bad_request("path must be relative"),
+        ResolveInsideError::CredentialFileDenied(_) | ResolveInsideError::UnreadableName(_) => {
+            forbidden("this path is not readable from a paired device")
         }
-    }
-    let root = root
-        .canonicalize()
-        .map_err(|_| ApplicationError::not_found("workspace directory"))?;
-    let resolved = root
-        .join(relative_path)
-        .canonicalize()
-        .map_err(|_| ApplicationError::not_found(format!("path {relative}")))?;
-    if !resolved.starts_with(&root) {
-        return Err(forbidden("path is outside the workspace"));
-    }
-    Ok(resolved)
+        ResolveInsideError::RootNotFound => ApplicationError::not_found("workspace directory"),
+        ResolveInsideError::NotFound(relative) => {
+            ApplicationError::not_found(format!("path {relative}"))
+        }
+        ResolveInsideError::OutsideRoot => forbidden("path is outside the workspace"),
+    })
 }
 
 fn relative_string(root: &Path, resolved: &Path) -> String {

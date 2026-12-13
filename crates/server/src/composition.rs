@@ -316,6 +316,18 @@ impl HeadlessServer {
         };
         let conversation_service =
             conversations::ConversationSessionService::new(conversation_context.clone());
+        let recover_pending_reviews = {
+            let events = events.clone();
+            let runtime =
+                crate::domains::operations_desk_review_runtime::ServerReviewRuntime::new(
+                    deployment.db().reader().as_pool().clone(),
+                    pool.clone(),
+                    conversation_context.clone(),
+                    deployment.git().clone(),
+                    deployment.db().writer().clone(),
+                );
+            async move { runtime.recover_pending(&events).await }
+        };
         let startup_recovery_task = if config.desktop_mode {
             let recovery_pool = pool.clone();
             Some(tokio::spawn(async move {
@@ -332,6 +344,7 @@ impl HeadlessServer {
                 if let Err(error) = conversation_service.dispatch_queued_inputs().await {
                     tracing::warn!(%error, "deferred queued input dispatch failed");
                 }
+                recover_pending_reviews.await;
             }))
         } else {
             conversation_service
@@ -347,6 +360,7 @@ impl HeadlessServer {
                 .dispatch_queued_inputs()
                 .await
                 .map_err(|error| ServerBootstrapError::Conversation(error.to_string()))?;
+            recover_pending_reviews.await;
             None
         };
         let space_delivery =

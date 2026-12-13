@@ -28,7 +28,7 @@ describe('activityRailOrder', () => {
     persistFrontendPreference.mockReset();
   });
 
-  it('defaults to sessions, bots, files, git, then search', () => {
+  it('defaults to sessions, bots, review queue, files, git, then search', () => {
     expect(getActivityRailOrder()).toEqual([...DEFAULT_ACTIVITY_RAIL_ORDER]);
     expect(getDefaultActivityRailPanelId()).toBe(PANEL_IDS.SESSION_LIST);
   });
@@ -38,6 +38,7 @@ describe('activityRailOrder', () => {
       PANEL_IDS.FILE_TREE,
       PANEL_IDS.SESSION_LIST,
       PANEL_IDS.BOTS,
+      PANEL_IDS.REVIEW_QUEUE,
       PANEL_IDS.GIT,
       PANEL_IDS.SEARCH,
     ]);
@@ -53,6 +54,7 @@ describe('activityRailOrder', () => {
       PANEL_IDS.FILE_TREE,
       PANEL_IDS.SESSION_LIST,
       PANEL_IDS.BOTS,
+      PANEL_IDS.REVIEW_QUEUE,
       PANEL_IDS.GIT,
       PANEL_IDS.SEARCH,
     ];
@@ -76,6 +78,7 @@ describe('activityRailOrder', () => {
       PANEL_IDS.GIT,
       PANEL_IDS.SESSION_LIST,
       PANEL_IDS.BOTS,
+      PANEL_IDS.REVIEW_QUEUE,
       PANEL_IDS.SEARCH,
     ]);
   });
@@ -110,6 +113,7 @@ describe('activityRailOrder', () => {
       PANEL_IDS.FILE_TREE,
       PANEL_IDS.SESSION_LIST,
       PANEL_IDS.BOTS,
+      PANEL_IDS.REVIEW_QUEUE,
       PANEL_IDS.GIT,
       PANEL_IDS.SEARCH,
     ]);
@@ -135,6 +139,7 @@ describe('activityRailOrder', () => {
     ).toEqual([
       PANEL_IDS.BOTS,
       PANEL_IDS.SESSION_LIST,
+      PANEL_IDS.REVIEW_QUEUE,
       PANEL_IDS.FILE_TREE,
       PANEL_IDS.GIT,
       PANEL_IDS.SEARCH,
@@ -151,6 +156,7 @@ describe('activityRailOrder', () => {
   it('lists the other left dock panels for a target', () => {
     expect(otherActivityRailPanels(PANEL_IDS.SESSION_LIST)).toEqual([
       PANEL_IDS.BOTS,
+      PANEL_IDS.REVIEW_QUEUE,
       PANEL_IDS.FILE_TREE,
       PANEL_IDS.GIT,
       PANEL_IDS.SEARCH,
@@ -167,6 +173,7 @@ describe('activityRailOrder', () => {
       PANEL_IDS.FILE_TREE,
       PANEL_IDS.SESSION_LIST,
       PANEL_IDS.BOTS,
+      PANEL_IDS.REVIEW_QUEUE,
       PANEL_IDS.GIT,
       PANEL_IDS.SEARCH,
     ]);

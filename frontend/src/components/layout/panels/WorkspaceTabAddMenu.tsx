@@ -3,13 +3,13 @@ import type { IDockviewHeaderActionsProps } from 'dockview-react';
 import {
   Activity,
   Bot,
-  ClipboardCheck,
   FileDiff,
   GitFork,
   House,
   Info,
   Plus,
   Puzzle,
+  ScanSearch,
   SquareTerminal,
   StickyNote,
 } from 'lucide-react';
@@ -341,18 +341,18 @@ export function WorkspaceTabAddMenu({
           {t('tabCreation.sections.features')}
         </DropdownMenuLabel>
         <DropdownMenuItem
-          data-testid="workspace-tab-add-approval-inbox"
+          data-testid="workspace-tab-add-review-studio"
           onSelect={() =>
             runInThisGroup(() =>
               openOrFocusPanel(
-                PANEL_IDS.APPROVAL_INBOX,
-                t('panelRegistry.approvalInbox')
+                PANEL_IDS.REVIEW_STUDIO,
+                t('panelRegistry.reviewStudio')
               )
             )
           }
         >
-          <ClipboardCheck />
-          {t('panelRegistry.approvalInbox')}
+          <ScanSearch />
+          {t('panelRegistry.reviewStudio')}
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => runInThisGroup(openWelcomeTab)}>
           <House />

@@ -2604,7 +2604,7 @@ summary: string,
  */
 trigger_hint?: string | null,
 /**
- * Forward-reserved logical compute tier slot for I9 (`EngineProfile`).
+ * Forward-reserved logical compute tier slot for I10 (`EngineProfile`).
  */
 engine_tier?: string | null, source_uri: string, enabled: boolean, digest: string, manifest_json: string, updated_at?: string | null, };
 
@@ -2694,6 +2694,77 @@ export type ReviewArtifactResult = { artifact: WorkItemArtifactView, work_item: 
 
 export type MasterTalkSummary = { id: string, workspace_id: string, project_id?: string | null, title: string, space_id: string, archived_at?: string | null, message_count: number, last_agent_seq: number, unread_count: number, last_message_preview?: string | null, created_at: string, updated_at: string, };
 
-export type OperationsDeskInboxItem = { work_item: WorkItemView, project_name: string, work_id?: string | null, work_title?: string | null, desk_stage_key?: string | null, desk_stage_name?: string | null, };
+export type OperationsDeskInboxItem = { work_item: WorkItemView, project_name: string, work_id?: string | null, work_title?: string | null, desk_stage_key?: string | null, desk_stage_name?: string | null, open_annotation_count: number,
+/**
+ * Registered-deliverable file count; `None` for legacy virtual entries that
+ * never run a git diff rather than a fabricated `0`.
+ */
+file_count?: number | null, current_review_round: number, };
 
-export type OperationsDeskInboxResponse = { pending_approval_count: number, completed_count: number, pending_artifact_count: number, total_count: number, items: Array<OperationsDeskInboxItem>, bots_by_project: { [key in string]?: Array<OperationsDeskBotSummary> }, };
+export type OperationsDeskInboxResponse = { pending_approval_count: number, completed_count: number, pending_artifact_count: number, total_count: number, changes_requested_count: number, items: Array<OperationsDeskInboxItem>, bots_by_project: { [key in string]?: Array<OperationsDeskBotSummary> }, };
+
+export type DeleteReviewAnnotationResult = { id: string, work_item_id: string, project_id: string, deleted: boolean, };
+
+export type ReviewAnnotation = { id: string, work_item_id: string, artifact_id?: string | null, review_round: number, anchor_kind: ReviewAnnotationAnchorKind, anchor: ReviewAnnotationAnchor, body: string, state: ReviewAnnotationState, submission_id?: string | null, created_at: string, updated_at: string, };
+
+export type ReviewAnnotationAnchor = ReviewTextRangeAnchor | ReviewImageRegionAnchor | ReviewArtifactAnchor;
+
+export type ReviewAnnotationAnchorKind = "artifact" | "text_range" | "image_region";
+
+export type ReviewAnnotationListResponse = { work_item_id: string, current_round: number, annotations: Array<ReviewAnnotation>, image_regions?: Array<ReviewImageRegion>, };
+
+export type ReviewAnnotationMutationResult = { work_item_id: string, project_id: string, annotation: ReviewAnnotation, };
+
+export type ReviewAnnotationState = "open" | "resolved" | "sent";
+
+export type ReviewArtifactAnchor = { v: number, file_path?: string | null, };
+
+export type ReviewAttachmentKind = "overview" | "crop";
+
+export type ReviewBaseLabel = "last_review" | "branch_base" | "empty";
+
+export type ReviewDecision = "approve" | "request_changes" | "archive";
+
+export type ReviewFileBlobResponse = { work_item_id: string, file_path: string, side: ReviewSide, media_type: string, byte_size: number, content_sha256?: string | null, content_base64: string, };
+
+export type ReviewFileEntry = { file_path: string, artifact_id?: string | null, kind: ReviewFileKind, media_type: string, base_label: ReviewBaseLabel, byte_size: number, base_byte_size?: number | null, head_sha256?: string | null, too_large: boolean, content_omitted_by_budget: boolean,
+/**
+ * Explicit snapshot read failure; the UI surfaces it instead of silently degrading.
+ */
+snapshot_error?: string | null, base_text?: string | null, head_text?: string | null, };
+
+export type ReviewFileKind = "text" | "image" | "binary";
+
+export type ReviewFileSnapshot = { id: string, work_item_id: string, review_round: number, file_path: string, content_sha256: string, byte_size: number, media_type: string, captured_at: string, };
+
+export type ReviewFilesResponse = { work_item_id: string, project_id: string, is_legacy_projected: boolean, current_round: number, workspace_missing: boolean, includes_non_bot_changes: boolean, allowed_target_kinds: Array<ReviewTargetKind>, default_target_member_id?: string | null, legacy_session_label?: string | null, files: Array<ReviewFileEntry>, latest_submission?: ReviewSubmission | null, };
+
+export type ReviewImageRegionAnchor = { v: number, file_path: string, natural_width: number, natural_height: number, shape: ReviewShape, bbox_px: ReviewPixelRect, bbox_norm: ReviewNormRect, points_norm?: Array<[number, number]> | null, fragment: string, marker_index: number, head_sha256: string, base_label: ReviewBaseLabel, extra_regions?: Array<ReviewImageSubRegion>, };
+
+export type ReviewNormRect = { x: number, y: number, w: number, h: number, };
+
+export type ReviewPixelRect = { x: number, y: number, w: number, h: number, };
+
+export type ReviewShape = "rect" | "ellipse" | "freehand" | "arrow";
+
+export type ReviewSide = "old" | "new";
+
+export type ReviewSubmission = { id: string, work_item_id: string, review_round: number, decision: ReviewDecision, rework_mode?: ReworkMode | null, target_kind?: ReviewTargetKind | null, target_member_id?: string | null, target_conversation_id?: string | null, instruction: string, payload_markdown: string, delivered_at?: string | null, group_message_id?: string | null, delivery_error?: string | null, created_at: string, };
+
+export type ReviewSubmissionResult = { work_item_id: string, project_id: string, submission: ReviewSubmission, work_item: WorkItemView, };
+
+export type ReviewSubmitAttachmentInput = { annotation_id?: string | null, kind: ReviewAttachmentKind, png_b64: string, };
+
+export type ReviewTargetKind = "desk" | "bot" | "conversation";
+
+export type ReviewTextRangeAnchor = { v: number, file_path: string, side: ReviewSide, start_line: number, end_line: number, quote: string, hunk_header?: string | null, head_sha256: string, base_label: ReviewBaseLabel, };
+
+export type ReworkMode = "refine" | "redo";
+
+export type ReviewImageSubRegion = { marker_index?: number, shape: ReviewShape, bbox_px: ReviewPixelRect, bbox_norm: ReviewNormRect, points_norm?: Array<[number, number]> | null, fragment: string, };
+
+export type ReviewImageRegion = { id: string, review_round: number, revision: number, anchor: ReviewImageRegionAnchor, annotation_ids: Array<string>, };
+
+export type ReviewImageRegionMutation = { "action": "create", review_round: number, anchor: ReviewImageRegionAnchor, } | { "action": "set_link", region_id: string, annotation_id: string, linked: boolean, } | { "action": "update", region_id: string, expected_revision: number, geometry: ReviewImageSubRegion, } | { "action": "delete", region_id: string, expected_revision: number, };
+
+export type ReviewImageRegionMutationResult = { work_item_id: string, project_id: string, region: ReviewImageRegion | null, };

@@ -11,6 +11,7 @@ import { PANEL_IDS } from '@/stores/useLayoutStore';
 export const ACTIVITY_RAIL_ITEMS = [
   PANEL_IDS.SESSION_LIST,
   PANEL_IDS.BOTS,
+  PANEL_IDS.REVIEW_QUEUE,
   PANEL_IDS.FILE_TREE,
   PANEL_IDS.GIT,
   PANEL_IDS.SEARCH,
@@ -40,6 +41,7 @@ export const ACTIVITY_RAIL_PANEL_TITLES: Record<ActivityRailItemId, string> = {
   [PANEL_IDS.SEARCH]: 'Search',
   [PANEL_IDS.SESSION_LIST]: 'Sessions',
   [PANEL_IDS.BOTS]: 'Bots',
+  [PANEL_IDS.REVIEW_QUEUE]: 'Review Queue',
 };
 
 export const ACTIVITY_RAIL_ORDER_KEY = 'dimo:activity-rail-order' as const;

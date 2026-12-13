@@ -1721,7 +1721,8 @@ export const CORE_FOUNDATION_PLUGIN_DESCRIPTORS: readonly CoreFoundationPluginDe
           ctx,
           panelIds: [
             PANEL_IDS.WELCOME,
-            PANEL_IDS.APPROVAL_INBOX,
+            PANEL_IDS.REVIEW_QUEUE,
+            PANEL_IDS.REVIEW_STUDIO,
             PANEL_IDS.LOGS,
           ],
         });

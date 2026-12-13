@@ -4,9 +4,11 @@ import { useSyncExternalStore } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PANEL_IDS } from '@/stores/useLayoutStore';
 import {
+  ACTIVITY_RAIL_ITEMS,
   getDefaultActivityRailPanelId,
   resetActivityRailOrder,
 } from '@/lib/activityRailOrder';
+import { LEFT_PANEL_IDS } from '@/utils/dockviewGroupPolicy';
 import { ShellNavPanelDragHandle } from './ShellNavPanelDragHandle';
 import { WorkspaceActivityRail } from './WorkspaceActivityRail';
 
@@ -25,12 +27,14 @@ const mocks = vi.hoisted(() => {
     toggleSearchPanel: vi.fn(),
     toggleSessionList: vi.fn(),
     toggleBotsPanel: vi.fn(),
+    toggleReviewQueue: vi.fn(),
     openOrFocusPanel: vi.fn(),
     placeLeftDockPanel: vi.fn(),
     swapLeftDockPanels: vi.fn(),
     resolveShellNavDropTarget: vi.fn(),
     measureShellNavPanels: vi.fn(),
     persistFrontendPreference: vi.fn(),
+    useOperationsDeskInbox: vi.fn(),
     setActiveKanbanViewId: setActiveKanbanViewIdSpy,
     getActiveKanbanViewId: () => activeKanbanViewId,
     resetActiveKanbanViewId: (nextId = 'builtin:pulse') => {
@@ -50,6 +54,10 @@ const mocks = vi.hoisted(() => {
 
 vi.mock('@/lib/frontendPreferences', () => ({
   persistFrontendPreference: mocks.persistFrontendPreference,
+}));
+
+vi.mock('@/hooks/useOperationsDesk', () => ({
+  useOperationsDeskInbox: mocks.useOperationsDeskInbox,
 }));
 
 vi.mock('@/contexts/KanbanSessionContext', () => ({
@@ -72,6 +80,7 @@ vi.mock('@/contexts/PanelActionsContext', () => ({
     toggleSearchPanel: mocks.toggleSearchPanel,
     toggleSessionList: mocks.toggleSessionList,
     toggleBotsPanel: mocks.toggleBotsPanel,
+    toggleReviewQueue: mocks.toggleReviewQueue,
     openOrFocusPanel: mocks.openOrFocusPanel,
     placeLeftDockPanel: mocks.placeLeftDockPanel,
     swapLeftDockPanels: mocks.swapLeftDockPanels,
@@ -92,6 +101,15 @@ describe('WorkspaceActivityRail', () => {
     mocks.toggleSearchPanel.mockReset();
     mocks.toggleSessionList.mockReset();
     mocks.toggleBotsPanel.mockReset();
+    mocks.toggleReviewQueue.mockReset();
+    mocks.useOperationsDeskInbox.mockReset();
+    mocks.useOperationsDeskInbox.mockReturnValue({
+      inbox: null,
+      isLoading: false,
+      isFetching: false,
+      error: null,
+      refetch: vi.fn(),
+    });
     mocks.openOrFocusPanel.mockReset();
     mocks.placeLeftDockPanel.mockReset();
     mocks.swapLeftDockPanels.mockReset();
@@ -118,9 +136,9 @@ describe('WorkspaceActivityRail', () => {
     ).toEqual([
       '会话列表',
       'Bot 助手',
+      '审阅队列',
       '文件',
       'Git',
-      '待办与审批中心',
       'Agent 配置',
       'Skills 技能',
       'MCP 服务',
@@ -156,11 +174,78 @@ describe('WorkspaceActivityRail', () => {
     expect(mocks.toggleSessionList).toHaveBeenCalledOnce();
   });
 
+  it('registers review-queue in the activity rail items and the left panel group', () => {
+    expect(ACTIVITY_RAIL_ITEMS).toContain(PANEL_IDS.REVIEW_QUEUE);
+    expect(LEFT_PANEL_IDS.has(PANEL_IDS.REVIEW_QUEUE)).toBe(true);
+  });
+
+  it('shows the pending-approval count as a tabular-nums badge on the review queue rail item', () => {
+    mocks.useOperationsDeskInbox.mockReturnValue({
+      inbox: {
+        pending_approval_count: 3,
+        completed_count: 0,
+        pending_artifact_count: 0,
+        total_count: 3,
+        changes_requested_count: 0,
+        items: [],
+        bots_by_project: {},
+      },
+      isLoading: false,
+      isFetching: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    render(
+      <WorkspaceActivityRail isEditorAreaVisible onToggleEditorArea={vi.fn()} />
+    );
+
+    const badge = screen.getByTestId('rail-badge-review-queue');
+    expect(badge).toHaveTextContent('3');
+    expect(badge).toHaveClass('tabular-nums');
+    expect(
+      screen.getByRole('button', { name: '审阅队列' })
+    ).toContainElement(badge);
+  });
+
+  it('hides the review queue badge when the pending-approval count is zero', () => {
+    mocks.useOperationsDeskInbox.mockReturnValue({
+      inbox: {
+        pending_approval_count: 0,
+        completed_count: 2,
+        pending_artifact_count: 0,
+        total_count: 2,
+        changes_requested_count: 1,
+        items: [],
+        bots_by_project: {},
+      },
+      isLoading: false,
+      isFetching: false,
+      error: null,
+      refetch: vi.fn(),
+    });
+
+    render(
+      <WorkspaceActivityRail isEditorAreaVisible onToggleEditorArea={vi.fn()} />
+    );
+
+    expect(
+      screen.queryByTestId('rail-badge-review-queue')
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: '审阅队列' })
+    ).toBeInTheDocument();
+  });
+
   it('nudges an icon with Alt+Arrow and makes it the default panel', () => {
     render(
       <WorkspaceActivityRail isEditorAreaVisible onToggleEditorArea={vi.fn()} />
     );
 
+    fireEvent.keyDown(screen.getByRole('button', { name: '文件' }), {
+      key: 'ArrowUp',
+      altKey: true,
+    });
     fireEvent.keyDown(screen.getByRole('button', { name: '文件' }), {
       key: 'ArrowUp',
       altKey: true,
@@ -179,8 +264,8 @@ describe('WorkspaceActivityRail', () => {
       '文件',
       '会话列表',
       'Bot 助手',
+      '审阅队列',
       'Git',
-      '待办与审批中心',
       'Agent 配置',
       'Skills 技能',
       'MCP 服务',
@@ -198,15 +283,12 @@ describe('WorkspaceActivityRail', () => {
       />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: '待办与审批中心' }));
-    expect(onToggleEditorArea).toHaveBeenCalledTimes(1);
-    expect(mocks.openOrFocusPanel).toHaveBeenCalledWith(
-      PANEL_IDS.APPROVAL_INBOX,
-      '待办与审批中心'
-    );
+    fireEvent.click(screen.getByRole('button', { name: '审阅队列' }));
+    expect(mocks.toggleReviewQueue).toHaveBeenCalledOnce();
+    expect(onToggleEditorArea).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Agent 配置' }));
-    expect(onToggleEditorArea).toHaveBeenCalledTimes(2);
+    expect(onToggleEditorArea).toHaveBeenCalledTimes(1);
     expect(mocks.openOrFocusPanel).toHaveBeenCalledWith(
       PANEL_IDS.AGENT_CONFIG,
       'Agent 配置'

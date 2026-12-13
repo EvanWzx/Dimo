@@ -4,6 +4,13 @@ mod asset_packages;
 mod automation_and_projects;
 #[path = "domains/operations_desk.rs"]
 mod operations_desk;
+#[path = "domains/operations_desk_review.rs"]
+mod operations_desk_review;
+#[path = "domains/operations_desk_review_runtime.rs"]
+pub(crate) mod operations_desk_review_runtime;
+#[cfg(test)]
+#[path = "domains/operations_desk_review_e2e_tests.rs"]
+mod operations_desk_review_e2e_tests;
 #[path = "domains/plugins_catalog.rs"]
 mod plugins_catalog;
 #[path = "domains/plugins_marketplace.rs"]

@@ -43,6 +43,7 @@ import { contributionIconComponent } from '@/components/plugins/contributionIcon
 import { useOptionalKanbanSessionContext } from '@/contexts/KanbanSessionContext';
 import { usePanelActionsContext } from '@/contexts/PanelActionsContext';
 import { useKanbanViews } from '@/hooks/useKanbanViews';
+import { useOperationsDeskInbox } from '@/hooks/useOperationsDesk';
 import { useKanbanBoardStyle } from '@/lib/kanbanBoardStyle';
 import { resolveKanbanViewId } from '@/lib/kanbanViews';
 import { cn } from '@/lib/utils';
@@ -69,6 +70,7 @@ const RAIL_ICONS: Record<ActivityRailItemId, LucideIcon> = {
   [PANEL_IDS.SEARCH]: Search,
   [PANEL_IDS.SESSION_LIST]: MessagesSquare,
   [PANEL_IDS.BOTS]: Bot,
+  [PANEL_IDS.REVIEW_QUEUE]: ClipboardCheck,
 };
 
 const BUILTIN_KANBAN_RAIL_ICONS: Record<string, LucideIcon> = {
@@ -170,6 +172,7 @@ function WorkspacePanelActivityRail({
     toggleSearchPanel,
     toggleSessionList,
     toggleBotsPanel,
+    toggleReviewQueue,
     openOrFocusPanel,
     isPanelOpen,
     placeLeftDockPanel,
@@ -178,6 +181,10 @@ function WorkspacePanelActivityRail({
     isLeftDockSplit,
     unsplitLeftDock,
   } = usePanelActionsContext();
+
+  const { inbox: operationsDeskInbox } = useOperationsDeskInbox();
+  const reviewQueuePendingCount =
+    operationsDeskInbox?.pending_approval_count ?? 0;
 
   const configPanelItems = useMemo(
     () =>
@@ -259,6 +266,7 @@ function WorkspacePanelActivityRail({
         [PANEL_IDS.SEARCH]: t('ideLayout.search'),
         [PANEL_IDS.SESSION_LIST]: t('panelRegistry.sessionList'),
         [PANEL_IDS.BOTS]: t('panelRegistry.bots', 'Bot 助手'),
+        [PANEL_IDS.REVIEW_QUEUE]: t('panelRegistry.reviewQueue', '审阅队列'),
       }) satisfies Record<ActivityRailItemId, string>,
     [t]
   );
@@ -271,11 +279,13 @@ function WorkspacePanelActivityRail({
         [PANEL_IDS.SEARCH]: toggleSearchPanel,
         [PANEL_IDS.SESSION_LIST]: toggleSessionList,
         [PANEL_IDS.BOTS]: toggleBotsPanel,
+        [PANEL_IDS.REVIEW_QUEUE]: toggleReviewQueue,
       }) satisfies Record<ActivityRailItemId, () => void>,
     [
       toggleBotsPanel,
       toggleFileTree,
       toggleGitPanel,
+      toggleReviewQueue,
       toggleSearchPanel,
       toggleSessionList,
     ]
@@ -452,6 +462,11 @@ function WorkspacePanelActivityRail({
                 label={labels[itemId]}
                 Icon={RAIL_ICONS[itemId]}
                 active={isPanelOpen(itemId)}
+                badgeCount={
+                  itemId === PANEL_IDS.REVIEW_QUEUE
+                    ? reviewQueuePendingCount
+                    : 0
+                }
                 onSelect={toggles[itemId]}
                 onNudge={handleNudge}
               />
@@ -491,28 +506,6 @@ function WorkspacePanelActivityRail({
         role="separator"
         aria-orientation="horizontal"
       />
-      <button
-        type="button"
-        data-testid="rail-approval-inbox"
-        aria-label={t('panelRegistry.approvalInbox')}
-        aria-pressed={isPanelOpen(PANEL_IDS.APPROVAL_INBOX)}
-        title={t('panelRegistry.approvalInbox')}
-        className={cn(
-          'workspace-side-rail-button flex h-7 w-7 items-center justify-center',
-          isPanelOpen(PANEL_IDS.APPROVAL_INBOX) && 'is-active'
-        )}
-        onClick={() => {
-          if (!isEditorAreaVisible) {
-            onToggleEditorArea();
-          }
-          openOrFocusPanel(
-            PANEL_IDS.APPROVAL_INBOX,
-            t('panelRegistry.approvalInbox')
-          );
-        }}
-      >
-        <ClipboardCheck className="h-3.5 w-3.5" />
-      </button>
       {configPanelItems.map(({ id, label, Icon, guideId }) => {
         const active = isPanelOpen(id);
         return (
@@ -568,6 +561,7 @@ function ActivityRailItem({
   label,
   Icon,
   active,
+  badgeCount = 0,
   onSelect,
   onNudge,
 }: {
@@ -575,6 +569,7 @@ function ActivityRailItem({
   label: string;
   Icon: LucideIcon;
   active: boolean;
+  badgeCount?: number;
   onSelect: () => void;
   onNudge: (itemId: ActivityRailItemId, direction: -1 | 1) => void;
 }) {
@@ -612,7 +607,7 @@ function ActivityRailItem({
       aria-pressed={active}
       title={label}
       className={cn(
-        'workspace-side-rail-button flex h-7 w-7 items-center justify-center',
+        'workspace-side-rail-button relative flex h-7 w-7 items-center justify-center',
         active && 'is-active',
         isDragging && 'is-placeholder'
       )}
@@ -635,6 +630,15 @@ function ActivityRailItem({
       }}
     >
       <Icon className="h-3.5 w-3.5" />
+      {badgeCount > 0 ? (
+        <span
+          data-testid={`rail-badge-${itemId}`}
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-0.5 -right-0.5 inline-flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-primary px-1 text-[9px] font-semibold leading-none text-primary-foreground tabular-nums"
+        >
+          {badgeCount}
+        </span>
+      ) : null}
       <span className="sr-only">{t('ideLayout.reorderHint')}</span>
     </button>
   );

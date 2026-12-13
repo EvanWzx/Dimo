@@ -428,8 +428,8 @@ export function IDELayout({
     revealEditorArea();
     if (!isLayoutScopeReady || !readyDockviewApi) return;
     openOrFocusPanel(
-      PANEL_IDS.APPROVAL_INBOX,
-      builtinPanelTitle(PANEL_IDS.APPROVAL_INBOX)
+      PANEL_IDS.REVIEW_QUEUE,
+      builtinPanelTitle(PANEL_IDS.REVIEW_QUEUE)
     );
     clearPendingWorkspaceInbox(pendingWorkspaceInboxNonce);
   }, [
@@ -453,11 +453,11 @@ export function IDELayout({
     } catch {
       return;
     }
-    if (!readyDockviewApi.getPanel(PANEL_IDS.APPROVAL_INBOX)) {
+    if (!readyDockviewApi.getPanel(PANEL_IDS.REVIEW_QUEUE)) {
       revealEditorArea();
       openOrFocusPanel(
-        PANEL_IDS.APPROVAL_INBOX,
-        builtinPanelTitle(PANEL_IDS.APPROVAL_INBOX)
+        PANEL_IDS.REVIEW_QUEUE,
+        builtinPanelTitle(PANEL_IDS.REVIEW_QUEUE)
       );
     }
   }, [

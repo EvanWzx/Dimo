@@ -114,6 +114,17 @@ use api_types::{
         PulseUserInteractionView, PulseWorkspaceIsolation, ReplyChannelAddress,
         SessionDeliveryStrategy, SessionTargetMode, UserInteractionKind, UserInteractionSeverity,
     },
+    review_studio::{
+        DeleteReviewAnnotationResult, ReviewAnnotation, ReviewAnnotationAnchor,
+        ReviewAnnotationAnchorKind, ReviewAnnotationListResponse, ReviewAnnotationMutationResult,
+        ReviewAnnotationState, ReviewArtifactAnchor, ReviewAttachmentKind, ReviewBaseLabel,
+        ReviewDecision, ReviewFileBlobResponse, ReviewFileEntry, ReviewFileKind,
+        ReviewFileSnapshot, ReviewFilesResponse, ReviewImageRegion, ReviewImageRegionAnchor,
+        ReviewImageRegionMutation, ReviewImageRegionMutationResult, ReviewImageSubRegion,
+        ReviewNormRect, ReviewPixelRect, ReviewShape, ReviewSide, ReviewSubmission,
+        ReviewSubmissionResult, ReviewSubmitAttachmentInput, ReviewTargetKind,
+        ReviewTextRangeAnchor, ReworkMode,
+    },
 };
 use application::{ConversationLiveFeedbackNote, ConversationOutputView};
 use conversations::{
@@ -803,6 +814,37 @@ fn replacement_declarations() -> BTreeMap<String, String> {
     insert_declaration::<ReviewArtifactResult>(&mut decls);
     insert_declaration::<EnsureStageGroupSpaceResult>(&mut decls);
     insert_declaration::<MasterTalkSummary>(&mut decls);
+    insert_declaration::<ReviewDecision>(&mut decls);
+    insert_declaration::<ReworkMode>(&mut decls);
+    insert_declaration::<ReviewAnnotationAnchorKind>(&mut decls);
+    insert_declaration::<ReviewAnnotationState>(&mut decls);
+    insert_declaration::<ReviewTargetKind>(&mut decls);
+    insert_declaration::<ReviewBaseLabel>(&mut decls);
+    insert_declaration::<ReviewFileKind>(&mut decls);
+    insert_declaration::<ReviewShape>(&mut decls);
+    insert_declaration::<ReviewSide>(&mut decls);
+    insert_declaration::<ReviewAttachmentKind>(&mut decls);
+    insert_declaration::<ReviewPixelRect>(&mut decls);
+    insert_declaration::<ReviewNormRect>(&mut decls);
+    insert_declaration::<ReviewTextRangeAnchor>(&mut decls);
+    insert_declaration::<ReviewImageSubRegion>(&mut decls);
+    insert_declaration::<ReviewImageRegion>(&mut decls);
+    insert_declaration::<ReviewImageRegionMutation>(&mut decls);
+    insert_declaration::<ReviewImageRegionMutationResult>(&mut decls);
+    insert_declaration::<ReviewImageRegionAnchor>(&mut decls);
+    insert_declaration::<ReviewArtifactAnchor>(&mut decls);
+    insert_declaration::<ReviewAnnotationAnchor>(&mut decls);
+    insert_declaration::<ReviewFileEntry>(&mut decls);
+    insert_declaration::<ReviewFilesResponse>(&mut decls);
+    insert_declaration::<ReviewFileBlobResponse>(&mut decls);
+    insert_declaration::<ReviewAnnotation>(&mut decls);
+    insert_declaration::<ReviewAnnotationListResponse>(&mut decls);
+    insert_declaration::<ReviewAnnotationMutationResult>(&mut decls);
+    insert_declaration::<DeleteReviewAnnotationResult>(&mut decls);
+    insert_declaration::<ReviewSubmitAttachmentInput>(&mut decls);
+    insert_declaration::<ReviewFileSnapshot>(&mut decls);
+    insert_declaration::<ReviewSubmission>(&mut decls);
+    insert_declaration::<ReviewSubmissionResult>(&mut decls);
 
     insert_declaration::<Workspace>(&mut decls);
     insert_declaration::<WorkspaceWithStatus>(&mut decls);

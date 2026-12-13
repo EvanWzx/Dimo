@@ -41,7 +41,7 @@ Welcome to the Dimo documentation hub. Every document describes **current `v0.5.
 | Location | Purpose |
 | :--- | :--- |
 | [`docs/specs/`](specs/) | Active technical specifications (`agent-driver-engine.md`, `context-menu-surfaces.md`, `cross-agent-continuation.md`, `prepared-acp-session-controls.md`, `pulse-automation-engine.md`). |
-| [`docs/adr/`](adr/) | 78 active Architectural Decision Records (`0001`–`0092`) — see categorized list in [`docs/INDEX.md`](INDEX.md#4-architectural-decision-records-docsadr--78-active-adrs). |
+| [`docs/adr/`](adr/) | 79 active Architectural Decision Records (`0001`–`0093`) — see categorized list in [`docs/INDEX.md`](INDEX.md#4-architectural-decision-records-docsadr--79-active-adrs). |
 | [`docs/agents/`](agents/) | Local `.scratch/` issue tracker conventions (`issue-tracker.md`, `triage-labels.md`) used by repository automation skills. |
 | [`docs/security/dependency-license-audit.md`](security/dependency-license-audit.md) | Dependency license gate (`pnpm run dependency:licenses`) and supply-chain audit policy. |
 | [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) & [`docs/third-party/`](third-party/) | Open-source attributions and clean-room adoption provenance. |

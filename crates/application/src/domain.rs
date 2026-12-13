@@ -707,6 +707,15 @@ domain_commands! {
     OpsDeskMasterTalkRename => "ops_desk.master_talk.rename" / "conversation.write",
     OpsDeskMasterTalkArchive => "ops_desk.master_talk.archive" / "conversation.write",
     OpsDeskMasterTalkDelete => "ops_desk.master_talk.delete" / "conversation.write",
+    OpsDeskReviewFiles => "ops_desk.review.files" / "conversation.read",
+    OpsDeskReviewFileBlob => "ops_desk.review.file_blob" / "conversation.read",
+    OpsDeskReviewSubmit => "ops_desk.review.submit" / "conversation.write",
+    OpsDeskReviewRetryDelivery => "ops_desk.review.retry_delivery" / "conversation.write",
+    OpsDeskReviewImageRegion => "ops_desk.review.image_region" / "conversation.write",
+    OpsDeskReviewAnnotationList => "ops_desk.review_annotation.list" / "conversation.read",
+    OpsDeskReviewAnnotationCreate => "ops_desk.review_annotation.create" / "conversation.write",
+    OpsDeskReviewAnnotationUpdate => "ops_desk.review_annotation.update" / "conversation.write",
+    OpsDeskReviewAnnotationDelete => "ops_desk.review_annotation.delete" / "conversation.write",
 }
 
 #[async_trait]

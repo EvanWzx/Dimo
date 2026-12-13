@@ -1,6 +1,6 @@
 # 00 — 产品愿景与三大工作面心智模型（AI Firm OS Vision）
 
-> **文档状态（目标态声明）**：本文档是 Dimo 向「一人 AI 公司操作系统（AI Firm OS）」演进的最高产品愿景与交互心智宪法（当前已落地进度为 `I0`–`I6` 封板，其余后续阶段属目标态设计；具体术语锁定以 [`02-domain-design.md`](02-domain-design.md) 为准）。
+> **文档状态（目标态声明）**：本文档是 Dimo 向「一人 AI 公司操作系统（AI Firm OS）」演进的最高产品愿景与交互心智宪法（当前进度为 `I0`–`I6` 已封板、`I7` 已提交（`6fdbf65`）待与 `I8` 合并验收，`I8`–`I11` 属目标态设计；具体术语锁定以 [`02-domain-design.md`](02-domain-design.md) 为准）。
 
 ---
 
@@ -65,11 +65,11 @@
 
 ### 3.4 点击交付物：弹出审阅窗 + 联动全局 `Master` 查证（带证据拍板）
 
-- 点击画布连线或甘特中的任意交付物（文件夹、报告、Diff），弹出**交付物审阅窗**；
+- 点击画布连线或甘特中的任意交付物（文件夹、报告、Diff），弹出审阅浮窗（内容为同一个**审阅台**组件，契约见 [`06-review-studio.md`](06-review-studio.md)）；
 - 窗内同时提供：
   1. **交付物明细视图**：浏览文件夹内文件列表、报告正文或代码 Diff，以及审批状态；
   2. **联动全局 `Master` 查证**：一键带入当前交付物上下文唤起全局 `Master` 聊天窗（或在窗内停靠对接同一 `Master` 会话）；老板可就这份交付物提问（例如“这个估值假设依据哪份原始数据？”），**`Master` 在后台只读调阅产出该交付物的 `Desk` 群聊记录与具体 `Bot` 会话轨迹**，给出有据可查的回答；
-  3. **人工审批闸门操作**：对于需要人 `Approve` 才能进入下一环节的交付物，直接在窗内点击 **批准放行（Approve）** 或 **附意见打回（Request Changes）**。
+  3. **人工审批闸门操作**：对于需要人 `Approve` 才能进入下一环节的交付物，直接在窗内点击 **批准（Approve）** 或 **打回修改（Request Changes，附逐处批注，可选完善 / 重做）**。
 
 ### 3.5 无流程项目从 0 起盘与画布内直接编辑演进工作流
 
@@ -91,9 +91,9 @@
 ## 4. `Workspace`（工作区）核心能力蓝图（面向人的日常工作台）
 
 `Workspace` 定位为人亲自处理事务的 Free Tabs 工作台，核心流转如下：
-1. **第一落点 — 跨项目待办与审批工作台**：
+1. **第一落点 — 左栏审阅队列 + 审阅台（形态契约见 [`06-review-studio.md`](06-review-studio.md)）**：
    - 汇总**全部项目**中等待老板处理的事项：① 需要我 `Approve` 放行的待审批任务单与交付物；② 已完成待我审阅并归档的产出物；
-   - **一键上下文跳转**：当老板只看一张待审批单拿不准背景时，点击单子上的 **「在办公室查看上下文」**，立刻切换到 `Offices` 并自动选中对应项目、定位到该任务所在的 `Desk` 与甘特行。
+   - **一键上下文跳转**：当老板只看一张待审批单拿不准背景时，点击单子（审阅台顶栏）上的 **「在办公室查看上下文」**，立刻切换到 `Offices` 并自动选中对应项目、定位到该任务所在的 `Desk` 与甘特行。
 2. **左侧配置区 → Free Tabs**：
    - 点击左侧 `Agent 配置`、`Skills`、`MCP`、`资产包` 或 `Bot 设置`，在 Free Tabs 中并行打开与调整；
 3. **代码与执行工作台**：
@@ -103,20 +103,21 @@
 
 ## 5. 全景协同关系图（用户触点左列闭环）
 
-> 图中 `U1..U9` 编号与 [`01-requirements.md`](01-requirements.md) 第 3 节及 [`03-architecture.md`](03-architecture.md) 架构全景图严格一致。
+> 图中 `U1..U10` 编号与 [`01-requirements.md`](01-requirements.md) 第 3 节及 [`03-architecture.md`](03-architecture.md) 架构全景图严格一致。
 
 ```mermaid
 flowchart LR
-  subgraph U["用户触点 (U1..U9)"]
+  subgraph U["用户触点 (U1..U10)"]
     U1["U1 配置 Agent / 队列 / 资产包"]
     U2["U2 任意界面唤起/收回悬浮 Master\n建项组队或随时提问"]
-    U3["U3 Workspace 审跨项目待办\n并一键跳 Offices 看上下文"]
+    U3["U3 Workspace 左栏审阅队列\n并一键跳 Offices 看上下文"]
     U4["U4 Offices 左选项目巡检\n上画布拓扑 + 下甘特排期"]
     U5["U5 点 Desk 弹群聊浮窗\n问 Master 或 @Bot 干预"]
-    U6["U6 点交付物审阅窗\n联动 Master 查证后 Approve"]
+    U6["U6 审阅台逐处审阅交付物\n联动 Master 查证后拍板"]
     U7["U7 画布在线编辑 Workflow\n新建/拉入 Bot 与浮窗设定"]
     U8["U8 Kanban 审计跨项目成本\n与 Agent 风险"]
     U9["U9 结案双通道复盘\n私密留项目 / 脱敏回流 L2"]
+    U10["U10 带批注打回 Desk / Bot\n完善或重做"]
   end
 
   subgraph MASTER["全局悬浮 Master (任意界面可达)"]
@@ -124,7 +125,7 @@ flowchart LR
   end
 
   subgraph WS["Workspace (面向人 · Free Tabs)"]
-    Inbox["跨项目待审批与产出归档工作台"]
+    Inbox["左栏审阅队列 + 审阅台 Free Tab\n(跨项目待审批 / 已打回 / 待归档)"]
     CfgTabs["Bot / Agent / Skill / MCP / 资产包 Tabs"]
     CodeTabs["文件树 / 编辑器 / Diff / 终端"]
   end
@@ -155,12 +156,15 @@ flowchart LR
   ProjNav --> Gantt
   U5 --> FloatWin
   U6 --> FloatWin
+  U6 --> Inbox
   U7 --> Canvas
   U7 --> FloatWin
   Canvas --> FloatWin
   Gantt --> FloatWin
   U8 --> Audit
   U9 --> Inbox
+  U10 --> Inbox
+  U10 --> FloatWin
   U9 --> FloatWin
   FloatWin -. "带交付物/Desk 上下文提问" .-> MasterOrb
   Inbox -. "带单据上下文提问" .-> MasterOrb

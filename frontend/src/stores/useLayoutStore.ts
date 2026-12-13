@@ -17,7 +17,8 @@ export const PANEL_IDS = {
   GIT: 'git',
   MERGE: 'merge',
   WELCOME: 'welcome',
-  APPROVAL_INBOX: 'approval-inbox',
+  REVIEW_QUEUE: 'review-queue',
+  REVIEW_STUDIO: 'review-studio',
   LOGS: 'logs',
   NOTES: 'notes',
   SESSION_DETAILS: 'session-details',
@@ -156,6 +157,7 @@ const LEFT_DOCK_PANEL_IDS: ReadonlySet<string> = new Set([
   PANEL_IDS.FILE_TREE,
   PANEL_IDS.GIT,
   PANEL_IDS.SEARCH,
+  PANEL_IDS.REVIEW_QUEUE,
 ]);
 
 type SanitizedZone = 'dock' | 'terminal' | 'session' | 'workspace';
@@ -220,6 +222,22 @@ function isRetiredWebPreviewId(value: string): boolean {
     value.startsWith('web-preview:') ||
     value.startsWith('dev-preview:')
   );
+}
+
+/**
+ * Retired panel ids that survive as an equivalent successor instead of being
+ * pruned. The I8 Review Studio replaced the card-style approval inbox with
+ * the left-dock review queue (`docs/refactors/06-review-studio.md` §6.1), so a
+ * persisted `approval-inbox` panel reopens as `review-queue` — never as the
+ * studio Free Tab, which carries per-work-item params and stays out of layout
+ * migration entirely.
+ */
+const LEGACY_PANEL_ID_MIGRATIONS: Readonly<Record<string, string>> = {
+  'approval-inbox': PANEL_IDS.REVIEW_QUEUE,
+};
+
+function migrateLegacyPanelId(panelId: string): string {
+  return LEGACY_PANEL_ID_MIGRATIONS[panelId] ?? panelId;
 }
 
 function cloneJsonCompatible<T>(value: T): T {
@@ -424,9 +442,35 @@ export function sanitizeSerializedDockview(
         continue;
       }
 
+      const migratedPanelId = migrateLegacyPanelId(panelId);
+      const wasMigrated = migratedPanelId !== panelId;
+      // When the layout already carries the successor panel, the successor
+      // wins and the retired duplicate is dropped.
+      if (wasMigrated && isPlainRecord(layout.panels[migratedPanelId])) {
+        continue;
+      }
+
       const clonedPanel = cloneJsonCompatible(rawPanel);
-      clonedPanel.id = panelId;
-      validPanels[panelId] = clonedPanel;
+      clonedPanel.id = migratedPanelId;
+      if (wasMigrated) {
+        if (clonedPanel.contentComponent === panelId) {
+          clonedPanel.contentComponent = migratedPanelId;
+        }
+        const clonedView = isPlainRecord(clonedPanel.view)
+          ? clonedPanel.view
+          : undefined;
+        const clonedContent =
+          clonedView && isPlainRecord(clonedView.content)
+            ? clonedView.content
+            : undefined;
+        if (clonedContent && clonedContent.id === panelId) {
+          clonedContent.id = migratedPanelId;
+        }
+        // The persisted tab title belongs to the retired panel; dropping it
+        // lets the tab fall back to the successor's localized default title.
+        delete clonedPanel.title;
+      }
+      validPanels[migratedPanelId] = clonedPanel;
     }
   }
 
@@ -486,7 +530,8 @@ export function sanitizeSerializedDockview(
     const hadViews = rawViews.length > 0;
 
     const views: string[] = [];
-    for (const viewId of originalViews) {
+    for (const originalViewId of originalViews) {
+      const viewId = migrateLegacyPanelId(originalViewId);
       if (
         !isRetiredWebPreviewId(viewId) &&
         Boolean(validPanels[viewId]) &&
@@ -499,6 +544,9 @@ export function sanitizeSerializedDockview(
 
     clonedData.id = id;
     clonedData.views = views;
+    if (typeof clonedData.activeView === 'string') {
+      clonedData.activeView = migrateLegacyPanelId(clonedData.activeView);
+    }
     if (views.length === 0) {
       delete clonedData.activeView;
     } else if (

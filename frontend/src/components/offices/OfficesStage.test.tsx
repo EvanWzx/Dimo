@@ -32,6 +32,7 @@ const {
   mockBackendListen,
   mockUseProject,
   mockUseProjects,
+  reviewStudioContentMock,
 } = vi.hoisted(() => ({
   pushListeners: new Map<string, Set<(payload: unknown) => void>>(),
   mockApi: {
@@ -50,7 +51,30 @@ const {
   mockBackendListen: vi.fn(),
   mockUseProject: vi.fn(),
   mockUseProjects: vi.fn(),
+  reviewStudioContentMock: vi.fn(),
 }));
+
+vi.mock('@/components/review/ReviewStudioContent', async () => {
+  const React = await import('react');
+  return {
+    ReviewStudioContent: (props: {
+      container: 'dockview' | 'office_window';
+      workItemId: string;
+      projectId?: string;
+      projectName?: string;
+      initialArtifactId?: string | null;
+      onWorkItemMaterialized?: (realWorkItemId: string) => void;
+      onSubmitted?: (res: unknown) => void;
+    }) => {
+      reviewStudioContentMock(props);
+      return React.createElement('div', {
+        'data-testid': 'review-studio-content-stub',
+        'data-work-item-id': props.workItemId,
+        'data-container': props.container,
+      });
+    },
+  };
+});
 
 vi.mock('@/lib/api/operationsDesk', () => ({
   operationsDeskApi: mockApi,
@@ -891,6 +915,144 @@ describe('OfficesStage', () => {
     });
   });
 
+  it('mounts ReviewStudioContent in the deliverable_review window with office_window props', async () => {
+    const user = userEvent.setup();
+    renderStage();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('rf-node-analysis')).toBeInTheDocument();
+    });
+
+    fireEvent.contextMenu(screen.getByTestId('rf-node-analysis'));
+    await user.click(
+      await screen.findByRole('menuitem', { name: '查看交付物与审批' })
+    );
+
+    const winId = 'deliverable:proj-a:stage:analysis';
+    expect(
+      await screen.findByTestId(`office-floating-window-${winId}`)
+    ).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(reviewStudioContentMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          container: 'office_window',
+          workItemId: 'wi-2',
+          projectId: 'proj-a',
+          projectName: 'quant-system',
+        })
+      );
+    });
+    const props = reviewStudioContentMock.mock.calls.at(-1)?.[0] as {
+      initialArtifactId?: string | null;
+      onJumpToOffice?: unknown;
+      onWorkItemMaterialized?: (realWorkItemId: string) => void;
+      onSubmitted?: unknown;
+    };
+    expect(props.initialArtifactId ?? null).toBeNull();
+    // Already inside Offices: the studio header jump-back action is not wired.
+    expect(props.onJumpToOffice).toBeUndefined();
+    expect(typeof props.onWorkItemMaterialized).toBe('function');
+    expect(typeof props.onSubmitted).toBe('function');
+    expect(
+      screen
+        .getByTestId('review-studio-content-stub')
+        .getAttribute('data-container')
+    ).toBe('office_window');
+  });
+
+  it('keeps the chosen work item when other items at the same Desk change order', async () => {
+    const user = userEvent.setup();
+    const snapshot = buildSnapshot('proj-a');
+    const first = snapshot.items[0];
+    const second = { ...first, id: 'wi-alternate', title: '审阅另一份报告' };
+    let items = [first, second];
+    mockApi.getSnapshot.mockImplementation(async () => ({ ...snapshot, items }));
+    renderStage();
+
+    fireEvent.contextMenu(await screen.findByTestId('rf-node-analysis'));
+    await user.click(
+      await screen.findByRole('menuitem', { name: '查看交付物与审批' })
+    );
+    expect(screen.queryByTestId('review-studio-content-stub')).toBeNull();
+    await user.click(await screen.findByRole('button', { name: first.title }));
+    expect(await screen.findByTestId('review-studio-content-stub')).toHaveAttribute(
+      'data-work-item-id',
+      first.id
+    );
+
+    items = [{ ...second, status: 'pending_approval' }, { ...first, status: 'completed' }];
+    const callsBefore = mockApi.getSnapshot.mock.calls.length;
+    const props = reviewStudioContentMock.mock.calls.at(-1)?.[0] as { onSubmitted: () => void };
+    act(() => props.onSubmitted());
+    await waitFor(() =>
+      expect(mockApi.getSnapshot.mock.calls.length).toBeGreaterThan(callsBefore)
+    );
+    expect(screen.getByTestId('review-studio-content-stub')).toHaveAttribute(
+      'data-work-item-id',
+      first.id
+    );
+  });
+
+  it('replaces the stored work item id when a legacy virtual id materializes', async () => {
+    const user = userEvent.setup();
+    renderStage();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('rf-node-analysis')).toBeInTheDocument();
+    });
+
+    fireEvent.contextMenu(screen.getByTestId('rf-node-analysis'));
+    await user.click(
+      await screen.findByRole('menuitem', { name: '查看交付物与审批' })
+    );
+
+    await waitFor(() => {
+      expect(reviewStudioContentMock).toHaveBeenCalledWith(
+        expect.objectContaining({ workItemId: 'wi-2' })
+      );
+    });
+
+    const props = reviewStudioContentMock.mock.calls.at(-1)?.[0] as {
+      onWorkItemMaterialized?: (realWorkItemId: string) => void;
+    };
+    act(() => {
+      props.onWorkItemMaterialized?.('wi-real-9');
+    });
+
+    await waitFor(() => {
+      expect(reviewStudioContentMock).toHaveBeenCalledWith(
+        expect.objectContaining({ workItemId: 'wi-real-9' })
+      );
+    });
+    expect(
+      screen
+        .getByTestId('review-studio-content-stub')
+        .getAttribute('data-work-item-id')
+    ).toBe('wi-real-9');
+  });
+
+  it('shows the empty state instead of the studio when the stage has no work item', async () => {
+    const user = userEvent.setup();
+    renderStage();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('rf-node-review')).toBeInTheDocument();
+    });
+
+    fireEvent.contextMenu(screen.getByTestId('rf-node-review'));
+    await user.click(
+      await screen.findByRole('menuitem', { name: '查看交付物与审批' })
+    );
+
+    const winId = 'deliverable:proj-a:stage:review';
+    expect(
+      await screen.findByTestId(`office-floating-window-${winId}`)
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('deliverable-review-empty')).toBeInTheDocument();
+    expect(reviewStudioContentMock).not.toHaveBeenCalled();
+  });
+
   it('consumes Workspace -> Offices pendingFocus to switch project, restore split mode, highlight Desk + Work row, and jump back to Inbox', async () => {
     const user = userEvent.setup();
     useOfficeNavigationStore.setState({
@@ -943,7 +1105,8 @@ describe('OfficesStage', () => {
     expect(useOfficeNavigationStore.getState().pendingFocus).toBeNull();
     expect(scrollSpy).toHaveBeenCalled();
 
-    // Jump back to Workspace Approval Inbox
+    // Jump back to Workspace: the nonce switch is consumed by IDELayout,
+    // which activates the review queue panel (the card inbox panel is retired).
     await user.click(screen.getByTestId('office-jump-approval-inbox'));
     expect(
       useOfficeNavigationStore.getState().pendingWorkspaceInboxNonce

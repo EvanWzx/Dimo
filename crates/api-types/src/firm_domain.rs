@@ -661,6 +661,14 @@ pub struct OperationsDeskInboxItem {
     pub desk_stage_key: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub desk_stage_name: Option<String>,
+    #[serde(default)]
+    pub open_annotation_count: u32,
+    /// Registered-deliverable file count; `None` for legacy virtual entries that
+    /// never run a git diff rather than a fabricated `0`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_count: Option<u32>,
+    #[serde(default)]
+    pub current_review_round: u32,
 }
 
 /// Cross-project human Approval & Archive Inbox snapshot (`ops_desk.inbox.list`, Iteration I7).
@@ -671,6 +679,8 @@ pub struct OperationsDeskInboxResponse {
     pub completed_count: u32,
     pub pending_artifact_count: u32,
     pub total_count: u32,
+    #[serde(default)]
+    pub changes_requested_count: u32,
     #[serde(default)]
     pub items: Vec<OperationsDeskInboxItem>,
     #[serde(default)]
@@ -858,8 +868,9 @@ pub struct ArtifactProvenanceAssignment {
     pub claim_state: AssignmentClaimState,
 }
 
-/// Read-only deliverable provenance snapshot used by both `DeliverableReviewWindow`
-/// and `Master`'s read-only `ops_inspect_artifact_provenance` MCP tool (Iteration I6).
+/// Read-only deliverable provenance snapshot used by both `ReviewStudioContent`
+/// in the Offices floating window and `Master`'s read-only
+/// `ops_inspect_artifact_provenance` MCP tool (Iteration I6).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct ArtifactProvenanceView {

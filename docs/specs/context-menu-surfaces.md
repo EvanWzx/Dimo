@@ -340,6 +340,34 @@ Electron WebContents 默认在空白处右键会弹出系统/Chromium 菜单（m
 
 此行为为桌面主窗口默认可编辑上下文菜单，与嵌入视图中的 `WebviewContextMenu` 保持一致。
 
+### 6.10 审阅台与审阅队列（Review Studio）
+
+三个表面共用 `frontend/src/components/review/ReviewContextMenu.tsx`，与 6.6 的「审阅（Diffs Review）」右键相互独立。审阅台内容组件同时挂在主区 `review-studio` 标签与 Offices `deliverable_review` 浮窗，两处菜单一致。
+
+**审阅台修改块 / 图片区域**（surface `diff_or_image`）
+
+| 项 | 策略 | 来源 |
+|---|---|---|
+| 添加批注 | 产品菜单 | 在该行区间 / 图片区域打开批注草稿编辑器 |
+| 问 Master | 产品菜单 | `useFloatingMasterStore.openWithContext`：注入文件路径、行区间或区域 `xywh` 片段、hunk / 引用原文摘录与 `work_item_id`；目标带 `artifact_id` 时附带 `ops_inspect_artifact_provenance` 提示，无 `artifact_id` 的 legacy 条目不注入该提示 |
+| 复制位置 | 薄 Host | 剪贴板写入 `路径 L起[-止]` 或 `路径 #xywh=...` 文本（`writeTextToClipboard`） |
+
+**审阅台批注条目**（surface `annotation_item`）
+
+| 项 | 策略 | 来源 |
+|---|---|---|
+| 编辑批注 | 产品菜单 | 侧栏内联编辑；`sent` 状态批注不显示此项 |
+| 标记已解决 / 重新打开 | 产品菜单 | `open` ↔ `resolved` 切换，文案随当前状态切换；`sent` 状态不显示 |
+| 删除批注 | 产品菜单 | 危险项，分隔线隔离；`sent` 状态不显示 |
+| 问 Master | 产品菜单 | 同修改块表面，位置取自批注锚点；`sent` 状态仍可用 |
+
+**审阅队列行**（surface `queue_row`）
+
+| 项 | 策略 | 来源 |
+|---|---|---|
+| 打开审阅台 | 产品菜单 | 主区打开 / 复用 `review-studio` Free Tab（与单击行同一入口） |
+| 在办公室查看 | 产品菜单 | 切到 Offices 并按项目 / Desk / Work 上下文聚焦（`useOfficeNavigationStore`） |
+
 ---
 
 ## 7. 薄 Host 能力说明

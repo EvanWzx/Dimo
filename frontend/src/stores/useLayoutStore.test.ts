@@ -643,6 +643,155 @@ describe('sanitizeSerializedDockview against dockview-core fromJSON', () => {
       0
     );
   });
+
+  it('migrates a persisted approval-inbox panel to review-queue instead of review-studio', () => {
+    const legacyLayout = {
+      grid: {
+        width: 1280,
+        height: 800,
+        orientation: Orientation.HORIZONTAL,
+        root: {
+          type: 'branch',
+          size: 800,
+          data: [
+            {
+              type: 'leaf',
+              size: 220,
+              data: {
+                id: GROUP_IDS.LEFT,
+                views: [PANEL_IDS.FILE_TREE],
+                activeView: PANEL_IDS.FILE_TREE,
+              },
+            },
+            {
+              type: 'leaf',
+              size: 1060,
+              data: {
+                id: `${EDITOR_GROUP_PREFIX}1`,
+                views: [PANEL_IDS.WELCOME, 'approval-inbox'],
+                activeView: 'approval-inbox',
+              },
+            },
+          ],
+        },
+      },
+      panels: {
+        [PANEL_IDS.FILE_TREE]: {
+          id: PANEL_IDS.FILE_TREE,
+          contentComponent: PANEL_IDS.FILE_TREE,
+          title: 'Files',
+        },
+        [PANEL_IDS.WELCOME]: {
+          id: PANEL_IDS.WELCOME,
+          contentComponent: PANEL_IDS.WELCOME,
+          title: 'Welcome',
+        },
+        'approval-inbox': {
+          id: 'approval-inbox',
+          contentComponent: 'approval-inbox',
+          title: 'Approval Inbox',
+        },
+      },
+      activeGroup: `${EDITOR_GROUP_PREFIX}1`,
+    } as unknown as SerializedDockview;
+
+    const sanitized = sanitizeSerializedDockview(legacyLayout);
+    expect(sanitized).not.toBeNull();
+    expect(sanitized?.panels['approval-inbox']).toBeUndefined();
+    expect(sanitized?.panels[PANEL_IDS.REVIEW_STUDIO]).toBeUndefined();
+
+    const migrated = sanitized?.panels[PANEL_IDS.REVIEW_QUEUE] as
+      | { id?: string; contentComponent?: string; title?: string }
+      | undefined;
+    expect(migrated).toBeDefined();
+    expect(migrated?.id).toBe(PANEL_IDS.REVIEW_QUEUE);
+    expect(migrated?.contentComponent).toBe(PANEL_IDS.REVIEW_QUEUE);
+    // The retired panel's frozen title is dropped so the tab resolves the
+    // successor panel's localized default title at render time.
+    expect(migrated?.title).toBeUndefined();
+
+    const editorLeaf = (
+      sanitized?.grid.root as unknown as {
+        data: Array<{ data: { id: string; views: string[]; activeView?: string } }>;
+      }
+    ).data.find(
+      (node) =>
+        (node as { data?: { id?: string } }).data?.id ===
+        `${EDITOR_GROUP_PREFIX}1`
+    );
+    expect(editorLeaf?.data.views).toContain(PANEL_IDS.REVIEW_QUEUE);
+    expect(editorLeaf?.data.views).not.toContain('approval-inbox');
+    expect(editorLeaf?.data.activeView).toBe(PANEL_IDS.REVIEW_QUEUE);
+
+    const targetApi = createTestDockview();
+    expect(() => targetApi.fromJSON(sanitized!)).not.toThrow();
+    expect(targetApi.getPanel(PANEL_IDS.REVIEW_QUEUE)).toBeDefined();
+    expect(targetApi.getPanel('approval-inbox')).toBeUndefined();
+    expect(targetApi.getPanel(PANEL_IDS.REVIEW_STUDIO)).toBeUndefined();
+  });
+
+  it('drops a duplicated approval-inbox when the layout already carries review-queue', () => {
+    const legacyLayout = {
+      grid: {
+        width: 1280,
+        height: 800,
+        orientation: Orientation.HORIZONTAL,
+        root: {
+          type: 'branch',
+          size: 800,
+          data: [
+            {
+              type: 'leaf',
+              size: 220,
+              data: {
+                id: GROUP_IDS.LEFT,
+                views: [PANEL_IDS.REVIEW_QUEUE],
+                activeView: PANEL_IDS.REVIEW_QUEUE,
+              },
+            },
+            {
+              type: 'leaf',
+              size: 1060,
+              data: {
+                id: `${EDITOR_GROUP_PREFIX}1`,
+                views: [PANEL_IDS.WELCOME, 'approval-inbox'],
+                activeView: PANEL_IDS.WELCOME,
+              },
+            },
+          ],
+        },
+      },
+      panels: {
+        [PANEL_IDS.REVIEW_QUEUE]: {
+          id: PANEL_IDS.REVIEW_QUEUE,
+          contentComponent: PANEL_IDS.REVIEW_QUEUE,
+          title: 'Review Queue',
+        },
+        [PANEL_IDS.WELCOME]: {
+          id: PANEL_IDS.WELCOME,
+          contentComponent: PANEL_IDS.WELCOME,
+          title: 'Welcome',
+        },
+        'approval-inbox': {
+          id: 'approval-inbox',
+          contentComponent: 'approval-inbox',
+          title: 'Approval Inbox',
+        },
+      },
+      activeGroup: `${EDITOR_GROUP_PREFIX}1`,
+    } as unknown as SerializedDockview;
+
+    const sanitized = sanitizeSerializedDockview(legacyLayout);
+    expect(sanitized).not.toBeNull();
+
+    const targetApi = createTestDockview();
+    expect(() => targetApi.fromJSON(sanitized!)).not.toThrow();
+    const queuePanels = targetApi.panels.filter(
+      (panel) => panel.id === PANEL_IDS.REVIEW_QUEUE
+    );
+    expect(queuePanels).toHaveLength(1);
+    expect(targetApi.getPanel('approval-inbox')).toBeUndefined();
+  });
 });
 
 describe('persisted layout migration and rehydration', () => {

@@ -383,6 +383,128 @@ pub fn expand_tilde(path_str: &str) -> std::path::PathBuf {
     PathBuf::from(path_str)
 }
 
+/// Hidden project files that are safe and useful to read from a paired device.
+const VISIBLE_DOT_NAMES: &[&str] = &[
+    ".github",
+    ".vscode",
+    ".claude",
+    ".agents",
+    ".cursor",
+    ".codex",
+    ".dimo-plugin",
+    ".gitignore",
+    ".gitattributes",
+    ".editorconfig",
+    ".prettierrc",
+    ".eslintrc",
+    ".babelrc",
+    ".npmrc",
+    ".yarnrc",
+    ".nvmrc",
+    ".node-version",
+];
+
+/// Names that hold credentials wherever they appear.
+pub fn is_credential_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.ends_with(".pem")
+        || lower.ends_with(".key")
+        || lower.ends_with(".p12")
+        || lower.ends_with(".pfx")
+        || lower.starts_with("id_rsa")
+        || lower.starts_with("id_ed25519")
+        || lower.starts_with("id_ecdsa")
+        || lower == "credentials"
+        || lower == ".netrc"
+}
+
+/// A name a paired device may list and read: never a credential file, and never
+/// a hidden name outside the small allowlist of project config files.
+pub fn is_readable_name(name: &str) -> bool {
+    if is_credential_name(name) {
+        return false;
+    }
+    !name.starts_with('.')
+        || VISIBLE_DOT_NAMES
+            .iter()
+            .any(|allowed| name.starts_with(allowed))
+}
+
+/// Failure of [`resolve_inside`], precise enough for callers to map onto their
+/// own error domain without losing the rejection reason.
+#[derive(Debug)]
+pub enum ResolveInsideError {
+    /// The input is not a plain relative path (absolute, prefixed, or escaping through `..`).
+    InvalidPath,
+    /// A path component names a credential-bearing file; carries the offending component.
+    CredentialFileDenied(String),
+    /// A path component is hidden or otherwise not readable; carries the offending component.
+    UnreadableName(String),
+    /// The root directory itself could not be canonicalized.
+    RootNotFound,
+    /// The joined path does not exist; carries the original relative input.
+    NotFound(String),
+    /// The canonicalized path escapes the root (for example through a symlink).
+    OutsideRoot,
+}
+
+impl std::fmt::Display for ResolveInsideError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidPath => write!(f, "path must be relative"),
+            Self::CredentialFileDenied(name) => {
+                write!(f, "credential file `{name}` is not readable")
+            }
+            Self::UnreadableName(name) => write!(f, "path component `{name}` is not readable"),
+            Self::RootNotFound => write!(f, "root directory does not exist"),
+            Self::NotFound(relative) => write!(f, "path {relative} does not exist"),
+            Self::OutsideRoot => write!(f, "path is outside the root"),
+        }
+    }
+}
+
+impl std::error::Error for ResolveInsideError {}
+
+/// Resolves `relative` below `root`, refusing anything that could escape or expose secrets.
+///
+/// Every component must be a plain readable name (`.` is tolerated); the canonicalized
+/// result must exist and stay inside the canonicalized root, so neither `..` nor a
+/// symlink can leave the workspace. An empty `relative` resolves to the root itself.
+pub fn resolve_inside(root: &Path, relative: &str) -> Result<PathBuf, ResolveInsideError> {
+    let relative_path = Path::new(relative);
+    validate_readable_relative_path(relative_path)?;
+    let root = root.canonicalize().map_err(|_| ResolveInsideError::RootNotFound)?;
+    let resolved = root
+        .join(relative_path)
+        .canonicalize()
+        .map_err(|_| ResolveInsideError::NotFound(relative.to_string()))?;
+    let resolved_relative = resolved
+        .strip_prefix(&root)
+        .map_err(|_| ResolveInsideError::OutsideRoot)?;
+    validate_readable_relative_path(resolved_relative)?;
+    Ok(resolved)
+}
+
+/// Applies the workspace file-name policy even to paths which exist only in Git.
+pub fn validate_readable_relative_path(relative_path: &Path) -> Result<(), ResolveInsideError> {
+    for component in relative_path.components() {
+        match component {
+            std::path::Component::Normal(name) => {
+                let name = name.to_string_lossy();
+                if is_credential_name(&name) {
+                    return Err(ResolveInsideError::CredentialFileDenied(name.into_owned()));
+                }
+                if !is_readable_name(&name) {
+                    return Err(ResolveInsideError::UnreadableName(name.into_owned()));
+                }
+            }
+            std::path::Component::CurDir => {}
+            _ => return Err(ResolveInsideError::InvalidPath),
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -684,5 +806,140 @@ mod tests {
             .as_deref(),
             Some("/tmp/.tmpABC/Roaming/dimo/dimo/data/plugins/runtimes/dimo.browser")
         );
+    }
+
+    fn readable_workspace() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir_all(dir.path().join("src/nested")).unwrap();
+        std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+        std::fs::create_dir_all(dir.path().join(".ssh")).unwrap();
+        std::fs::write(dir.path().join("README.md"), "# hello\n").unwrap();
+        std::fs::write(dir.path().join("src/main.rs"), "fn main() {}\n").unwrap();
+        std::fs::write(dir.path().join(".env"), "SECRET=1\n").unwrap();
+        std::fs::write(dir.path().join(".gitignore"), "target\n").unwrap();
+        std::fs::write(dir.path().join(".ssh/id_rsa"), "key").unwrap();
+        std::fs::write(dir.path().join("server.pem"), "key").unwrap();
+        dir
+    }
+
+    #[test]
+    fn resolve_inside_resolves_plain_and_allowlisted_paths() {
+        let dir = readable_workspace();
+        let root = dir.path().canonicalize().unwrap();
+        assert_eq!(resolve_inside(dir.path(), "").unwrap(), root);
+        assert_eq!(
+            resolve_inside(dir.path(), "src/main.rs").unwrap(),
+            root.join("src").join("main.rs")
+        );
+        // A leading `./` is tolerated; the components iterator keeps it as `CurDir`.
+        assert_eq!(
+            resolve_inside(dir.path(), "./src/main.rs").unwrap(),
+            root.join("src").join("main.rs")
+        );
+        // `.gitignore` is on the project-config allowlist even though it is hidden.
+        assert_eq!(
+            resolve_inside(dir.path(), ".gitignore").unwrap(),
+            root.join(".gitignore")
+        );
+    }
+
+    #[test]
+    fn resolve_inside_rejects_traversal_and_absolute_paths() {
+        let dir = readable_workspace();
+        assert!(matches!(
+            resolve_inside(dir.path(), "../outside"),
+            Err(ResolveInsideError::InvalidPath)
+        ));
+        assert!(matches!(
+            resolve_inside(dir.path(), "src/../../outside"),
+            Err(ResolveInsideError::InvalidPath)
+        ));
+        // Even a `..` that would technically stay inside the root is rejected:
+        // resolution is component-strict, not just canonicalization-strict.
+        assert!(matches!(
+            resolve_inside(dir.path(), "src/../README.md"),
+            Err(ResolveInsideError::InvalidPath)
+        ));
+        assert!(matches!(
+            resolve_inside(dir.path(), "/etc/passwd"),
+            Err(ResolveInsideError::InvalidPath)
+        ));
+    }
+
+    #[test]
+    fn resolve_inside_rejects_credential_files_and_hidden_names() {
+        let dir = readable_workspace();
+        std::fs::write(dir.path().join("src/id_rsa"), "key").unwrap();
+        assert!(matches!(
+            resolve_inside(dir.path(), "server.pem"),
+            Err(ResolveInsideError::CredentialFileDenied(name)) if name == "server.pem"
+        ));
+        assert!(matches!(
+            resolve_inside(dir.path(), "src/id_rsa"),
+            Err(ResolveInsideError::CredentialFileDenied(name)) if name == "id_rsa"
+        ));
+        // Components are validated in order: the hidden `.ssh` directory is
+        // rejected before the credential file nested inside it is even reached.
+        assert!(matches!(
+            resolve_inside(dir.path(), ".ssh/id_rsa"),
+            Err(ResolveInsideError::UnreadableName(name)) if name == ".ssh"
+        ));
+        assert!(matches!(
+            resolve_inside(dir.path(), ".env"),
+            Err(ResolveInsideError::UnreadableName(name)) if name == ".env"
+        ));
+        assert!(matches!(
+            resolve_inside(dir.path(), ".git"),
+            Err(ResolveInsideError::UnreadableName(name)) if name == ".git"
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolve_inside_rejects_symlink_escape() {
+        let dir = readable_workspace();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("secret.txt"), "x").unwrap();
+        std::os::unix::fs::symlink(outside.path(), dir.path().join("link")).unwrap();
+        assert!(matches!(
+            resolve_inside(dir.path(), "link/secret.txt"),
+            Err(ResolveInsideError::OutsideRoot)
+        ));
+        // A symlink that stays inside the root remains resolvable.
+        std::os::unix::fs::symlink(dir.path().join("src"), dir.path().join("inner")).unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        assert_eq!(
+            resolve_inside(dir.path(), "inner/main.rs").unwrap(),
+            root.join("src").join("main.rs")
+        );
+    }
+
+    #[test]
+    fn resolve_inside_reports_missing_paths_and_missing_roots() {
+        let dir = readable_workspace();
+        assert!(matches!(
+            resolve_inside(dir.path(), "src/does-not-exist.rs"),
+            Err(ResolveInsideError::NotFound(relative)) if relative == "src/does-not-exist.rs"
+        ));
+        let missing_root = dir.path().join("no-such-root");
+        assert!(matches!(
+            resolve_inside(&missing_root, "README.md"),
+            Err(ResolveInsideError::RootNotFound)
+        ));
+    }
+
+    #[test]
+    fn readable_name_policy_matches_credentials_and_dotfiles() {
+        assert!(is_readable_name("README.md"));
+        assert!(is_readable_name(".gitignore"));
+        assert!(is_readable_name(".github"));
+        assert!(!is_readable_name(".env"));
+        assert!(!is_readable_name(".git"));
+        assert!(!is_readable_name("server.pem"));
+        assert!(!is_readable_name("id_ed25519"));
+        assert!(!is_readable_name(".netrc"));
+        assert!(is_credential_name("server.P12"));
+        assert!(is_credential_name("credentials"));
+        assert!(!is_credential_name("keyboard.toml"));
     }
 }

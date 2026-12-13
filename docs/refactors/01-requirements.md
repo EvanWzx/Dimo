@@ -4,22 +4,9 @@
 
 ---
 
-## 1. 背景痛点：为什么现有形态“用起来很怪”
+## 1. 背景痛点：为什么原有形态“用起来很怪”
 
-以真实业务场景「组建 `quant-analysis` 多模型研发团队」为例，当前 Dimo 的配置与运行机制暴露出 4 类结构性痛点：
-
-1. **范式模板与项目私有知识硬耦合**：
-   当前 `Bot` 只有单段 `persona_prompt`（见 `crates/conversations/src/collaboration/prompt.rs`）。为了约束量化项目纪律，用户被迫把“通用研发方法论”与“`quant-analysis` 专属红线、绝对路径、跨仓隔离要求”写死在同一段文本里，导致团队完全无法复用到新项目，也无法沉淀为 Flow Markets 模板。
-2. **只读角色缺乏硬权限锁**：
-   当前 `collaboration_members.write_access` 仅支持 `write_isolated` 与 `write_serialized`，没有 `read_only`（见 `crates/db/migrations/20261024060000_collaboration_member_write_access.sql`）。架构师与独立审查官的“只读边界”仅靠 Prompt 软约束，底层仍可配置 `yolo` 或默认写模式。
-3. **算力引擎与岗位角色死绑定**：
-   `Bot` 直接硬编码单一 `agent_id + model`（如 `devin` + 具体模型名），无法按时段切换主备、无法撞额度墙自动切备，也导致未来导入市场模板时因本机 CLI 环境不同而直接失效。
-4. **Session 看板错位，缺少老板视角的总控台**：
-   当前 `KanbanSessionHub` 的 `todo / inprogress / inreview / done`（见 `frontend/src/components/kanban/session-hub/utils.ts`）直接以**底层技术会话**为单位分列——其中 `inreview / todo / done` 看起来像老板的待审批任务单，却缺乏：
-   - 业务阶段语义（哪个 `DeskStage`、是否卡在人工审批闸门 `UserGate`）；
-   - 多 `Bot` 并发认领与协作归属视图；
-   - 用量与成本账本（哪个 `Agent` / 模型烧了多少 Token、额度与耗时）；
-   - 团队产出聚合视图（集中审阅 `Collection` / `Artifact` / ADR / Diff 并一键拍板，而不是翻几十段聊天记录）。
+以真实业务场景「组建 `quant-analysis` 多模型研发团队」为例，立项时诊断出 4 类结构性痛点：① 范式模板与项目私有知识硬耦合（单段 `persona_prompt` 混写通用方法论与项目私有红线）；② 只读角色缺乏硬权限锁（`write_access` 无 `read_only`，只读边界仅靠 Prompt 软约束）；③ 算力引擎与岗位角色死绑定（无法按时段主备与撞额度切备）；④ Session 看板错位、缺少老板视角的总控台（缺业务阶段语义、多 `Bot` 协作归属、成本账本与产出聚合审阅）。其中痛点 ①② 已在 `I1`–`I2` 收口（`write_access = read_only` 硬锁、`ProjectContext` 隔离盒与 5 层确定性上下文装配）；痛点 ④ 的业务阶段语义与多 `Bot` 协作归属已在 `I4`–`I6` 落地，产出聚合审阅（`I8` 审阅台）与成本账本审计（`I10`）仍为目标态；痛点 ③（`EngineProfile` 算力路由）随 `I10` 演进，同样为目标态（各轮次状态见 [`04-iteration-plan.md`](04-iteration-plan.md)）。
 
 ---
 
@@ -42,7 +29,7 @@
 
 ---
 
-## 3. 用户使用场景与主链路（`U1..U9`）
+## 3. 用户使用场景与主链路（`U1..U10`）
 
 > 本编号表与 [`00-vision.md`](00-vision.md) 第 5 节及 [`03-architecture.md`](03-architecture.md) 架构全景图左列严格一一对应。
 
@@ -50,13 +37,14 @@
 | :--- | :--- | :--- | :--- |
 | **`U1`** | **`Agent`、隔离队列、`EngineProfile` 与 L2 `AssetPackage` 配置** | 在 `Workspace` 左侧配置区打开 Free Tabs，注册本地 CLI/ACP 或只读 `api_advisor`、配置逻辑算力档位与并发上限、浏览/导入/脱敏导出 5 类 L2 `AssetPackage`。 | L1 算力层、L2 资产层、`Workspace` Free Tabs |
 | **`U2`** | **全局悬浮 `Master` 唤起/收回与对话式建项组队** | 在任意工作面点击或拖拽悬浮机器人图标（沿用自定义 Logo/Avatar 能力）展开/收回 `Master` 聊天窗；向 `Master` 下达新项目目标后，经结构化提案确认卡一键实例化 `Project + ProjectContext + DeskStage + Bots` 或热换装。 | 全局悬浮 `Master`、L2 → L3、`ProjectContext` |
-| **`U3`** | **`Workspace` 跨项目待审批与待归档工作台 + 一键跳 `Offices`** | 老板进入 `Workspace`（纯 Free Tabs）先看全公司待我 `Approve` 与待归档的单子；光看单子不清上下文时，一键跳转到 `Offices` 对应项目并聚焦高亮所属 `Desk` 与甘特行。 | L4 `Workspace`、`WorkItem`、`Workspace ↔ Offices` 跳转 |
-| **`U4`** | **`Offices` 左侧选项目巡检全息沙盘（画布 + 甘特图）** | 在 `Offices` 左侧多项目导航切换项目，上半区看无限画布（Desk DAG + Loop 拓扑与交付物），下半区看可拖拽调比例、可一键收起/展开的多业务实例行级甘特图。 | L4 `Offices`、`DeskRun`、`DeskStage`、`WorkItem` |
+| **`U3`** | **`Workspace` 左栏审阅队列 + 一键跳 `Offices`** | 老板进入 `Workspace`，在左栏「审阅队列」（形态类似会话列表，分「待我审阅 / 已打回 · 等待重交 / 待归档」）看全公司有哪些单子等自己决策，点一条即在主区打开审阅台（见 `U6`）；光看单子不清上下文时，一键跳转到 `Offices` 对应项目并聚焦高亮所属 `Desk` 与甘特行。（`I7` 提供聚合与跳转，`I8` 重做为队列形态） | L4 `Workspace`、`WorkItem`、`Workspace ↔ Offices` 跳转 |
+| **`U4`** | **`Offices` 左侧选项目巡检全息沙盘（画布 + 甘特图）** | 在 `Offices` 左侧多项目导航切换项目，上半区看无限画布（Desk DAG + Loop 拓扑与交付物），下半区看可拖拽调比例、可一键收起/展开的多业务实例行级甘特图。 | L4 `Offices`、`Work`、`DeskStage`、`WorkItem` |
 | **`U5`** | **点击 `Desk` 弹多 `Bot` 群聊工作窗并实时干预** | 在 `Offices` 点击画布或甘特中的任意 `Desk` 节点，弹出可缩小/可收起的多 `Bot` 群聊浮动窗（复用 `GroupSpace`），查看讨论进度、问 `Master` 或 `@单个 Bot` 实时纠偏。 | L3/L4 `GroupSpace`、`OfficeFloatingWindowHost` |
-| **`U6`** | **点击交付物弹审阅窗 + 联动全局 `Master` 查证后拍板** | 点击画布或甘特中的交付物（文件夹/报告/Diff），在审阅窗查看明细；有疑问时一键带入交付物上下文唤起全局 `Master`，由 `Master` 后台只读调阅产出该交付物的 Desk 与 Bot 记录后回答，随后在窗内点击 `Approve` 放行或打回修改。 | L4 交付物审阅窗、全局悬浮 `Master` 溯源工具、`UserGate` |
+| **`U6`** | **审阅台逐处审阅交付物 + 联动全局 `Master` 查证后拍板** | 在审阅台像看代码修改处一样看员工改了哪里：文本 / 代码按 hunk 逐处展示，上下按钮在多处修改间跳转；对每处修改（文本行区间或图片任意区域）写批注；右键某处「问 Master」带入文件与位置，由 `Master` 后台只读调阅产出记录后回答「为什么这么改」；图片可画圈（矩形 / 椭圆 / 手绘 / 箭头）并写调整批注。`Offices` 画布 / 甘特中点击交付物也进入同一审阅台。 | L4 审阅台（`06-review-studio.md`）、全局悬浮 `Master` 溯源工具、`UserGate` |
 | **`U7`** | **`Offices` 无限画布在线编辑工作流 & 就地浮动设定窗** | 发现工作流范式不够好时，直接在 `Offices` 上半区无限画布增删 `Desk`、连单线或反馈 Loop 边、新建或拉入 `Bot`；查看/调整 `Bot / Agent / Skill / MCP` 设定时在 `Offices` 内以可最小化/可收起的轻量浮窗打开。 | L3/L4 `Offices` Canvas 编辑器、单组件双容器浮窗 |
-| **`U8`** | **`Kanban` 跨项目成本审计与 `Agent` 使用风险审计** | 切到顶栏 `看板 (Kanban)`，按 `Project → DeskRun → DeskStage → WorkItem → Bot → Agent` 诚实钻取 `UsageLedger` 成本/Token/耗时，并审计 `read_only` 越权拦截、限流切备告警与异常消耗。 | L1/L4 `Kanban`、`UsageLedger`、`EngineProfile` |
+| **`U8`** | **`Kanban` 跨项目成本审计与 `Agent` 使用风险审计** | 切到顶栏 `看板 (Kanban)`，按 `Project → Work → DeskStage → WorkItem → Bot → Agent` 诚实钻取 `UsageLedger` 成本/Token/耗时，并审计 `read_only` 越权拦截、限流切备告警与异常消耗。 | L1/L4 `Kanban`、`UsageLedger`、`EngineProfile` |
 | **`U9`** | **项目结案双通道复盘与 `UserGate` 脱敏回流** | 任务或里程碑结束时输出两类沉淀提案：① `project_private` → 写入本项目 `ProjectContext` 或 `GroupSpace` 记忆（严格隔离）；② `market_candidate` → 经 `ExportSanitizer` 脱敏扫描并过 `UserGate` 批准后递增 SemVer 回流 L2 `AssetPackage`。 | L3 → L2、`ExportSanitizer`、`UserGate` |
+| **`U10`** | **打回发令：带结构化批注打回 `Desk` / `Bot`（完善 / 重做）** | 批注完毕后，老板在审阅台底部选择：`Approve`、归档，或「打回修改」——选发给 `Desk` 群聊全员或指定 `Bot`，选「完善」或「重做」并写指令；系统把全部批注（含文本位置、图片区域的像素与归一化坐标、标注图与裁剪图）整理成结构化反馈投递给目标，`Bot` 重交后条目回到「待我审阅」进入下一轮。 | L4 审阅台、`ReviewAnnotation`、`ReviewSubmission`、`Desk` `GroupSpace` |
 
 ---
 

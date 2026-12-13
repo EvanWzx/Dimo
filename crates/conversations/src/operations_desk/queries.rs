@@ -293,7 +293,7 @@ async fn load_project_work_items_filtered(
                     legacy_session_id, approval_note, created_by, created_at, updated_at
              FROM work_items
              WHERE project_id = ?
-               AND (status = 'pending_approval' OR (? = 1 AND status = 'completed'))
+               AND (status IN ('pending_approval', 'changes_requested') OR (? = 1 AND status = 'completed'))
              ORDER BY updated_at DESC",
         )
         .bind(project_id)
@@ -371,7 +371,9 @@ async fn load_project_work_items_filtered(
 
     if let Ok(project_uuid) = Uuid::parse_str(project_id) {
         let legacy_rows: Vec<LegacySessionProjectionRow> =
-            if let Some(include_completed) = inbox_include_completed {
+            if inbox_include_completed.is_some() {
+                // Inbox projection (I8): legacy `done` sessions no longer enter the
+                // archive group — it lists materialized `work_items` rows only.
                 sqlx::query_as(
                     "SELECT DISTINCT
                     s.id AS id,
@@ -387,12 +389,11 @@ async fn load_project_work_items_filtered(
                  LEFT JOIN tasks t ON t.id = w.task_id
                  WHERE (w.project_id = ? OR t.project_id = ?)
                    AND s.deleted_at IS NULL
-                   AND (s.status = 'inreview' OR (? = 1 AND s.status = 'done'))
+                   AND s.status = 'inreview'
                  ORDER BY s.updated_at DESC",
                 )
                 .bind(project_uuid)
                 .bind(project_uuid)
-                .bind(i32::from(include_completed))
                 .fetch_all(read_pool)
                 .await
                 .map_err(db_err)?
@@ -771,10 +772,13 @@ async fn load_available_bots(
 }
 
 fn inbox_status_urgency_rank(status: WorkItemStatus) -> u8 {
+    // Review queue group order (06 §6): pending approval first, then the rework
+    // group, then the archive candidates.
     match status {
         WorkItemStatus::PendingApproval => 0,
-        WorkItemStatus::Completed => 1,
-        _ => 2,
+        WorkItemStatus::ChangesRequested => 1,
+        WorkItemStatus::Completed => 2,
+        _ => 3,
     }
 }
 
@@ -827,7 +831,7 @@ pub(super) async fn load_cross_project_inbox(
     let candidate_work_item_projects: Vec<String> = sqlx::query_scalar(
         "SELECT DISTINCT project_id
          FROM work_items
-         WHERE status = 'pending_approval'
+         WHERE status IN ('pending_approval', 'changes_requested')
             OR (? = 1 AND status = 'completed')",
     )
     .bind(i32::from(include_completed))
@@ -835,6 +839,8 @@ pub(super) async fn load_cross_project_inbox(
     .await
     .map_err(db_err)?;
 
+    // Legacy virtual rows only ever project `inreview` sessions (pending approval);
+    // legacy `done` sessions no longer enter the archive group (I8, 06 §6).
     let candidate_legacy_projects: Vec<Uuid> = sqlx::query_scalar(
         "SELECT DISTINCT project_id FROM (
             SELECT w.project_id AS project_id
@@ -842,7 +848,7 @@ pub(super) async fn load_cross_project_inbox(
             JOIN workspaces w ON w.id = s.workspace_id
             WHERE s.deleted_at IS NULL
               AND w.project_id IS NOT NULL
-              AND (s.status = 'inreview' OR (? = 1 AND s.status = 'done'))
+              AND s.status = 'inreview'
             UNION
             SELECT t.project_id AS project_id
             FROM sessions s
@@ -850,11 +856,9 @@ pub(super) async fn load_cross_project_inbox(
             JOIN tasks t ON t.id = w.task_id
             WHERE s.deleted_at IS NULL
               AND t.project_id IS NOT NULL
-              AND (s.status = 'inreview' OR (? = 1 AND s.status = 'done'))
+              AND s.status = 'inreview'
         )",
     )
-    .bind(i32::from(include_completed))
-    .bind(i32::from(include_completed))
     .fetch_all(read_pool)
     .await
     .map_err(db_err)?;
@@ -897,6 +901,7 @@ pub(super) async fn load_cross_project_inbox(
     }
 
     let mut inbox_items: Vec<OperationsDeskInboxItem> = Vec::new();
+    let mut metric_work_item_ids: Vec<String> = Vec::new();
     let mut bots_by_project: BTreeMap<String, Vec<OperationsDeskBotSummary>> = BTreeMap::new();
     for project_id in sorted_project_ids {
         let Some(project_name) = project_names.get(&project_id).cloned() else {
@@ -961,6 +966,17 @@ pub(super) async fn load_cross_project_inbox(
                 .map(|(stage_key, name)| (Some(stage_key.clone()), Some(name.clone())))
                 .unwrap_or((None, None));
 
+            // `file_count` honestly reports the registered deliverable count for
+            // materialized work items and stays `None` for legacy virtual rows —
+            // a virtual row never fabricates a zero (plan §7.2 item 2).
+            let file_count = if work_item.is_legacy_projected {
+                None
+            } else {
+                Some(work_item.artifact_summary.total_count)
+            };
+            if !work_item.is_legacy_projected {
+                metric_work_item_ids.push(work_item.id.clone());
+            }
             inbox_items.push(OperationsDeskInboxItem {
                 work_item,
                 project_name: project_name.clone(),
@@ -968,7 +984,20 @@ pub(super) async fn load_cross_project_inbox(
                 work_title,
                 desk_stage_key,
                 desk_stage_name,
+                open_annotation_count: 0,
+                file_count,
+                current_review_round: 1,
             });
+        }
+    }
+
+    // One batched metrics aggregate for the whole inbox — never a per-row query.
+    let review_metrics =
+        super::review::load_inbox_review_metrics(read_pool, &metric_work_item_ids).await?;
+    for entry in inbox_items.iter_mut() {
+        if let Some((open_count, current_round)) = review_metrics.get(&entry.work_item.id) {
+            entry.open_annotation_count = *open_count;
+            entry.current_review_round = *current_round;
         }
     }
 
@@ -1005,12 +1034,17 @@ pub(super) async fn load_cross_project_inbox(
         .map(|entry| entry.work_item.artifact_summary.pending_count)
         .sum();
     let total_count = inbox_items.len() as u32;
+    let changes_requested_count = inbox_items
+        .iter()
+        .filter(|entry| entry.work_item.status == WorkItemStatus::ChangesRequested)
+        .count() as u32;
 
     Ok(OperationsDeskInboxResponse {
         pending_approval_count,
         completed_count,
         pending_artifact_count,
         total_count,
+        changes_requested_count,
         items: inbox_items,
         bots_by_project,
     })

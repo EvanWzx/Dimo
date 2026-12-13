@@ -42,7 +42,7 @@
 
 ---
 
-## 3. 确需新增的目标态术语（仅 8 个，填补语义空白或消除歧义）
+## 3. 确需新增的目标态术语（按下表逐行登记，填补语义空白或消除歧义）
 
 仅当既有术语**不存在**或**直接复用会产生严重业务歧义**时，引入以下最小新增词表：
 
@@ -52,12 +52,15 @@
 | **`AssetPackage`** | L2 | 资产包 | Asset Package | `AssetPackage` | `asset_packages` / `asset_package_id` | `asset.*` | 既有 `Dimo Plugin Package` 是全信任可执行代码包、`Skill` 仅是单兵指令，缺轻量的声明式 Flow/Domain/Role/Skill/MCP 市场包统一容器 | 笼统把 L2 资产都叫 `Skill` 或 `Template` |
 | **`FlowBlueprint`** | L2 | 流程范式 | Flow Blueprint | `FlowBlueprint` | `asset_packages (kind='flow_blueprint')` | `asset.flow.*` | 既有 `WorkflowDefinition` 是已发布的不可变运行 DAG；本词专指含 Desk 拓扑、Role 槽位与门禁的可流通市场范式 | `WorkflowTemplate`, `TeamTemplate`, `PipelinePreset` |
 | **`DomainPack`** | L2 | 领域包 | Domain Pack | `DomainPack` | `asset_packages (kind='domain_pack')` | `asset.domain.*` | 既有系统无此概念；专指可叠加在通用流程上的领域增强包（附加 `Role` + 领域 `Skill` + `MCP` 只读标签） | `KnowledgePack`, `BusinessPlugin`, `DomainSkill` |
-| **`ProjectContext`** | L3 | 项目专属知识 | Project Context | `ProjectContext` | `project_contexts` / `project_id` | `project.context.*` | 既有 `MEMORY.md` 是动态对话记忆、`Workspace` 是代码目录；本词专指开工前静态挂载且导出必剥离的私有红线与知识入口 | `ProjectMemory`, `GlobalPrompt`, `RepoRules` |
+| **`ProjectContext`** | L3 | 项目专属知识 | Project Context | `ProjectContext` | `project_contexts` / `project_id` | `collaboration_call`（`collaboration.projectContext.*` 方法面） | 既有 `MEMORY.md` 是动态对话记忆、`Workspace` 是代码目录；本词专指开工前静态挂载且导出必剥离的私有红线与知识入口 | `ProjectMemory`, `GlobalPrompt`, `RepoRules` |
 | **`Department`** | L3 | 职能分组 | Department | `Department` | `collaboration_members.department` | — | 既有 `Team` 与 `ContactGroup` 在旧协作设置中语意重叠；本词明确表达项目内 `Bot` 的职能分类（产品/架构/研发/审查测试/投研等） | `Team`, `ContactGroup`, `Category` |
 | **`DeskStage`** | L3 | 阶段工位（Desk） | Desk Stage | `DeskStage` | `desk_stages` | `ops_desk.topology.*` | 既有 `Workflow` 步骤粒度偏技术节点；本词代表面向业务协作的宏观工位（内部可并发多 `Bot`，出口卡 `UserGate`） | `Lane`, `Phase`, `Column`, `StepGroup` |
 | **`Work`** | L3/L4 | 工作（Work） | Work | `Work`, `WorkGanttRow`, `WorkStatus` | `works`（`id`, `project_id`, `title`, `flow_blueprint_ref`），`work_items.work_id` | `ops_desk.work.*` | 既有底层 `tasks` 表是面向单个底层 `Agent` 的原子工作区任务；老板在 `Offices` 发起的一整项业务工作（如「公司 A 量化分析」，甘特图一整行）需独立命名 `Work`，支持手动新建选项目或由 `Master` 在 `Talk` 中代建 | `BusinessRun`, `DeskRun`, `Job`, `PipelineRun` |
 | **`Talk`** | L4 | 对话（Talk） | Talk | `Talk`, `TalkWorkLink` | `talk_work_links`（多对多关联 `talk_id` ↔ `work_id`，底层承载复用 `collaboration_spaces` / `collaboration_threads`） | `talk.*` / `collaboration.*` | **专指「老板与 Dimo（`Master` 或 `Desk` 群聊）之间的人机对话」**，与底层具体 `Agent` 的执行 `Session`（`agent_session_id`）彻底物理分离；老板可在多个 `Talk` 里追问同一项 `Work` | 将人机 `Talk` 混称为底层 `Agent Session` |
 | **`WorkItem`** & **`Offices`（`OperationsDesk`）** | L4 | 子任务 / 办公室（总控台） | Task (`WorkItem`) / Offices (`OperationsDesk`) | `WorkItem`, `OperationsDesk`, `UsageLedger` | `work_items`（`work_id`, `desk_stage_id`）, `work_item_assignments`（`agent_task_id`, `agent_session_id`, `workspace_id`）, `work_item_artifacts`, `usage_ledger_entries` | `ops_desk.*`, `project.archive / restore / duplicate`, `ledger.*` | 一项 `Work` 拆到各 `Desk` 分派给 `Bot` 认领与交付的具体子任务；执行时向下关联底层 `tasks`（`agent_task_id`）与具体 `Agent` 执行会话（`agent_session_id`），绝不混挂到人机 `Talk` 上 | `Ticket`, `BossBoard`, `KanbanSession`, `TodoItem`, `ResourceLedger` |
+| **`ReviewAnnotation`** | L4 | 审阅批注 | Review Annotation | `ReviewAnnotation`, `ReviewAnnotationAnchorKind`, `ReviewAnnotationState`, `ReviewShape`, `ReviewSide` | `review_annotations`（`work_item_id`, `artifact_id`, `review_round`, `anchor_kind`, `anchor_json`, `body`, `state`, `submission_id`） | `ops_desk.review_annotation.*` | 既有前端 `ReviewComment`（`contexts/ReviewProvider.tsx`）仅是内存态的代码行评论，承载不了持久化、图片区域锚点与多轮审阅；本词专指老板在审阅台对交付物某处（文本行区间 / 图片区域 / 整个交付物）写下的、随 `WorkItem` 持久化的批注 | `Feedback`, `Markup`, `ReviewNote`, `Critique` |
+| **`ReviewImageRegion`** | L4 | 图片圈选 | Review Image Region | `ReviewImageRegion`, `ReviewImageRegionMutation` | `review_image_regions` 与 `review_image_region_links` | `ops_desk.review.image_region` | 圈选拥有独立 ID、几何和版本，归属于一张图片及一次审阅轮。圈选和笔记通过多对多关系关联 | — |
+| **`ReviewSubmission`** | L4 | 审阅提交 | Review Submission | `ReviewSubmission`, `ReviewDecision`, `ReworkMode`, `ReviewTargetKind`, `ReviewAttachmentKind`, `ReviewBaseLabel`, `ReviewFileSnapshot`, `ReviewFileKind` | `review_submissions`（`work_item_id`, `review_round`, `decision`, `rework_mode`, `target_kind`, `target_member_id`, `target_conversation_id`, `instruction`, `payload_markdown`, 投递状态）；同轮文件快照表 `review_file_snapshots` | `ops_desk.review.*` | 既有 `ops_desk.artifact.review` 只改 `approval_state` 与一条留言，不记录「第几轮、发给谁、完善还是重做、发了什么批注」；本词是每一轮审阅决策的不可变账本行 | `Verdict`, `ReviewResult`, `Feedback` |
 
 ---
 
@@ -73,14 +76,14 @@
 - `mcp_pack` — MCP 工具与权限标签组
 
 ### 4.2 `WriteAccess`（演进既有 `collaboration_members.write_access`）
-- `read_only` — **（目标态新增）** 强制只读：禁止写工具与写 Worktree，锁定只读 MCP / `api_advisor` / ACP `ask|plan`
+- `read_only` — **（已落地 `I1`）** 强制只读：禁止写工具与写 Worktree，锁定只读 MCP / `api_advisor` / ACP `ask|plan`
 - `write_isolated` — （已生效）独立 Worktree 写入
 - `write_serialized` — （已生效）租约串行写入共享工作区
 
-### 4.3 `Department`（项目内 `Bot` 职能分组，目标态）
+### 4.3 `Department`（项目内 `Bot` 职能分组，已落地 `I2`）
 - `management` | `product` | `architecture` | `engineering` | `review_qa` | `research` | `operations` | `custom`
 
-### 4.4 `WorkItemStatus`（`OperationsDesk` 任务与审批状态，目标态）
+### 4.4 `WorkItemStatus`（`OperationsDesk` 任务与审批状态，已落地 `I4`）
 
 | `WorkItemStatus`（权威） | 中文 UI | English UI | 语义 | 兼容映射自旧 `SessionStatus` |
 | :--- | :--- | :--- | :--- | :--- |
@@ -93,12 +96,26 @@
 
 > **兼容规则**：底层单会话仍保留既有 `SessionStatus`（`todo/inprogress/inreview/done/archived`）以免破坏现有会话列表与历史数据；新建 `OperationsDesk` 看板与审批队列统一消费 `WorkItemStatus`。
 
-### 4.5 `DeskStageStatus`（阶段泳道状态，目标态）
+### 4.5 `DeskStageStatus`（阶段泳道状态，已落地 `I5`）
 - `pending` | `active` | `waiting_gate` | `completed` | `blocked`
 
 ### 4.6 `PromotionScope`（结案复盘分流目标，目标态）
 - `project_private` — 沉淀至本项目 `ProjectContext` 或 `GroupSpace` 记忆（绝不导出）
 - `market_candidate` — 经脱敏扫描生成 L2 `AssetPackage` 更新提案，待 `UserGate` 审批入库
+
+### 4.7 审阅枚举（`I8` 审阅台，目标态）
+- `ReviewDecision` — `approve` | `request_changes` | `archive`
+- `ReworkMode` — `refine`（在现有成果上完善）| `redo`（推倒重做），仅 `request_changes` 时有值
+- `ReviewAnnotationAnchorKind` — `artifact`（整个交付物）| `text_range`（文本行区间）| `image_region`（图片区域）
+- `ReviewAnnotationState` — `open` | `resolved` | `sent`（已随某次 `ReviewSubmission` 发出）
+- `ReviewTargetKind` — `desk`（`Desk` 群聊全员）| `bot`（指定 `Bot`）| `conversation`（legacy 直投原会话）
+- `ReviewBaseLabel` — `last_review`（上一轮快照）| `branch_base`（与 Diffs 面板同一基线）| `empty`（新文件）
+- `ReviewFileKind` — `text` | `image` | `binary`
+- `ReviewShape` — `rect` | `ellipse` | `freehand` | `arrow`
+- `ReviewSide` — `old` | `new`
+- `ReviewAttachmentKind` — `overview`（全图标注）| `crop`（区域裁剪）
+
+> **UI 文案登记**：`request_changes` 统一称 **「打回修改」**（沿用既有 `workItemMeta.ts` 文案，严禁使用「发回修改」）；`approve`=批准，`archive`=归档，`refine`=完善，`redo`=重做。
 
 ---
 
@@ -117,7 +134,7 @@
 | **SQLite** | 全小写 `snake_case`，复数表名，外键 `<singular>_id` | `work_items`, `member_id`, `write_access` | `WorkItem`, `botId`, `isReadOnly` |
 | **Rust** | 模块 `snake_case`，类型 `PascalCase`，跨端 DTO 必带 `#[derive(TS)]` | `struct WorkItem`, `enum WriteAccess`, `mod operations_desk` | 同模块混用 `Ticket` 与 `WorkItem` |
 | **TypeScript** | 类型消费 `shared/types.ts`，组件 `PascalCase`，Hook `use<Domain><Action>` | `OperationsDeskPage.tsx`, `useWorkItems.ts`, `WorkItemStatus` | `BossBoard.tsx`, 手写重复 enum |
-| **Host Command** | `<domain>.<entity>.<verb>` 全小写点分 | `ops_desk.work_item.approve`, `asset.package.export` | `approveSession`, `exportTemplate` |
+| **Host Command** | `<domain>.<entity>.<verb>` 全小写点分 | `ops_desk.work_item.transition`, `asset.package.export` | `approveSession`, `exportTemplate` |
 | **MCP Tool** | 全小写 `snake_case`，与 `Dimo-superagent-mcp` 风格一致 | `ops_list_work_items`, `project_instantiate`, `manage_bot` | `createTeamBot`, `deployAgent` |
 
 ---
@@ -130,3 +147,4 @@
 4. 是否把 `FlowBlueprint` 或 `DomainPack` 笼统写成了 `Skill`？
 5. 是否严格复用 `write_access = 'read_only'`，未新增 `is_readonly` 布尔字段？
 6. `OperationsDesk` 代码是否统一使用 `WorkItem` / `WorkItemStatus` / `UsageLedger`，未混造 `Ticket` / `BossCard` / `ResourceLedger`？
+7. 审阅相关代码是否统一使用 `ReviewAnnotation` / `ReviewSubmission` / `ReviewDecision`，未混造 `Feedback` / `Markup` / `ReviewNote` / `Critique` / `Verdict`？

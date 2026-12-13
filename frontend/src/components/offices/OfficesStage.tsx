@@ -24,7 +24,7 @@ import {
   Sparkles,
   Users,
 } from 'lucide-react';
-import type { Project, WorkItemArtifactView } from 'shared/types';
+import type { Project, WorkItemView } from 'shared/types';
 import {
   useAppContextMenu,
   type ProductContextMenuItem,
@@ -47,8 +47,8 @@ import { cn } from '@/lib/utils';
 import { useFloatingMasterStore } from '@/stores/useFloatingMasterStore';
 import { useFloatingPopupStore } from '@/stores/useFloatingPopupStore';
 import { useOfficeNavigationStore } from '@/stores/useOfficeNavigationStore';
+import { ReviewStudioContent } from '@/components/review/ReviewStudioContent';
 import { CreateWorkDialog } from './CreateWorkDialog';
-import { DeliverableReviewWindow } from './DeliverableReviewWindow';
 import { DeskGroupChatWindow } from './DeskGroupChatWindow';
 import { OfficeCanvas } from './OfficeCanvas';
 import {
@@ -161,6 +161,17 @@ type FloatingWindowOpenInput = FloatingWindowSpec extends infer T
       }
     : never
   : never;
+
+function reviewItemsAtStage(
+  items: readonly WorkItemView[],
+  stageId: string | null | undefined
+): WorkItemView[] {
+  return stageId ? items.filter((item) => item.desk_stage_id === stageId) : [];
+}
+
+function singleReviewItemId(items: readonly WorkItemView[]): string | null {
+  return items.length === 1 ? items[0].id : null;
+}
 
 interface OfficesStageProps {
   workspaceId?: string | null;
@@ -384,6 +395,9 @@ export function OfficesStage({
             ? ({
                 ...win,
                 ...spec,
+                ...(win.kind === 'deliverable_review' && win.workItemId
+                  ? { workItemId: win.workItemId }
+                  : {}),
                 minimized: false,
                 zIndex,
                 position: win.position,
@@ -471,6 +485,22 @@ export function OfficesStage({
       );
     });
   }, []);
+
+  // Persist the materialized real `work_item_id` into the window spec so a
+  // legacy virtual id is replaced in place and resolution never falls back
+  // to the stale virtual row on the next snapshot refresh.
+  const bindDeliverableWorkItem = useCallback(
+    (windowId: string, realWorkItemId: string) => {
+      setFloatingWindows((prev) =>
+        prev.map((win) =>
+          win.id === windowId && win.kind === 'deliverable_review'
+            ? { ...win, workItemId: realWorkItemId }
+            : win
+        )
+      );
+    },
+    []
+  );
 
   const selectedProject = useMemo(
     () => projects.find((project) => project.id === selectedProjectId) ?? null,
@@ -577,13 +607,16 @@ export function OfficesStage({
         projectId: selectedProjectId,
         stageId: stage.id,
         stageName: stage.name,
+        workItemId: singleReviewItemId(
+          reviewItemsAtStage(projectSnapshot?.items ?? [], stage.id)
+        ),
         title: `${stage.name} · ${t('offices.deliverable.subtitle')}`,
         subtitle: t('offices.deliverable.subtitle'),
-        width: 540,
-        height: 500,
+        width: 960,
+        height: 640,
       });
     },
-    [openOrFocusWindow, selectedProjectId, t, topology]
+    [openOrFocusWindow, projectSnapshot, selectedProjectId, t, topology]
   );
 
   const handleDeskContextMenu = useCallback(
@@ -665,13 +698,16 @@ export function OfficesStage({
         edgeId,
         stageId: sourceStage?.id ?? null,
         stageName: sourceStage?.name ?? null,
+        workItemId: singleReviewItemId(
+          reviewItemsAtStage(projectSnapshot?.items ?? [], sourceStage?.id)
+        ),
         title: label,
         subtitle: t('offices.deliverable.subtitle'),
-        width: 520,
-        height: 500,
+        width: 960,
+        height: 640,
       });
     },
-    [openOrFocusWindow, selectedProjectId, t, topology]
+    [openOrFocusWindow, projectSnapshot, selectedProjectId, t, topology]
   );
 
   const handleOpenProjectSettings = useCallback(
@@ -871,9 +907,6 @@ export function OfficesStage({
   }, [deleteProject, deleteTarget, projects, selectedProjectId, t]);
 
   const renderedFloatingWindows = useMemo<OfficeFloatingWindowItem[]>(() => {
-    const selectedProjectArtifacts: WorkItemArtifactView[] =
-      projectSnapshot?.items.flatMap((item) => item.artifacts) ?? [];
-
     return floatingWindows
       .map((spec): OfficeFloatingWindowItem | null => {
         if (spec.kind === 'desk_chat') {
@@ -910,17 +943,13 @@ export function OfficesStage({
         if (spec.kind === 'deliverable_review') {
           const proj =
             projects.find((p) => p.id === spec.projectId) ?? selectedProject;
-          const projectArtifacts =
+          const snapshotItems =
             spec.projectId === projectSnapshot?.project_id
-              ? selectedProjectArtifacts
+              ? (projectSnapshot?.items ?? [])
               : [];
-          const matchingArtifacts = spec.stageId
-            ? projectArtifacts.filter((a) => a.desk_stage_id === spec.stageId)
-            : spec.workItemId
-              ? projectArtifacts.filter(
-                  (a) => a.work_item_id === spec.workItemId
-                )
-              : [];
+          const candidates = spec.workItemId
+            ? []
+            : reviewItemsAtStage(snapshotItems, spec.stageId);
           return {
             id: spec.id,
             kind: spec.kind,
@@ -932,21 +961,50 @@ export function OfficesStage({
             position: spec.position,
             width: spec.width,
             height: spec.height,
-            content: (
-              <DeliverableReviewWindow
+            content: spec.workItemId ? (
+              <ReviewStudioContent
+                key={spec.workItemId}
+                container="office_window"
+                workItemId={spec.workItemId}
                 projectId={spec.projectId}
                 projectName={proj?.name ?? spec.projectId}
-                title={spec.title}
-                stageId={spec.stageId}
-                stageName={spec.stageName}
-                workItemId={spec.workItemId}
-                initialArtifactId={spec.initialArtifactId}
-                artifacts={matchingArtifacts}
-                onReviewed={() => {
+                initialArtifactId={spec.initialArtifactId ?? null}
+                onWorkItemMaterialized={(realWorkItemId) =>
+                  bindDeliverableWorkItem(spec.id, realWorkItemId)
+                }
+                onSubmitted={() => {
                   void refetch();
                   void refetchSnapshot();
                 }}
               />
+            ) : candidates.length > 0 ? (
+              <div className="flex flex-1 flex-col items-start gap-2 overflow-auto p-4">
+                <p className="text-sm text-muted-foreground">
+                  {t('offices.deliverable.selectWorkItem')}
+                </p>
+                {candidates.map((item) => (
+                  <Button
+                    key={item.id}
+                    type="button"
+                    variant="outline"
+                    onClick={() => bindDeliverableWorkItem(spec.id, item.id)}
+                  >
+                    {item.title}
+                  </Button>
+                ))}
+              </div>
+            ) : (
+              <div
+                data-testid="deliverable-review-empty"
+                className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center"
+              >
+                <p className="text-sm font-medium text-foreground">
+                  {spec.title}
+                </p>
+                <p className="max-w-sm text-xs text-muted-foreground">
+                  {t('offices.deliverable.emptyHint')}
+                </p>
+              </div>
             ),
           };
         }
@@ -1026,6 +1084,7 @@ export function OfficesStage({
   }, [
     archivedProjects,
     floatingWindows,
+    bindDeliverableWorkItem,
     handleOpenInlineSettings,
     memberNames,
     projectSnapshot,

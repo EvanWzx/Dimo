@@ -14,6 +14,7 @@ use uuid::Uuid;
 mod master_talk;
 mod provenance;
 mod queries;
+mod review;
 #[cfg(test)]
 mod tests;
 mod topology;
@@ -22,6 +23,16 @@ mod topology_tests;
 mod work;
 
 pub use master_talk::CreateMasterTalkRequest;
+// Re-exported for the server-layer domain adapter (`crates/server/src/domains/
+// operations_desk_review*.rs`): the review module itself stays crate-private so
+// its persistence internals do not leak, while the dependency-inversion seams
+// and request types the server injects/constructs remain reachable.
+pub use review::{
+    ConversationDeliveryRequest, CreateReviewAnnotationRequest, GroupSpaceDeliveryRequest,
+    ListReviewAnnotationsRequest, MAX_IMAGE_FILE_BYTES, ReviewCommitFence, ReviewDeliverySink,
+    ReviewFileBlobRequest, ReviewGitBaseResolver, ReviewGitFileDiff, ReviewRuntimeDeps,
+    SubmitReviewRequest, UpdateReviewAnnotationRequest,
+};
 pub use provenance::{ProvenanceAccessScope, ReviewArtifactRequest};
 pub use work::CreateWorkRequest;
 
@@ -787,10 +798,19 @@ impl OperationsDeskService {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string);
-        let ws_opt = workspace_id
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string);
+        let ws_opt = if let Some(raw) = workspace_id.map(str::trim).filter(|s| !s.is_empty()) {
+            let workspace_id = Uuid::parse_str(raw).map_err(|_| {
+                OperationsDeskError::invalid_argument("workspace_id must be a UUID")
+            })?;
+            if !workspace_belongs_to_project(&mut **tx, workspace_id, item_project_id).await? {
+                return Err(OperationsDeskError::invalid_argument(
+                    "assignment workspace must belong to the WorkItem project",
+                ));
+            }
+            Some(workspace_id.to_string())
+        } else {
+            None
+        };
         let skills_json =
             serde_json::to_string(&sanitize_string_list(override_skills)).map_err(|err| {
                 OperationsDeskError::internal(format!("serialize override_skills: {err}"))
@@ -1087,6 +1107,27 @@ pub(super) async fn transition_work_item_in_tx(
     }
 
     Ok(current_status)
+}
+
+async fn workspace_belongs_to_project<'e>(
+    executor: impl sqlx::SqliteExecutor<'e>,
+    workspace_id: Uuid,
+    project_id: &str,
+) -> Result<bool, OperationsDeskError> {
+    let project_id = Uuid::parse_str(project_id)
+        .map_err(|_| OperationsDeskError::invalid_argument("project_id must be a UUID"))?;
+    sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1 FROM workspaces w
+            LEFT JOIN tasks t ON t.id = w.task_id
+            WHERE w.id = ? AND COALESCE(w.project_id, t.project_id) = ?
+        )",
+    )
+    .bind(workspace_id)
+    .bind(project_id)
+    .fetch_one(executor)
+    .await
+    .map_err(db_err)
 }
 
 fn verify_member_project_isolation(

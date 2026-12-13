@@ -287,6 +287,7 @@ export interface PanelActions {
   toggleSearchPanel: () => void;
   toggleSessionList: () => void;
   toggleBotsPanel: () => void;
+  toggleReviewQueue: () => void;
   openWelcomeTab: () => void;
   autoArrangeLayout: () => void;
   toggleLeftSidebar: () => void;
@@ -384,6 +385,7 @@ export const NOOP_PANEL_ACTIONS: PanelActions = {
   toggleSearchPanel: noopPanelAction,
   toggleSessionList: noopPanelAction,
   toggleBotsPanel: noopPanelAction,
+  toggleReviewQueue: noopPanelAction,
   openWelcomeTab: noopPanelAction,
   autoArrangeLayout: noopPanelAction,
   toggleLeftSidebar: noopPanelAction,
@@ -2296,6 +2298,10 @@ export function PanelActionsProvider({ children }: { children: ReactNode }) {
     toggleLeftDockPanel(PANEL_IDS.BOTS);
   }, [toggleLeftDockPanel]);
 
+  const toggleReviewQueue = useCallback(() => {
+    toggleLeftDockPanel(PANEL_IDS.REVIEW_QUEUE);
+  }, [toggleLeftDockPanel]);
+
   const showFileTree = useCallback(() => {
     setFileTreeVisible(true);
     showOnlyLeftDockPanel(PANEL_IDS.FILE_TREE);
@@ -2340,6 +2346,15 @@ export function PanelActionsProvider({ children }: { children: ReactNode }) {
 
       if (panelId === PANEL_IDS.TERMINAL) {
         openNewTerminal();
+        return;
+      }
+
+      // The review queue is a left-dock panel in every context, so opening it
+      // through the generic panel path focuses the left dock slot with
+      // open-or-focus semantics instead of spawning a center editor tab or
+      // toggling the panel shut when it is already visible.
+      if (panelId === PANEL_IDS.REVIEW_QUEUE) {
+        showOnlyLeftDockPanel(PANEL_IDS.REVIEW_QUEUE);
         return;
       }
 
@@ -2427,6 +2442,7 @@ export function PanelActionsProvider({ children }: { children: ReactNode }) {
     [
       addPanelToActiveEditorGroup,
       openNewTerminal,
+      showOnlyLeftDockPanel,
       toggleBotsPanel,
       toggleFileTree,
       toggleGitPanel,
@@ -3067,6 +3083,7 @@ export function PanelActionsProvider({ children }: { children: ReactNode }) {
       toggleSearchPanel,
       toggleSessionList,
       toggleBotsPanel,
+      toggleReviewQueue,
       openWelcomeTab,
       autoArrangeLayout,
       toggleLeftSidebar,
@@ -3125,6 +3142,7 @@ export function PanelActionsProvider({ children }: { children: ReactNode }) {
     toggleSearchPanel,
     toggleSessionList,
     toggleBotsPanel,
+    toggleReviewQueue,
     openWelcomeTab,
     autoArrangeLayout,
     toggleLeftSidebar,

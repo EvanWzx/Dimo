@@ -32,6 +32,7 @@ mod warmup;
 #[cfg(test)]
 pub(crate) mod test_support;
 
+pub(crate) use collection::dimo_team_spaces_root_dir;
 #[cfg(test)]
 pub(crate) use collection::legacy_space_collection_dir;
 pub use collection::{

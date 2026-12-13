@@ -78,6 +78,17 @@ function retainOperationsDeskPushListener(
     void queryClient.invalidateQueries({
       queryKey: [OPERATIONS_DESK_INBOX_QUERY_ROOT],
     });
+    // Review Studio queries share the same `dimo://operations-desk-changed`
+    // invalidation channel (`docs/refactors/06-review-studio.md` §10).
+    void queryClient.invalidateQueries({
+      queryKey: ['reviewFiles'],
+    });
+    void queryClient.invalidateQueries({
+      queryKey: ['reviewAnnotations'],
+    });
+    void queryClient.invalidateQueries({
+      queryKey: ['officeTopology'],
+    });
   })
     .then((dispose) => {
       if (entry.cancelled) {
@@ -143,6 +154,12 @@ function useOperationsDeskMutations(queryClient: QueryClient) {
     });
     void queryClient.invalidateQueries({
       queryKey: ['officeTopology'],
+    });
+    void queryClient.invalidateQueries({
+      queryKey: ['reviewFiles'],
+    });
+    void queryClient.invalidateQueries({
+      queryKey: ['reviewAnnotations'],
     });
   };
 

@@ -1,5 +1,5 @@
-//! Read-only deliverable provenance inspection (shared by
-//! `DeliverableReviewWindow` and `Master`'s `ops_inspect_artifact_provenance`
+//! Read-only deliverable provenance inspection (shared by `ReviewStudioContent`
+//! in the Offices floating window and `Master`'s `ops_inspect_artifact_provenance`
 //! MCP tool), deliverable approval gate updates (`ops_desk.artifact.review`),
 //! and idempotent Desk `GroupSpace` linking (`ops_desk.stage.ensure_group_space`).
 
@@ -16,7 +16,7 @@ use std::collections::HashSet;
 
 use super::{
     OperationsDeskError, OperationsDeskService, db_err, normalize_non_empty, normalize_project_id,
-    now_utc_iso, sanitize_legacy_prompt_preview, transition_work_item_in_tx,
+    now_utc_iso, sanitize_legacy_prompt_preview,
 };
 use crate::collaboration::{parse_space_envelope_str, purge_workspace_space_with_seats};
 
@@ -497,157 +497,19 @@ pub(super) async fn inspect_artifact_provenance_for_caller(
     }
 }
 
-/// Updates a deliverable's `approval_state` (`approved` | `changes_requested`)
-/// and optionally advances the owning `WorkItem` according to state-machine rules.
+/// Compatibility entry for `ops_desk.artifact.review`.
+///
+/// The independent `WorkItem` state machine that used to live here was removed
+/// for I8. This function now delegates to the unified review submit adapter;
+/// the pre-S4 signature is kept for the existing server caller. Partial artifact
+/// updates need no runtime dependencies; whole-item submissions honestly require
+/// the dependency-injected facade until S4 rewires the server command.
 pub(super) async fn review_artifact(
     service: &OperationsDeskService,
-    write_pool: &SqlitePool,
+    _write_pool: &SqlitePool,
     req: ReviewArtifactRequest,
 ) -> Result<ReviewArtifactResult, OperationsDeskError> {
-    let artifact_id = normalize_non_empty(&req.artifact_id, "artifact_id")?;
-    if !matches!(
-        req.decision,
-        WorkItemArtifactApprovalState::Approved | WorkItemArtifactApprovalState::ChangesRequested
-    ) {
-        return Err(OperationsDeskError::invalid_argument(
-            "decision must be 'approved' or 'changes_requested'",
-        ));
-    }
-    let note = req
-        .approval_note
-        .map(|raw| raw.trim().to_string())
-        .filter(|s| !s.is_empty());
-
-    let now = now_utc_iso();
-    let mut tx = write_pool.begin().await.map_err(db_err)?;
-
-    let found: Option<(String, String)> = sqlx::query_as(
-        "SELECT a.work_item_id, wi.status
-         FROM work_item_artifacts a
-         JOIN work_items wi ON wi.id = a.work_item_id
-         WHERE a.id = ?
-         LIMIT 1",
-    )
-    .bind(&artifact_id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(db_err)?;
-
-    let (work_item_id, current_status_raw) = found.ok_or_else(|| {
-        OperationsDeskError::not_found(format!("artifact '{artifact_id}' not found"))
-    })?;
-    let current_status =
-        WorkItemStatus::parse(&current_status_raw).unwrap_or(WorkItemStatus::Queued);
-    if current_status == WorkItemStatus::Archived {
-        return Err(OperationsDeskError::invalid_argument(format!(
-            "work item '{work_item_id}' is archived; restore it before reviewing deliverables"
-        )));
-    }
-
-    sqlx::query(
-        "UPDATE work_item_artifacts
-         SET approval_state = ?, updated_at = ?
-         WHERE id = ?",
-    )
-    .bind(req.decision.as_str())
-    .bind(&now)
-    .bind(&artifact_id)
-    .execute(&mut *tx)
-    .await
-    .map_err(db_err)?;
-
-    if req.transition_work_item {
-        match req.decision {
-            WorkItemArtifactApprovalState::Approved => {
-                if current_status == WorkItemStatus::PendingApproval {
-                    let remaining_unapproved: i64 = sqlx::query_scalar(
-                        "SELECT COUNT(*)
-                         FROM work_item_artifacts
-                         WHERE work_item_id = ? AND approval_state != 'approved'",
-                    )
-                    .bind(&work_item_id)
-                    .fetch_one(&mut *tx)
-                    .await
-                    .map_err(db_err)?;
-                    if remaining_unapproved == 0 {
-                        transition_work_item_in_tx(
-                            &mut tx,
-                            &work_item_id,
-                            WorkItemStatus::Completed,
-                            note.as_deref(),
-                            false,
-                            &now,
-                        )
-                        .await?;
-                    } else if note.is_some() {
-                        sqlx::query(
-                            "UPDATE work_items SET approval_note = ?, updated_at = ? WHERE id = ?",
-                        )
-                        .bind(&note)
-                        .bind(&now)
-                        .bind(&work_item_id)
-                        .execute(&mut *tx)
-                        .await
-                        .map_err(db_err)?;
-                    }
-                } else if note.is_some() {
-                    sqlx::query(
-                        "UPDATE work_items SET approval_note = ?, updated_at = ? WHERE id = ?",
-                    )
-                    .bind(&note)
-                    .bind(&now)
-                    .bind(&work_item_id)
-                    .execute(&mut *tx)
-                    .await
-                    .map_err(db_err)?;
-                }
-            }
-            WorkItemArtifactApprovalState::ChangesRequested => {
-                if matches!(
-                    current_status,
-                    WorkItemStatus::PendingApproval | WorkItemStatus::Completed
-                ) {
-                    transition_work_item_in_tx(
-                        &mut tx,
-                        &work_item_id,
-                        WorkItemStatus::ChangesRequested,
-                        note.as_deref(),
-                        false,
-                        &now,
-                    )
-                    .await?;
-                } else if note.is_some() {
-                    sqlx::query(
-                        "UPDATE work_items SET approval_note = ?, updated_at = ? WHERE id = ?",
-                    )
-                    .bind(&note)
-                    .bind(&now)
-                    .bind(&work_item_id)
-                    .execute(&mut *tx)
-                    .await
-                    .map_err(db_err)?;
-                }
-            }
-            WorkItemArtifactApprovalState::Pending => {}
-        }
-    }
-
-    tx.commit().await.map_err(db_err)?;
-
-    let work_item = service.get_work_item(&work_item_id).await?;
-    let artifact = work_item
-        .artifacts
-        .iter()
-        .find(|item| item.id == artifact_id)
-        .cloned()
-        .ok_or_else(|| {
-            OperationsDeskError::not_found(format!("artifact '{artifact_id}' not found"))
-        })?;
-
-    Ok(ReviewArtifactResult {
-        artifact,
-        work_item,
-    })
+    super::review::review_artifact_compat_without_deps(service, req).await
 }
 
 /// Idempotently ensures a `DeskStage` is bound to a real `collaboration_spaces`
@@ -886,10 +748,67 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+    use crate::operations_desk::review::{
+        ReviewCommitFence, ReviewDeliverySink, ReviewGitBaseResolver, ReviewGitFileDiff,
+        ReviewRuntimeDeps,
+    };
     use crate::operations_desk::{
         AddWorkItemArtifactRequest, AssignWorkItemBotRequest, CreateWorkRequest,
         TransitionWorkItemRequest,
     };
+
+    struct NoopReviewGit;
+
+    #[async_trait::async_trait]
+    impl ReviewGitBaseResolver for NoopReviewGit {
+        async fn list_worktree_diffs(
+            &self,
+            _workspace_id: Uuid,
+            _workspace_root: &std::path::Path,
+        ) -> Result<Vec<ReviewGitFileDiff>, OperationsDeskError> {
+            Ok(Vec::new())
+        }
+    }
+
+    struct NoopReviewFence;
+
+    #[async_trait::async_trait]
+    impl ReviewCommitFence for NoopReviewFence {
+        async fn wait_visible(&self) -> Result<(), OperationsDeskError> {
+            Ok(())
+        }
+    }
+
+    struct FakeReviewDelivery;
+
+    #[async_trait::async_trait]
+    impl ReviewDeliverySink for FakeReviewDelivery {
+        async fn deliver_to_group_space(
+            &self,
+            _req: crate::operations_desk::review::GroupSpaceDeliveryRequest,
+        ) -> Result<String, OperationsDeskError> {
+            Ok("group-message-test".to_string())
+        }
+
+        async fn deliver_to_conversation(
+            &self,
+            _req: crate::operations_desk::review::ConversationDeliveryRequest,
+        ) -> Result<(), OperationsDeskError> {
+            Ok(())
+        }
+    }
+
+    fn noop_review_deps<'a>(
+        git: &'a NoopReviewGit,
+        fence: &'a NoopReviewFence,
+        delivery: &'a FakeReviewDelivery,
+    ) -> ReviewRuntimeDeps<'a> {
+        ReviewRuntimeDeps {
+            git_base: git,
+            commit_fence: fence,
+            delivery,
+        }
+    }
 
     async fn setup_pool() -> SqlitePool {
         let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
@@ -1178,14 +1097,22 @@ mod tests {
             .await
             .unwrap();
 
+        let review_git = NoopReviewGit;
+        let review_fence = NoopReviewFence;
+        let review_delivery = FakeReviewDelivery;
+        let review_deps = noop_review_deps(&review_git, &review_fence, &review_delivery);
+
         // 1. Request changes -> artifact becomes changes_requested and work item becomes changes_requested.
         let rejected = service
-            .review_artifact(ReviewArtifactRequest {
-                artifact_id: artifact_id.clone(),
-                decision: WorkItemArtifactApprovalState::ChangesRequested,
-                approval_note: Some("请补充最大回撤压力测试".to_string()),
-                transition_work_item: true,
-            })
+            .review_artifact_with_deps(
+                &review_deps,
+                ReviewArtifactRequest {
+                    artifact_id: artifact_id.clone(),
+                    decision: WorkItemArtifactApprovalState::ChangesRequested,
+                    approval_note: Some("请补充最大回撤压力测试".to_string()),
+                    transition_work_item: true,
+                },
+            )
             .await
             .unwrap();
         assert_eq!(
@@ -1208,12 +1135,15 @@ mod tests {
             .await
             .unwrap();
         let approved = service
-            .review_artifact(ReviewArtifactRequest {
-                artifact_id: artifact_id.clone(),
-                decision: WorkItemArtifactApprovalState::Approved,
-                approval_note: Some("压力测试充分，批准放行".to_string()),
-                transition_work_item: true,
-            })
+            .review_artifact_with_deps(
+                &review_deps,
+                ReviewArtifactRequest {
+                    artifact_id: artifact_id.clone(),
+                    decision: WorkItemArtifactApprovalState::Approved,
+                    approval_note: Some("压力测试充分，批准放行".to_string()),
+                    transition_work_item: true,
+                },
+            )
             .await
             .unwrap();
         assert_eq!(
