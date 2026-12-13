@@ -335,7 +335,7 @@ pub struct AssetPackageView {
     /// L1 activation / trigger boundary hint (progressive disclosure).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trigger_hint: Option<String>,
-    /// Forward-reserved logical compute tier slot for I9 (`EngineProfile`).
+    /// Forward-reserved logical compute tier slot for I10 (`EngineProfile`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine_tier: Option<String>,
     pub source_uri: String,
@@ -714,7 +714,7 @@ pub struct DeskStagePosition {
 }
 
 /// One outgoing edge entry as persisted in `desk_stages.edges_json` and declared
-/// inside a `FlowBlueprint` stage. This is exactly the shape the I8 canvas editor writes.
+/// inside a `FlowBlueprint` stage. This is exactly the shape the I9 canvas editor writes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct DeskStageEdgeSpec {

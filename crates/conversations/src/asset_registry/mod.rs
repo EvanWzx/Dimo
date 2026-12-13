@@ -252,7 +252,7 @@ impl AssetRegistryService {
     }
 
     /// Runs fail-closed `ExportSanitizer` verification for one of three sources:
-    /// 1. Raw `manifest_json` draft (e.g. interactive dry-run / I10 promotion candidate),
+    /// 1. Raw `manifest_json` draft (e.g. interactive dry-run / I11 promotion candidate),
     /// 2. Existing registered `asset_id` in `asset_packages`,
     /// 3. Live Bot `member_id` (strictly reading ONLY Layer 1 Role + Layer 3 Loadout;
     ///    Layer 4 `ProjectContext` and Layer 5 `Memory` are physically never read).

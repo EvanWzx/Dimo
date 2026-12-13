@@ -31,7 +31,7 @@ const MAX_VISIBLE_AVATARS = 4;
 
 /**
  * Read-only topology node for one Desk (work group). Selection is visual
- * accent state only; editing the topology arrives with the I8 canvas editor.
+ * accent state only; editing the topology arrives with the I9 canvas editor.
  */
 export const DeskStageNode = memo(function DeskStageNode({
   data,

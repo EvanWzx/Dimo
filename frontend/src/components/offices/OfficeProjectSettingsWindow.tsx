@@ -32,7 +32,7 @@ interface OfficeProjectSettingsWindowProps {
 /**
  * Project Settings floating window opened from the Offices left-rail right-click
  * menu ("项目设置"). Reuses `AssistantProjectContextCard` (I2) directly, surfaces
- * the FlowBlueprint binding slot reserved for I8, and lets the user launch
+ * the FlowBlueprint binding slot reserved for I9, and lets the user launch
  * in-place Agent / Skills / MCP / Asset Packages floating windows without
  * leaving Offices.
  */
@@ -70,7 +70,7 @@ export function OfficeProjectSettingsWindow({
         </div>
       </section>
 
-      {/* 2. FlowBlueprint slot (I8 will unlock selection & library loading here) */}
+      {/* 2. FlowBlueprint slot (I9 will unlock selection & library loading here) */}
       <section
         data-testid="office-project-settings-flow"
         className="space-y-1.5 rounded-lg border border-border bg-muted/20 p-3"

@@ -65,7 +65,7 @@ function toFlowNode(
 
 /**
  * Read-only infinite canvas rendering the project's DeskStage topology.
- * Pan/zoom only in I5; online editing arrives with I8.
+ * Pan/zoom only in I5; online editing arrives with I9.
  */
 export function OfficeCanvas({
   projectId,
