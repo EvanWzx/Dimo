@@ -418,6 +418,7 @@ impl AgentMembershipRepository {
         &self,
         membership: NewAgentMembership,
     ) -> Result<AgentMembership, AgentManagementRepositoryError> {
+        let mut tx = self.pool.begin().await?;
         sqlx::query(
             r#"INSERT INTO agent_membership (
                    agent_id, source, built_in, retired, enabled, position,
@@ -441,8 +442,11 @@ impl AgentMembershipRepository {
         .bind(membership.position)
         .bind(membership.retained_metadata_json)
         .bind(membership.retained_icon_svg)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await?;
+        crate::models::agent_setting::AgentSetting::ensure_row(&mut *tx, membership.agent_id.as_str())
+            .await?;
+        tx.commit().await?;
         self.find(&membership.agent_id)
             .await?
             .ok_or(sqlx::Error::RowNotFound.into())

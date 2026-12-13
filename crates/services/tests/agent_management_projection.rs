@@ -1,4 +1,3 @@
-use agents::RegistryCacheFreshness;
 use api_types::{
     AgentId, AgentLifecycleState, AgentSettingsFeature, AgentSource, UserAgentDefinitionRequest,
     UserAgentDistributionKind, UserAgentIntegrityKind,
@@ -7,7 +6,10 @@ use db::models::agent_management::{
     AgentMembershipRepository, NewAgentMembership, RegistryEntryRecord, RegistrySnapshotRecord,
     RegistrySnapshotRepository,
 };
-use services::services::agent_management::AgentManagementApplicationService;
+use services::services::{
+    agent_management::AgentManagementApplicationService,
+    agent_management_runtime::{AgentManagementRuntimeState, LocalRuntimeEvidence},
+};
 use sqlx::{
     SqlitePool,
     sqlite::{SqliteConnectOptions, SqlitePoolOptions},
@@ -140,7 +142,7 @@ async fn registry_view_treats_verified_runtime_and_acp_as_installed_even_when_no
     .await;
 
     let view = AgentManagementApplicationService::new(pool)
-        .registry_view(RegistryCacheFreshness::Fresh, None)
+        .registry_view(&AgentManagementRuntimeState::default(), None)
         .await
         .unwrap();
 
@@ -164,6 +166,52 @@ async fn registry_view_treats_verified_runtime_and_acp_as_installed_even_when_no
             .find(|row| row.agent_id == needs_auth_id)
             .is_some_and(|row| row.installed)
     );
+}
+
+#[tokio::test]
+async fn native_cli_detection_needs_explicit_registration_and_an_enabled_installation() {
+    let pool = migrated_pool().await;
+    let codex = AgentId::parse("codex").unwrap();
+    let wrapper = AgentId::parse("codex-acp").unwrap();
+    let service = AgentManagementApplicationService::new(pool.clone());
+    seed_registry_snapshot(&pool, &[(&wrapper, "Codex ACP")]).await;
+    let runtime = AgentManagementRuntimeState::default();
+    runtime
+        .replace_local_runtime(
+            codex.clone(),
+            Some(LocalRuntimeEvidence {
+                path: "/fixture/bin/codex".into(),
+                version: Some("0.177.3".to_string()),
+            }),
+        )
+        .await;
+
+    let view = service.registry_view(&runtime, None).await.unwrap();
+    assert!(!view.fresh);
+    assert!(view.installed.is_empty());
+    assert!(service.list().await.unwrap().is_empty());
+    let detected = view.uninstalled.iter().find(|row| row.agent_id == codex).unwrap();
+    assert!(detected.built_in && !detected.added && !detected.installed);
+    assert_eq!(detected.local_runtime.as_ref().unwrap().version.as_deref(), Some("0.177.3"));
+    assert!(view.uninstalled.iter().all(|row| row.agent_id != wrapper));
+
+    let registration = service.add(codex.clone()).await.unwrap();
+    assert!(registration.built_in && registration.enabled);
+    let waiting = service.registry_view(&runtime, None).await.unwrap();
+    assert!(waiting.installed.is_empty());
+    assert!(waiting.uninstalled.iter().any(|row| row.agent_id == codex && row.added));
+
+    seed_installed_agent(&pool, &codex, "ready", "not_required", false).await;
+    let ready = service.registry_view(&runtime, None).await.unwrap();
+    assert!(ready.installed.iter().any(|row| row.agent_id == codex && row.installed));
+
+    sqlx::query("UPDATE agent_membership SET enabled = 0 WHERE agent_id = 'codex'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let disabled = service.registry_view(&runtime, None).await.unwrap();
+    assert!(disabled.installed.is_empty());
+    assert!(disabled.uninstalled.iter().any(|row| row.agent_id == codex && row.added && row.installed));
 }
 
 async fn seed_installed_agent(

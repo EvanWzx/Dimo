@@ -88,7 +88,7 @@ export function AgentSettings() {
   const { config: userConfig, updateAndSaveConfig } = useUserSystem();
   const management = useAgentManagement();
   const [focusDiagnostics, setFocusDiagnostics] = useState(false);
-  const [registryOpen, setRegistryOpen] = useState(false);
+  const [registryOpen, setRegistryOpen] = useState(true);
   const [registrySource, setRegistrySource] =
     useState<AgentRegistrySource>('official');
   const [providerRefreshKey, setProviderRefreshKey] = useState(0);
@@ -182,6 +182,7 @@ export function AgentSettings() {
   const refreshManagement = management.refresh;
   const authRefreshGeneration = useRef(0);
   const inspectGeneration = useRef(0);
+  const registryLoadGeneration = useRef(0);
   const inspectCacheRef = useRef({
     config: new Map<string, AgentNativeConfigView>(),
     actions: new Map<string, AgentManagementActionsView>(),
@@ -191,32 +192,37 @@ export function AgentSettings() {
 
   const loadRegistry = useCallback(
     async (forceRefresh = false) => {
+      const generation = ++registryLoadGeneration.current;
       setRegistryLoading(true);
       try {
         const cached = await agentManagementApi.registry();
+        if (registryLoadGeneration.current !== generation) return;
         setRegistry(cached);
         if (forceRefresh || !cached.fresh) {
           const refreshed = await agentManagementApi.refreshRegistry();
+          if (registryLoadGeneration.current !== generation) return;
           setRegistry(refreshed);
           if (refreshed.refresh_error) {
             toast.warning(t('settings:agents.registryRefreshCached'));
           }
         }
       } catch (error) {
+        if (registryLoadGeneration.current !== generation) return;
         toast.error(
           errorMessage(error, t('settings:agents.registryLoadFailed'))
         );
       } finally {
-        setRegistryLoading(false);
+        if (registryLoadGeneration.current === generation) {
+          setRegistryLoading(false);
+        }
       }
     },
     [t]
   );
 
   useEffect(() => {
-    if (!registryOpen || registry) return;
-    void loadRegistry();
-  }, [loadRegistry, registry, registryOpen]);
+    if (registryOpen) void loadRegistry();
+  }, [loadRegistry, management.state.agents, registryOpen]);
 
   useEffect(() => {
     if (!selectedAgentId || !inspectKey || registryOpen) return;
@@ -392,20 +398,6 @@ export function AgentSettings() {
       try {
         await management.addAndInstall(row);
         setRegistryOpen(false);
-        setRegistry((current) =>
-          current
-            ? {
-                ...current,
-                installed: [
-                  ...current.installed,
-                  { ...row, added: true, installed: true },
-                ],
-                uninstalled: current.uninstalled.filter(
-                  (item) => item.agent_id !== row.agent_id
-                ),
-              }
-            : current
-        );
         toast.success(
           t('settings:agents.addedInstalling', { agent: row.display_name })
         );
@@ -786,7 +778,8 @@ export function AgentSettings() {
         agentManagementApi.actions(selectedAgentId),
       ]);
       if (authRefreshGeneration.current !== generation) return null;
-      if (nextConfig) inspectCacheRef.current.config.set(inspectKey, nextConfig);
+      if (nextConfig)
+        inspectCacheRef.current.config.set(inspectKey, nextConfig);
       inspectCacheRef.current.actions.set(inspectKey, nextActions);
       setConfig(nextConfig);
       setActions(nextActions);
@@ -1311,6 +1304,8 @@ export function AgentSettings() {
     if (result !== 'confirmed') return;
     try {
       await agentManagementApi.remove(selectedAgentId);
+      setRegistrySource('official');
+      setRegistryOpen(true);
       await management.refresh();
       toast.success(t('settings:agents.removed'));
     } catch (error) {
@@ -1372,6 +1367,13 @@ export function AgentSettings() {
     [management.state.agents, defaultExecutor]
   );
 
+  const openAgentSettings = async (agentId: AgentId) => {
+    if (!(await confirmDiscardConfig())) return;
+    selectAgent(agentId);
+    setFocusDiagnostics(false);
+    setRegistryOpen(false);
+  };
+
   if (management.loading && management.state.agents.length === 0) {
     return <AgentSettingsLoading />;
   }
@@ -1383,13 +1385,7 @@ export function AgentSettings() {
         selectedAgentId={management.state.selectedAgentId}
         registryOpen={registryOpen}
         refreshing={management.loading}
-        onSelect={(agentId) =>
-          void (async () => {
-            if (!(await confirmDiscardConfig())) return;
-            management.select(agentId);
-            setRegistryOpen(false);
-          })()
-        }
+        onSelect={(agentId) => void openAgentSettings(agentId)}
         onReorder={(order) => void reorder(order)}
         onAdd={() =>
           void (async () => {
@@ -1453,6 +1449,7 @@ export function AgentSettings() {
           initialSource={registrySource}
           onRefresh={() => void loadRegistry(true)}
           onAdd={(row) => void addAgent(row)}
+          onManage={(agentId) => void openAgentSettings(agentId)}
           onAddUserDefinition={(request) => void addUserAgent(request)}
         />
       ) : selectedAgent ? (

@@ -6,7 +6,7 @@ import { toast } from '@/components/ui/toast';
 import { renderWithQueryClient as render } from '@/test/QueryClientHarness';
 
 import { AgentSettings } from './AgentSettings';
-import { resetAgentSettingsHarness } from './agentSettingsTestHarness';
+import { focusAgentSettingsForTest, resetAgentSettingsHarness } from './agentSettingsTestHarness';
 
 const api = vi.hoisted(() => ({
   bar: vi.fn(),
@@ -151,6 +151,7 @@ describe('AgentSettings native engine lock gating', () => {
       redeemImportTicketMock,
       userSystem,
     });
+    focusAgentSettingsForTest();
   });
 
   it.each([

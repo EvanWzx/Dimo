@@ -803,8 +803,8 @@ describe('AgentDetail', () => {
       <AgentDetail
         agent={{
           ...agent,
-          source: 'official_registry',
-          built_in: false,
+          source: 'built_in_profile',
+          built_in: true,
         }}
         operation={null}
         preflight={preflight}

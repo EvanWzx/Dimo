@@ -1,3 +1,4 @@
+import { AGENT_SETTINGS_FOCUS_KEY } from '@/features/agent-management/agentSettingsFocus';
 import type { Mock } from 'vitest';
 import type { AgentNativeConfigFieldView } from 'shared/types';
 
@@ -290,4 +291,11 @@ export function configField(
     surface: 'configuration',
     ...field,
   };
+}
+
+export function focusAgentSettingsForTest(agentId = 'codex') {
+  localStorage.setItem(
+    AGENT_SETTINGS_FOCUS_KEY,
+    JSON.stringify({ agentId, focusDiagnostics: false })
+  );
 }

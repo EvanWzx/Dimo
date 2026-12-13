@@ -37,7 +37,7 @@ Dimo 的 Agent 管理体系围绕**可验证持久证据**构建：具备独立�
 - **启动前完整性验证**：每次建立 ACP 连接必须经过 `LaunchGate`——校验 membership、enabled、平台支持、readiness、可执行文件绝对路径以及 `InstallationLock` 中各可执行组件的 SHA-256（`(canonical_path, size, mtime, file_identity, sha256)` 仅作缓存优化，元数据变化或显式检查必须重算）。哈希不匹配时阻断启动并置为 `needs-repair`，不修改或删除用户环境中的外部文件。
 - **单一管理投影 Reducer**：`reduce_management_snapshot` 是生成 `AgentManagementSnapshot` 的唯一入口，按严格优先级折叠：`retired/platform_unsupported` → `active_operation` → `no_valid_lock` → `component/hash/handshake_failed` → `missing_required_auth_or_config` → `installed_and_ready`；`enabled` 保持正交，`installed` 只能由有效锁与兼容性验证得出。
 - **活动进程定义**：仅 `Starting`/`Ready`/`Busy` 真实连接、在途 Turn 或当前实例活动 mutating operation 可阻止卸载或移除；已断开连接、失败/中断操作与历史 probe 记录不计为活动进程。
-- **Registry 投影**：Registry 视图仅展示当前官方 snapshot 条目；已添加但上游下架的 Agent 保留本地 membership 与锁定安装但从 Registry 列表消失；离线/过期快照允许浏览并展示抓取时间，同时禁用新增与更新。
+- **Registry 投影**。Agent 设置默认打开官方目录。启动仅探测本机运行时，内置条目在用户主动添加后写入管理记录。Installed 要求已启用且运行时安装完成，认证状态独立展示。停用或待修复的登记仍可进入设置。详情页的移除操作删除 Dimo 登记及其关联配置，保留本机 CLI 和会话，目录条目可以再次添加。远端条目的添加使用有效快照，内置条目可从应用随附的目录添加。
 
 ### 4. 事务化原生配置与会话默认偏好
 

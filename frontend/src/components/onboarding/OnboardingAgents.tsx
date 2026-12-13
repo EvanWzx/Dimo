@@ -439,6 +439,7 @@ export function OnboardingAgents({
                 addingAgentId={adding}
                 onRefresh={() => void loadRegistry(true)}
                 onAdd={(row) => void add(row)}
+                onManage={inspect}
                 onAddUserDefinition={(request) => void add(request)}
               />
             </aside>

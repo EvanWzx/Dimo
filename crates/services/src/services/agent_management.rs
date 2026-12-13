@@ -12,11 +12,11 @@ use agents::{
 };
 use anyhow::Result;
 use api_types::{
-    AgentAuthenticationStatus, AgentId, AgentLifecycleState, AgentManagementView,
-    AgentOperationKind, AgentRegistryView, AgentRegistryViewRow, AgentSettingsFeature, AgentSource,
-    CommunityAcpPresetView, UserAgentDefinitionRequest, UserAgentDefinitionView,
-    UserAgentDistributionKind, UserAgentDistributionView, UserAgentEnvironmentVariableView,
-    UserAgentIntegrityKind,
+    AgentAuthenticationStatus, AgentId, AgentLifecycleState, AgentLocalRuntimeView,
+    AgentManagementView, AgentOperationKind, AgentRegistryView, AgentRegistryViewRow,
+    AgentSettingsFeature, AgentSource, CommunityAcpPresetView, UserAgentDefinitionRequest,
+    UserAgentDefinitionView, UserAgentDistributionKind, UserAgentDistributionView,
+    UserAgentEnvironmentVariableView, UserAgentIntegrityKind,
 };
 use db::models::agent_management::{
     AgentMembershipRepository, NewAgentMembership, RegistrySnapshotRepository,
@@ -24,7 +24,10 @@ use db::models::agent_management::{
 };
 use sqlx::{FromRow, SqlitePool};
 
-use super::agent_registry::AgentRegistrySnapshotStore;
+use super::{
+    agent_management_runtime::AgentManagementRuntimeState,
+    agent_registry::AgentRegistrySnapshotStore,
+};
 
 #[derive(Debug, FromRow)]
 struct InstallationProjection {
@@ -376,71 +379,114 @@ impl AgentManagementApplicationService {
 
     pub async fn registry_view(
         &self,
-        freshness: RegistryCacheFreshness,
+        runtime: &AgentManagementRuntimeState,
         refresh_error: Option<String>,
     ) -> Result<AgentRegistryView> {
         let memberships = self.list().await?;
-        let added_ids = memberships
-            .iter()
-            .map(|membership| membership.agent_id.clone())
-            .collect::<HashSet<_>>();
+        let runtimes = runtime.local_runtimes().await;
+        let local_runtime = |agent_id: &AgentId| {
+            runtimes.get(agent_id).map(|evidence| AgentLocalRuntimeView {
+                path: evidence.path.display().to_string(),
+                version: evidence.version.clone(),
+            })
+        };
+
         let store =
             AgentRegistrySnapshotStore::new(RegistrySnapshotRepository::new(self.pool.clone()));
         let snapshot = store.load().await?;
         let profiles = BuiltInProfileCatalog::bundled();
         let suppressed_ids = agents::suppressed_registry_ids_for_built_ins();
-        let mut rows = snapshot
-            .as_ref()
-            .map(|snapshot| {
-                snapshot
-                    .entries
-                    .iter()
-                    .filter(|entry| {
-                        !suppressed_ids.contains(&entry.registry_id.as_str())
-                            && !suppressed_ids.contains(&entry.agent_id.as_str())
-                    })
-                    .map(|entry| AgentRegistryViewRow {
-                        agent_id: entry.agent_id.clone(),
-                        registry_id: Some(entry.registry_id.clone()),
-                        display_name: entry.name.clone(),
-                        description: entry.description.clone(),
-                        authors: entry.authors.clone(),
-                        version: entry.version.clone(),
-                        icon_light: profiles
-                            .profile(&entry.agent_id)
-                            .map(|profile| profile.icon.light.to_string()),
-                        icon_dark: profiles
-                            .profile(&entry.agent_id)
-                            .map(|profile| profile.icon.dark.to_string()),
-                        icon_svg: entry.icon_svg.clone(),
-                        built_in: memberships
-                            .iter()
-                            .find(|membership| membership.agent_id == entry.agent_id)
-                            .is_some_and(|membership| membership.built_in),
-                        added: added_ids.contains(&entry.agent_id),
-                        installed: memberships
-                            .iter()
-                            .find(|membership| membership.agent_id == entry.agent_id)
-                            .is_some_and(|membership| {
-                                installation_is_complete(membership.lifecycle)
-                            }),
-                        platform_supported: registry_supports_current_platform(
-                            &entry.distributions,
-                        ),
-                        local_runtime: None,
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-        rows.sort_by(|left, right| {
-            right.built_in.cmp(&left.built_in).then_with(|| {
-                left.display_name
-                    .to_lowercase()
-                    .cmp(&right.display_name.to_lowercase())
-            })
-        });
-        let (installed, uninstalled): (Vec<_>, Vec<_>) =
-            rows.into_iter().partition(|row| row.installed);
+        let mut available = HashMap::new();
+        for entry in snapshot.iter().flat_map(|snapshot| &snapshot.entries) {
+            if suppressed_ids.contains(&entry.registry_id.as_str())
+                || suppressed_ids.contains(&entry.agent_id.as_str())
+            {
+                continue;
+            }
+            available.insert(entry.agent_id.clone(), AgentRegistryViewRow {
+                agent_id: entry.agent_id.clone(),
+                registry_id: Some(entry.registry_id.clone()),
+                display_name: entry.name.clone(),
+                description: entry.description.clone(),
+                authors: entry.authors.clone(),
+                version: entry.version.clone(),
+                icon_light: None,
+                icon_dark: None,
+                icon_svg: entry.icon_svg.clone(),
+                built_in: false,
+                added: false,
+                installed: false,
+                platform_supported: registry_supports_current_platform(&entry.distributions),
+                local_runtime: local_runtime(&entry.agent_id),
+            });
+        }
+        for profile in profiles.profiles() {
+            let row = available.entry(profile.agent_id.clone()).or_insert_with(|| AgentRegistryViewRow {
+                agent_id: profile.agent_id.clone(),
+                registry_id: None,
+                display_name: profile.display_name.to_string(),
+                description: profile.description.to_string(),
+                authors: Vec::new(),
+                version: String::new(),
+                icon_light: None,
+                icon_dark: None,
+                icon_svg: None,
+                built_in: true,
+                added: false,
+                installed: false,
+                platform_supported: true,
+                local_runtime: local_runtime(&profile.agent_id),
+            });
+            row.built_in = true;
+            row.display_name = profile.display_name.to_string();
+            row.description = profile.description.to_string();
+            row.icon_light = Some(profile.icon.light.to_string());
+            row.icon_dark = Some(profile.icon.dark.to_string());
+            row.platform_supported = profile.supported_platforms.contains(&current_platform().as_str());
+        }
+
+        let mut installed = Vec::new();
+        for membership in memberships.iter().filter(|membership| !membership.retired) {
+            let mut row = available.remove(&membership.agent_id).unwrap_or_else(|| AgentRegistryViewRow {
+                agent_id: membership.agent_id.clone(),
+                registry_id: None,
+                display_name: membership.display_name.clone(),
+                description: membership.description.clone(),
+                authors: Vec::new(),
+                version: String::new(),
+                icon_light: membership.icon_light.clone(),
+                icon_dark: membership.icon_dark.clone(),
+                icon_svg: membership.icon_svg.clone(),
+                built_in: membership.built_in,
+                added: true,
+                installed: false,
+                platform_supported: membership.lifecycle != AgentLifecycleState::PlatformUnsupported,
+                local_runtime: local_runtime(&membership.agent_id),
+            });
+            row.added = true;
+            row.installed = installation_is_complete(membership.lifecycle);
+            if let Some(version) = [&membership.runtime_version, &membership.acp_version]
+                .into_iter()
+                .flatten()
+                .find(|version| !version.is_empty())
+            {
+                row.version.clone_from(version);
+            }
+            if membership.enabled && row.installed {
+                installed.push(row);
+            } else {
+                available.insert(row.agent_id.clone(), row);
+            }
+        }
+        let mut uninstalled = available.into_values().collect::<Vec<_>>();
+        for rows in [&mut installed, &mut uninstalled] {
+            rows.sort_by(|left, right| {
+                right.built_in.cmp(&left.built_in).then_with(|| {
+                    left.display_name.to_lowercase().cmp(&right.display_name.to_lowercase())
+                        .then_with(|| left.agent_id.as_str().cmp(right.agent_id.as_str()))
+                })
+            });
+        }
         let presets = bundled_community_acp_presets()
             .iter()
             .filter_map(|preset| {
@@ -465,7 +511,7 @@ impl AgentManagementApplicationService {
                     icon_light: Some(preset.icon_light.to_string()),
                     icon_dark: Some(preset.icon_dark.to_string()),
                     built_in: membership.is_some_and(|membership| membership.built_in),
-                    added: added_ids.contains(&agent_id),
+                    added: membership.is_some(),
                 })
             })
             .collect();
@@ -475,7 +521,9 @@ impl AgentManagementApplicationService {
             fetched_at: snapshot
                 .as_ref()
                 .map(|snapshot| snapshot.fetched_at.to_rfc3339()),
-            fresh: freshness == RegistryCacheFreshness::Fresh,
+            fresh: snapshot.as_ref().is_some_and(|snapshot| {
+                snapshot.freshness_at(chrono::Utc::now()) == RegistryCacheFreshness::Fresh
+            }),
             refresh_error,
             installed,
             uninstalled,
@@ -488,24 +536,31 @@ impl AgentManagementApplicationService {
         if let Some(existing) = existing.into_iter().find(|view| view.agent_id == agent_id) {
             return Ok(existing);
         }
-        let store =
-            AgentRegistrySnapshotStore::new(RegistrySnapshotRepository::new(self.pool.clone()));
-        let snapshot = store.load().await?;
-        if snapshot.as_ref().is_none_or(|snapshot| {
-            chrono::Utc::now().signed_duration_since(snapshot.fetched_at)
-                > chrono::Duration::hours(24)
-        }) {
-            anyhow::bail!("ACP Registry snapshot is stale; refresh before adding an Agent");
-        }
-        let entry = snapshot
-            .as_ref()
-            .and_then(|snapshot| {
-                snapshot
-                    .entries
-                    .iter()
-                    .find(|entry| entry.agent_id == agent_id)
-            })
-            .ok_or_else(|| anyhow::anyhow!("Agent is not in the current Registry snapshot"))?;
+        let profiles = BuiltInProfileCatalog::bundled();
+        let built_in = profiles.profile(&agent_id).filter(|profile| profile.agent_id == agent_id);
+        let entry = if let Some(profile) = built_in {
+            anyhow::ensure!(
+                profile.supported_platforms.contains(&current_platform().as_str()),
+                "Agent is not supported on the current platform"
+            );
+            None
+        } else {
+            let store = AgentRegistrySnapshotStore::new(RegistrySnapshotRepository::new(self.pool.clone()));
+            let snapshot = store.load().await?.filter(|snapshot| {
+                snapshot.freshness_at(chrono::Utc::now()) == RegistryCacheFreshness::Fresh
+            }).ok_or_else(|| anyhow::anyhow!("ACP Registry snapshot is stale; refresh before adding an Agent"))?;
+            let suppressed = agents::suppressed_registry_ids_for_built_ins();
+            let entry = snapshot.entries.into_iter().find(|entry| {
+                entry.agent_id == agent_id
+                    && !suppressed.contains(&entry.registry_id.as_str())
+                    && !suppressed.contains(&entry.agent_id.as_str())
+            }).ok_or_else(|| anyhow::anyhow!("Agent is not in the current Registry snapshot"))?;
+            anyhow::ensure!(
+                registry_supports_current_platform(&entry.distributions),
+                "Agent is not supported on the current platform"
+            );
+            Some(entry)
+        };
         let position = sqlx::query_scalar::<_, i64>(
             "SELECT COALESCE(MAX(position), -1) + 1 FROM agent_membership",
         )
@@ -514,21 +569,20 @@ impl AgentManagementApplicationService {
         AgentMembershipRepository::new(self.pool.clone())
             .add(NewAgentMembership {
                 agent_id: agent_id.clone(),
-                source: AgentSource::OfficialRegistry,
-                built_in: false,
+                source: if built_in.is_some() { AgentSource::BuiltInProfile } else { AgentSource::OfficialRegistry },
+                built_in: built_in.is_some(),
                 retired: false,
                 enabled: true,
                 position,
-                retained_metadata_json: Some(
+                retained_metadata_json: entry.as_ref().map(|entry|
                     serde_json::json!({
                         "name": entry.name,
                         "description": entry.description,
                         "version": entry.version,
                         "registry_id": entry.registry_id,
-                    })
-                    .to_string(),
+                    }).to_string()
                 ),
-                retained_icon_svg: entry.icon_svg.clone(),
+                retained_icon_svg: entry.and_then(|entry| entry.icon_svg),
             })
             .await?;
         self.list()
@@ -1386,7 +1440,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn api_advisor_user_definition_is_ready_in_bar_without_local_binary_and_survives_integrity_refresh() {
+    async fn api_advisor_user_definition_is_ready_in_bar_without_local_binary_and_survives_integrity_refresh()
+     {
         let db = db::DBService::new_in_memory_for_tests().await.unwrap();
         let pool = db.pool().clone();
         let service = AgentManagementApplicationService::new(pool.clone());

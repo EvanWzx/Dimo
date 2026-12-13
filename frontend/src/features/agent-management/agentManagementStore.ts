@@ -57,7 +57,7 @@ export function optimisticAddRegistryAgent(
     icon_light: row.icon_light,
     icon_dark: row.icon_dark,
     icon_svg: row.icon_svg,
-    source: 'official_registry',
+    source: row.built_in ? 'built_in_profile' : 'official_registry',
     built_in: row.built_in,
     retired: false,
     enabled: true,

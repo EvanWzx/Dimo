@@ -27,6 +27,7 @@ type AgentRegistryViewProps = {
   initialSource?: AgentRegistrySource;
   onRefresh: () => void;
   onAdd: (row: AgentRegistryViewRow) => void;
+  onManage?: (agentId: AgentRegistryViewRow['agent_id']) => void;
   onAddUserDefinition: (request: UserAgentDefinitionRequest) => void;
 };
 
@@ -37,6 +38,7 @@ export function AgentRegistryViewPanel({
   initialSource = 'official',
   onRefresh,
   onAdd,
+  onManage,
   onAddUserDefinition,
 }: AgentRegistryViewProps) {
   const { t, i18n } = useTranslation('settings');
@@ -270,7 +272,7 @@ export function AgentRegistryViewPanel({
                 role="tab"
                 onClick={() => setTab('uninstalled')}
               >
-                {t('agents.uninstalledCount', {
+                {t('agents.availableCount', {
                   count: view?.uninstalled.length ?? 0,
                 })}
               </button>
@@ -289,80 +291,114 @@ export function AgentRegistryViewPanel({
           </div>
 
           <ul className="settings-surface agent-registry-list">
-            {rows.map((row) => (
-              <li className="agent-registry-row" key={row.agent_id}>
-                <div className="agent-registry-row-icon">
-                  <AgentManagementIcon agent={row} className="h-6 w-6" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <span className="truncate text-sm font-medium text-foreground">
-                      {row.display_name}
+            {rows.map((row) => {
+              const identity = (
+                <>
+                  <span className="agent-registry-row-icon">
+                    <AgentManagementIcon agent={row} className="h-6 w-6" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex min-w-0 flex-wrap items-center gap-2">
+                      <span className="truncate text-sm font-medium text-foreground">
+                        {row.display_name}
+                      </span>
+                      {row.version ? (
+                        <span className="shrink-0 text-xs text-muted-foreground">
+                          {row.version}
+                        </span>
+                      ) : null}
+                      {row.local_runtime?.path ? (
+                        <span
+                          className="agent-registry-status settings-status-pill-success shrink-0"
+                          title={row.local_runtime.path}
+                        >
+                          {row.local_runtime.version
+                            ? `本机已检测 · ${row.local_runtime.version}`
+                            : '本机已检测 CLI'}
+                        </span>
+                      ) : null}
                     </span>
-                    <span className="shrink-0 text-xs text-muted-foreground">
-                      {row.version}
+                    <span className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
+                      {row.description}
                     </span>
-                    {row.local_runtime?.path ? (
-                      <span
-                        className="agent-registry-status settings-status-pill-success shrink-0"
-                        title={row.local_runtime.path}
-                      >
-                        {row.local_runtime.version
-                          ? `本机已检测 · ${row.local_runtime.version}`
-                          : '本机已检测 CLI'}
+                    {row.authors.length || row.registry_id ? (
+                      <span className="mt-1 block truncate text-xs text-muted-foreground">
+                        {[row.authors.join('、'), row.registry_id]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </span>
                     ) : null}
-                  </div>
-                  <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
-                    {row.description}
-                  </p>
-                  <p className="mt-1 truncate text-xs text-muted-foreground">
-                    {[row.authors.join('、'), row.registry_id]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </p>
-                </div>
-                {tab === 'uninstalled' ? (
-                  <Button
-                    size="sm"
-                    className="h-8 shrink-0"
-                    disabled={
-                      !view?.fresh ||
-                      !row.platform_supported ||
-                      addingAgentId === row.agent_id
-                    }
-                    aria-label={t('agents.installAgentAria', {
-                      agent: row.display_name,
-                    })}
-                    onClick={() => onAdd(row)}
-                  >
-                    {addingAgentId === row.agent_id ? (
-                      <Loader2
-                        aria-hidden="true"
-                        className="mr-1.5 h-3.5 w-3.5 animate-spin"
-                      />
-                    ) : null}
-                    {row.platform_supported
-                      ? t('agents.fixInstall')
-                      : t('agents.platformUnsupported')}
-                  </Button>
-                ) : (
-                  <span
-                    role="status"
-                    className={cn(
-                      'agent-registry-status',
-                      row.installed
-                        ? 'settings-status-pill-success'
-                        : 'settings-status-pill-warning'
-                    )}
-                  >
-                    {row.installed
-                      ? t('agents.installed')
-                      : t('agents.notInstalled')}
                   </span>
-                )}
-              </li>
-            ))}
+                </>
+              );
+              const status = (
+                <span
+                  role="status"
+                  className={cn(
+                    'agent-registry-status',
+                    row.installed
+                      ? 'settings-status-pill-success'
+                      : 'settings-status-pill-warning'
+                  )}
+                >
+                  {row.installed
+                    ? t(tab === 'installed' ? 'agents.installed' : 'agents.disabled')
+                    : t('agents.notInstalled')}
+                </span>
+              );
+
+              return (
+                <li className="agent-registry-row" key={row.agent_id}>
+                  {row.added && onManage ? (
+                    <button
+                      type="button"
+                      className="flex w-full min-w-0 items-center gap-3 rounded-md text-left hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      aria-label={t('agents.openRegisteredAgent', {
+                        agent: row.display_name,
+                      })}
+                      onClick={() => onManage(row.agent_id)}
+                    >
+                      {identity}
+                      {status}
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        {t('agents.registryManage')}
+                      </span>
+                    </button>
+                  ) : (
+                    <>
+                      {identity}
+                      {tab === 'uninstalled' && !row.added ? (
+                        <Button
+                          size="sm"
+                          className="h-8 shrink-0"
+                          disabled={
+                            (!row.built_in && !view?.fresh) ||
+                            !row.platform_supported ||
+                            addingAgentId === row.agent_id
+                          }
+                          aria-label={t('agents.installAgentAria', {
+                            agent: row.display_name,
+                          })}
+                          onClick={() => onAdd(row)}
+                        >
+                          {addingAgentId === row.agent_id ? (
+                            <Loader2
+                              aria-hidden="true"
+                              className="mr-1.5 h-3.5 w-3.5 animate-spin"
+                            />
+                          ) : null}
+                          {row.platform_supported
+                            ? t('agents.addAgent')
+                            : t('agents.platformUnsupported')}
+                        </Button>
+                      ) : (
+                        status
+                      )}
+                    </>
+                  )}
+                </li>
+              );
+            })}
             {!loading && rows.length === 0 ? (
               <li className="px-4 py-10 text-center text-xs text-muted-foreground">
                 {query

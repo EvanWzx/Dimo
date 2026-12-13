@@ -371,7 +371,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn local_data_reset_restores_the_built_in_agent_catalog() {
+    async fn local_data_reset_leaves_no_registered_agents() {
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
             .connect_with(
@@ -391,9 +391,6 @@ mod tests {
         .fetch_all(&pool)
         .await
         .unwrap();
-        let expected: Vec<String> = api_types::AgentKind::built_in_bar_order()
-            .map(|kind| kind.as_str().to_string())
-            .collect();
-        assert_eq!(agent_ids, expected);
+        assert!(agent_ids.is_empty());
     }
 }

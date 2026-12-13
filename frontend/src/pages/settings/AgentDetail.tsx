@@ -283,7 +283,7 @@ export function AgentDetail({
               }}
             />
           </label>
-          {!agent.built_in ? (
+          {!agent.retired ? (
             <Button
               size="sm"
               variant="destructive"

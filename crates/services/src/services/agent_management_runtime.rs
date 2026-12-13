@@ -6,7 +6,6 @@ use std::{
 use agents::AgentId;
 use api_types::{
     AgentDiscoveryPhase, AgentDiscoveryProgressView, AgentLocalRuntimeView, AgentManagementView,
-    AgentRegistryView,
 };
 use tokio::sync::Mutex;
 
@@ -243,25 +242,6 @@ pub async fn overlay_local_runtime_evidence(
         {
             view.acp_version = Some(version);
         }
-    }
-}
-
-pub async fn overlay_registry_local_runtime_evidence(
-    runtime: &AgentManagementRuntimeState,
-    view: &mut AgentRegistryView,
-) {
-    let local_runtimes = runtime.local_runtimes().await;
-    for row in view
-        .installed
-        .iter_mut()
-        .chain(view.uninstalled.iter_mut())
-    {
-        row.local_runtime = local_runtimes.get(&row.agent_id).map(|evidence| {
-            AgentLocalRuntimeView {
-                path: evidence.path.display().to_string(),
-                version: evidence.version.clone(),
-            }
-        });
     }
 }
 

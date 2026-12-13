@@ -124,6 +124,28 @@ describe('AgentRegistryViewPanel', () => {
     expect(screen.queryByText('Alpha')).not.toBeInTheDocument();
   });
 
+  it('opens Agent settings from a registered row with an expired catalog', async () => {
+    const onManage = vi.fn();
+    const onAdd = vi.fn();
+    render(
+      <AgentRegistryViewPanel
+        view={{ ...view, fresh: false }}
+        loading={false}
+        addingAgentId={null}
+        onRefresh={vi.fn()}
+        onAdd={onAdd}
+        onManage={onManage}
+        onAddUserDefinition={vi.fn()}
+      />
+    );
+
+    const manage = screen.getByRole('button', { name: '打开 Pi 设置' });
+    manage.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(onManage).toHaveBeenCalledWith('pi');
+    expect(onAdd).not.toHaveBeenCalled();
+  });
+
   it('discloses snapshot freshness and blocks stale installation', async () => {
     render(
       <AgentRegistryViewPanel
@@ -139,7 +161,7 @@ describe('AgentRegistryViewPanel', () => {
     expect(
       screen.getByRole('status', { name: '注册表缓存已过期' })
     ).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('tab', { name: /未安装/ }));
+    await userEvent.click(screen.getByRole('tab', { name: /可添加/ }));
     expect(screen.getByRole('button', { name: '安装 Zeta' })).toBeDisabled();
   });
 
@@ -163,7 +185,7 @@ describe('AgentRegistryViewPanel', () => {
       expect.stringContaining('Alpha'),
     ]);
 
-    await userEvent.click(screen.getByRole('tab', { name: /未安装/ }));
+    await userEvent.click(screen.getByRole('tab', { name: /可添加/ }));
     expect(
       screen.getAllByRole('listitem').map((row) => row.textContent)
     ).toEqual([
@@ -336,22 +358,16 @@ describe('AgentRegistryViewPanel', () => {
       />
     );
 
-    await userEvent.click(screen.getByRole('tab', { name: /未安装/ }));
+    await userEvent.click(screen.getByRole('tab', { name: /可添加/ }));
     expect(screen.getByText('本机已检测 · 3000.15.14')).toBeInTheDocument();
-    expect(
-      screen.getAllByRole('listitem')[0]?.textContent
-    ).toContain('Devin');
+    expect(screen.getAllByRole('listitem')[0]?.textContent).toContain('Devin');
 
-    await userEvent.click(
-      screen.getByRole('tab', { name: '本地 CLI / ACP' })
-    );
+    await userEvent.click(screen.getByRole('tab', { name: '本地 CLI / ACP' }));
     expect(
       screen.getByRole('button', { name: '自动探测 ACP' })
     ).toBeInTheDocument();
 
-    await userEvent.click(
-      screen.getByRole('tab', { name: 'API 顾问 (Ask)' })
-    );
+    await userEvent.click(screen.getByRole('tab', { name: 'API 顾问 (Ask)' }));
     expect(
       screen.getByRole('button', { name: '拉取模型清单' })
     ).toBeInTheDocument();

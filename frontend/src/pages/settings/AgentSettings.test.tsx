@@ -12,6 +12,7 @@ import { AGENT_MODEL_MARKET_INTRO_KEY } from './AgentModelMarketIntroDialog';
 import { AgentSettings } from './AgentSettings';
 import {
   configField,
+  focusAgentSettingsForTest,
   resetAgentSettingsHarness,
 } from './agentSettingsTestHarness';
 import { pickAuthModeTab } from './agentSettingsTestUtils';
@@ -159,6 +160,7 @@ describe('AgentSettings', () => {
       redeemImportTicketMock,
       userSystem,
     });
+    focusAgentSettingsForTest();
   });
 
   it('shows the Agent page skeleton while the management bar is loading', () => {
@@ -179,6 +181,84 @@ describe('AgentSettings', () => {
     expect(
       screen.queryByRole('button', { name: 'Codex' })
     ).not.toBeInTheDocument();
+  });
+
+  it('opens registered Qoder and Antigravity details with their management actions', async () => {
+    localStorage.removeItem(AGENT_SETTINGS_FOCUS_KEY);
+    const user = userEvent.setup();
+    const qoder = {
+      agent_id: 'qoder_cli',
+      display_name: 'Qoder CLI',
+      description: 'Local Qoder',
+      source: 'user_definition',
+      built_in: false,
+      retired: false,
+      enabled: true,
+      position: 0,
+      lifecycle: 'needs_auth',
+      authentication: 'not_logged_in',
+      runtime_version: '1.1.111',
+      acp_version: '1.1.111',
+      active_operation: null,
+      rollback_available: false,
+      icon_light: null,
+      icon_dark: null,
+      icon_svg: null,
+    };
+    const antigravity = {
+      ...qoder,
+      agent_id: 'antigravity',
+      display_name: 'Google Antigravity',
+      source: 'built_in_profile',
+      built_in: true,
+      position: 1,
+    };
+    api.bar.mockResolvedValue([qoder, antigravity]);
+    api.registry.mockResolvedValue({
+      current_platform: 'linux-x86_64',
+      fresh: true,
+      installed: [qoder, antigravity].map((agent) => ({
+        ...agent,
+        registry_id: null,
+        version: agent.runtime_version,
+        authors: [],
+        added: true,
+        installed: true,
+        platform_supported: true,
+      })),
+      uninstalled: [],
+      presets: [],
+    });
+    api.userDefinition.mockResolvedValue(null);
+    api.setEnabled.mockResolvedValue({ ...antigravity, enabled: false });
+    render(<AgentSettings />);
+
+    expect(await screen.findByRole('tab', { name: '官方注册表' })).toHaveAttribute('aria-selected', 'true');
+    await user.click(
+      await screen.findByRole('button', { name: '打开 Qoder CLI 设置' })
+    );
+    expect(
+      await screen.findByRole('heading', { name: 'Qoder CLI' })
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: '移除' })).toBeEnabled();
+
+    await user.click(screen.getByRole('button', { name: '添加 Agent' }));
+    await user.click(
+      await screen.findByRole('button', {
+        name: '打开 Google Antigravity 设置',
+      })
+    );
+    expect(
+      await screen.findByRole('heading', { name: 'Google Antigravity' })
+    ).toBeVisible();
+    await user.click(screen.getByRole('switch', { name: '启用 Agent' }));
+    await user.click(screen.getByRole('button', { name: '仅关闭' }));
+    expect(api.setEnabled).toHaveBeenCalledWith('antigravity', false);
+    confirmShow.mockResolvedValue('confirmed');
+    api.bar.mockResolvedValue([qoder]);
+    await user.click(screen.getByRole('button', { name: '移除' }));
+    expect(api.remove).toHaveBeenCalledWith('antigravity');
+    expect(await screen.findByRole('tab', { name: '官方注册表' })).toBeVisible();
   });
 
   it('makes the first Agent icon the default Agent after reorder', async () => {

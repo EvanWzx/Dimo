@@ -31,7 +31,7 @@ use chrono::Utc;
 use db::{
     DBService,
     models::agent_management::{
-        AgentMembershipRepository, NewAgentMembership, RegistrySnapshotRepository,
+        AgentMembershipRepository, RegistrySnapshotRepository,
     },
 };
 use serde::Serialize;
@@ -613,41 +613,11 @@ async fn ensure_membership(pool: &SqlitePool, agent_id: &AgentId) -> anyhow::Res
     if repository.find(agent_id).await?.is_some() {
         return Ok(());
     }
-    if BuiltInProfileCatalog::bundled().profile(agent_id).is_some() {
-        anyhow::bail!("built-in Agent `{agent_id}` is missing from membership");
+    if BuiltInProfileCatalog::bundled().profile(agent_id).is_none() {
+        load_registry_snapshot(pool, true).await?;
     }
-    let snapshot = load_registry_snapshot(pool, true).await?.ok_or_else(|| {
-        anyhow::anyhow!("ACP Registry is empty; run `dimo-server list --refresh`")
-    })?;
-    let entry = snapshot
-        .entries
-        .iter()
-        .find(|entry| &entry.agent_id == agent_id)
-        .ok_or_else(|| anyhow::anyhow!("unknown Agent `{agent_id}`; run `dimo-server list`"))?;
-    let position = sqlx::query_scalar::<_, i64>(
-        "SELECT COALESCE(MAX(position), -1) + 1 FROM agent_membership",
-    )
-    .fetch_one(pool)
-    .await?;
-    repository
-        .add(NewAgentMembership {
-            agent_id: agent_id.clone(),
-            source: AgentSource::OfficialRegistry,
-            built_in: false,
-            retired: false,
-            enabled: true,
-            position,
-            retained_metadata_json: Some(
-                serde_json::json!({
-                    "name": entry.name,
-                    "description": entry.description,
-                    "version": entry.version,
-                    "registry_id": entry.registry_id,
-                })
-                .to_string(),
-            ),
-            retained_icon_svg: entry.icon_svg.clone(),
-        })
+    AgentManagementApplicationService::new(pool.clone())
+        .add(agent_id.clone())
         .await?;
     Ok(())
 }

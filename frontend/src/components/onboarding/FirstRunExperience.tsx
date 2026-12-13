@@ -227,16 +227,26 @@ export function FirstRunExperience({
       );
       if (!mountedRef.current || agentLoadRequestRef.current !== requestId)
         return;
-      if (managedAgents.length === 0) {
-        throw new Error(t('dialogs:onboarding.agentCatalogEmpty'));
-      }
-      const options = buildOnboardingAgentOptions(managedAgents, []);
+      const initialRegistry = managedAgents.length === 0
+        ? await rejectAfter(
+            agentManagementApi.registry(),
+            AGENT_LIST_TIMEOUT_MS,
+            t('dialogs:onboarding.agentLoadTimedOut')
+          )
+        : null;
+      if (!mountedRef.current || agentLoadRequestRef.current !== requestId)
+        return;
+      const options = buildOnboardingAgentOptions(managedAgents, [
+        ...(initialRegistry?.installed ?? []),
+        ...(initialRegistry?.uninstalled ?? []),
+      ]);
       setAgents(options);
       agentCatalogLoadedRef.current = true;
 
-      void agentManagementApi
-        .registry()
-        .then((registry) => {
+      void (initialRegistry
+        ? Promise.resolve(initialRegistry)
+        : agentManagementApi.registry()
+      ).then((registry) => {
           if (!mountedRef.current || agentLoadRequestRef.current !== requestId)
             return;
           setAgents(

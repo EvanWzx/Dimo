@@ -133,6 +133,16 @@ pub enum RegistryCacheFreshness {
     Stale,
 }
 
+impl RegistrySnapshot {
+    pub fn freshness_at(&self, now: DateTime<Utc>) -> RegistryCacheFreshness {
+        if now.signed_duration_since(self.fetched_at) <= FRESH_FOR {
+            RegistryCacheFreshness::Fresh
+        } else {
+            RegistryCacheFreshness::Stale
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RegistryView {
     pub snapshot_id: Uuid,
@@ -168,16 +178,10 @@ impl RegistryCache {
                 refresh_error,
             };
         };
-        let age = now.signed_duration_since(snapshot.fetched_at);
-        let freshness = if age <= FRESH_FOR {
-            RegistryCacheFreshness::Fresh
-        } else {
-            RegistryCacheFreshness::Stale
-        };
         RegistryView {
             snapshot_id: snapshot.id,
             fetched_at: Some(snapshot.fetched_at),
-            freshness,
+            freshness: snapshot.freshness_at(now),
             entries: snapshot.entries.clone(),
             refresh_error,
         }
@@ -282,7 +286,7 @@ impl RegistrySnapshotClient {
         if cache
             .snapshot
             .as_ref()
-            .is_some_and(|snapshot| now.signed_duration_since(snapshot.fetched_at) <= FRESH_FOR)
+            .is_some_and(|snapshot| snapshot.freshness_at(now) == RegistryCacheFreshness::Fresh)
         {
             return cache.view(now, None);
         }

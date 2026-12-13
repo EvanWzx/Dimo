@@ -1717,16 +1717,11 @@ impl ServerApplicationDomains {
     }
 
     async fn agent_registry_view(&self) -> Result<Value, ApplicationError> {
-        let mut view = self
+        let view = self
             .management()
-            .registry_view(RegistryCacheFreshness::Fresh, None)
+            .registry_view(&self.agent_management_runtime, None)
             .await
             .map_err(internal_error)?;
-        services::services::agent_management_runtime::overlay_registry_local_runtime_evidence(
-            &self.agent_management_runtime,
-            &mut view,
-        )
-        .await;
         serialize(view)
     }
 
@@ -1739,17 +1734,12 @@ impl ServerApplicationDomains {
     }
 
     async fn agent_registry_refresh(&self) -> Result<Value, ApplicationError> {
-        let (freshness, refresh_error) = self.refresh_registry_snapshot(true).await?;
-        let mut view = self
+        let (_, refresh_error) = self.refresh_registry_snapshot(true).await?;
+        let view = self
             .management()
-            .registry_view(freshness, refresh_error)
+            .registry_view(&self.agent_management_runtime, refresh_error)
             .await
             .map_err(internal_error)?;
-        services::services::agent_management_runtime::overlay_registry_local_runtime_evidence(
-            &self.agent_management_runtime,
-            &mut view,
-        )
-        .await;
         serialize(view)
     }
 
@@ -1767,15 +1757,7 @@ impl ServerApplicationDomains {
             .unwrap_or_default();
         let cached_freshness = cache
             .snapshot()
-            .map(|snapshot| {
-                if Utc::now().signed_duration_since(snapshot.fetched_at)
-                    <= chrono::Duration::hours(24)
-                {
-                    RegistryCacheFreshness::Fresh
-                } else {
-                    RegistryCacheFreshness::Stale
-                }
-            })
+            .map(|snapshot| snapshot.freshness_at(Utc::now()))
             .unwrap_or(RegistryCacheFreshness::Empty);
         if !force && cached_freshness == RegistryCacheFreshness::Fresh {
             return Ok((cached_freshness, None));
@@ -1811,10 +1793,32 @@ impl ServerApplicationDomains {
 
     async fn agent_registry_add_and_install(&self, args: Value) -> Result<Value, ApplicationError> {
         let args: AgentIdArgs = parse(args)?;
-        self.management()
+        let agent = self.management()
             .add(args.agent_id.clone())
             .await
             .map_err(internal_error)?;
+        if agent.enabled
+            && agent.lifecycle == api_types::AgentLifecycleState::Uninstalled
+            && let Some(runtime) = self.agent_management_runtime.local_runtime(&args.agent_id).await
+            && services::services::native_engine_adopt::adopt_native_engine_if_needed(
+                &self.pool,
+                &args.agent_id,
+                &runtime.path,
+                runtime.version.as_deref(),
+                None,
+            )
+            .await
+            .map_err(internal_error)?
+        {
+            let _ = super::management::persist_observed_authentication(&self.pool, &args.agent_id).await;
+            self.events.emit("agent-management-snapshot-invalidated", json!({ "agentId": args.agent_id }));
+            return serialize(AgentOperationReceipt {
+                operation_id: Uuid::new_v4().to_string(),
+                agent_id: args.agent_id,
+                kind: AgentOperationKind::Install,
+                status: AgentOperationStatus::Succeeded,
+            });
+        }
         self.queue_host_agent_install(
             AgentInstallVersionArgs {
                 agent_id: args.agent_id,
@@ -2335,11 +2339,61 @@ impl ServerApplicationDomains {
 
     async fn agent_management_remove(&self, args: Value) -> Result<Value, ApplicationError> {
         let args: AgentIdArgs = parse(args)?;
-        sqlx::query("DELETE FROM agent_membership WHERE agent_id = ? AND built_in = 0")
+        let mut tx = self.pool.begin().await.map_err(internal_error)?;
+        let changed = sqlx::query(
+            r#"DELETE FROM agent_membership AS member
+               WHERE agent_id = ?
+                 AND NOT EXISTS (
+                     SELECT 1 FROM agent_install_operation
+                     WHERE agent_id = member.agent_id AND status IN ('queued', 'running')
+                 )"#,
+        )
+        .bind(args.agent_id.as_str())
+        .execute(&mut *tx)
+        .await
+        .map_err(internal_error)?
+        .rows_affected();
+        if changed == 0 {
+            let exists = sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT 1 FROM agent_membership WHERE agent_id = ?)",
+            )
             .bind(args.agent_id.as_str())
-            .execute(&self.pool)
+            .fetch_one(&mut *tx)
             .await
             .map_err(internal_error)?;
+            if exists {
+                return Err(ApplicationError::conflict("Agent 已有正在执行的管理操作"));
+            }
+            tx.rollback().await.map_err(internal_error)?;
+            return serialize(self.management().list().await.map_err(internal_error)?);
+        }
+        sqlx::query("DELETE FROM agent_setting WHERE agent_type = ?")
+            .bind(args.agent_id.as_str())
+            .execute(&mut *tx)
+            .await
+            .map_err(internal_error)?;
+        sqlx::query("DELETE FROM agent_capability_catalog WHERE agent_type = ?")
+            .bind(args.agent_id.as_str())
+            .execute(&mut *tx)
+            .await
+            .map_err(internal_error)?;
+        sqlx::query(
+            r#"UPDATE sessions SET provider_instance_id = NULL
+               WHERE agent_id = ? AND provider_instance_id IN (
+                   SELECT instance_id FROM provider_instances WHERE agent_id = ?
+               )"#,
+        )
+        .bind(args.agent_id.as_str())
+        .bind(args.agent_id.as_str())
+        .execute(&mut *tx)
+        .await
+        .map_err(internal_error)?;
+        sqlx::query("DELETE FROM provider_instances WHERE agent_id = ?")
+            .bind(args.agent_id.as_str())
+            .execute(&mut *tx)
+            .await
+            .map_err(internal_error)?;
+        tx.commit().await.map_err(internal_error)?;
         self.events.emit(
             "agent-management-snapshot-invalidated",
             json!({ "agentId": args.agent_id }),

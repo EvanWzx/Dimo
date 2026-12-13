@@ -35,44 +35,6 @@ async fn migrated_pool() -> SqlitePool {
     pool
 }
 
-async fn seed_legacy_settings(pool: &SqlitePool) {
-    for (position, agent_id) in [
-        "claude_code",
-        "codex",
-        "opencode",
-        "antigravity",
-        "openclaw",
-        "cline",
-        "hermes",
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        sqlx::query(
-            r#"INSERT INTO agent_setting (agent_type, enabled, sort_order)
-               VALUES (?, 1, ?)
-               ON CONFLICT(agent_type) DO UPDATE SET
-                   enabled = 1,
-                   sort_order = excluded.sort_order,
-                   installed_version = NULL,
-                   env_json = NULL,
-                   config_json = NULL,
-                   auto_approve_mode = 'off',
-                   runtime_cli_path = NULL,
-                   runtime_cli_version = NULL,
-                   runtime_cli_revision = NULL,
-                   runtime_acp_path = NULL,
-                   runtime_acp_version = NULL,
-                   runtime_acp_revision = NULL"#,
-        )
-        .bind(agent_id)
-        .bind(position as i64)
-        .execute(pool)
-        .await
-        .unwrap();
-    }
-}
-
 #[tokio::test]
 async fn agent_management_migration_fixtures_recover_old_operations_without_replay() {
     let pool = migrated_pool().await;
@@ -641,290 +603,56 @@ async fn latest_error_output_prefers_unread_install_failures() {
 }
 
 #[tokio::test]
-async fn migration_seeds_and_promotes_the_current_built_in_agent_catalog() {
+async fn migration_keeps_the_initial_membership_empty_across_restarts() {
     let pool = migrated_pool().await;
-    seed_legacy_settings(&pool).await;
-    sqlx::query(
-        "UPDATE agent_setting SET enabled = 0, config_json = '{\"apiKey\":\"configured\"}' WHERE agent_type = 'antigravity'",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
-    sqlx::query(
-        r#"UPDATE agent_setting SET
-               runtime_cli_path = '/fixture/cline',
-               runtime_cli_version = '3.0.9',
-               runtime_cli_revision = 'cli-revision',
-               runtime_acp_path = '/fixture/cline-acp',
-               runtime_acp_version = '3.0.9',
-               runtime_acp_revision = 'acp-revision'
-           WHERE agent_type = 'cline'"#,
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
-    sqlx::query("UPDATE agent_setting SET enabled = 0 WHERE agent_type = 'codex'")
-        .execute(&pool)
-        .await
-        .unwrap();
-
+    let repository = AgentMembershipRepository::new(pool.clone());
     LegacyAgentMigration::run(&pool).await.unwrap();
-
-    let memberships = AgentMembershipRepository::new(pool.clone())
-        .list()
-        .await
-        .unwrap();
-    assert_eq!(
-        memberships
-            .iter()
-            .map(|row| (row.agent_id.as_str(), row.enabled))
-            .collect::<Vec<_>>(),
-        [
-            ("claude_code", true),
-            ("codex", false),
-            ("muse_code", true),
-            ("pi", true),
-            ("opencode", true),
-            ("grok", true),
-            ("cursor", true),
-            ("deepseek_harness", true),
-            ("antigravity", false),
-            ("cline", true),
-            ("openclaw", true),
-            ("hermes", true),
-            ("codebuddy", true),
-            ("kimi_code", true),
-            ("qoder", true),
-            ("kiro", false),
-            ("auggie", false),
-            ("trae", false),
-            ("command_code", false),
-            ("zcode", false),
-            ("omp", true),
-        ]
-    );
-    assert!(
-        memberships
-            .iter()
-            .find(|row| row.agent_id.as_str() == "antigravity")
-            .is_some_and(|row| row.source == AgentSource::BuiltInProfile && row.built_in)
-    );
-    assert!(
-        memberships
-            .iter()
-            .filter(|row| matches!(row.agent_id.as_str(), "openclaw" | "hermes"))
-            .all(|row| row.source == AgentSource::BuiltInProfile && row.built_in)
-    );
-    for agent_id in [
-        "claude_code",
-        "codex",
-        "muse_code",
-        "antigravity",
-        "openclaw",
-        "opencode",
-        "cline",
-        "hermes",
-        "codebuddy",
-        "kimi_code",
-        "pi",
-        "grok",
-        "cursor",
-        "deepseek_harness",
-        "qoder",
-        "kiro",
-        "auggie",
-        "trae",
-        "command_code",
-        "zcode",
-        "omp",
-    ] {
-        assert!(
-            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM agent_setting WHERE agent_type = ?")
-                .bind(agent_id)
-                .fetch_one(&pool)
-                .await
-                .unwrap()
-                == 1,
-            "built-in `{agent_id}` must have an agent_setting row"
-        );
-    }
-
-    // The completion marker makes the migration one-shot even if old rows
-    // change later.
-    sqlx::query("UPDATE agent_setting SET config_json = '{}' WHERE agent_type = 'antigravity'")
-        .execute(&pool)
-        .await
-        .unwrap();
     LegacyAgentMigration::run(&pool).await.unwrap();
-    assert!(
-        AgentMembershipRepository::new(pool.clone())
-            .find(&AgentId::parse("antigravity").unwrap())
-            .await
-            .unwrap()
-            .is_some()
-    );
-
-    let history_pool = migrated_pool().await;
-    seed_legacy_settings(&history_pool).await;
-    // A fresh database has no Session row, so create the smallest valid legacy
-    // history binding through the already-migrated conversation tables.
-    let session_id = uuid::Uuid::new_v4();
-    sqlx::query("PRAGMA foreign_keys = OFF")
-        .execute(&history_pool)
-        .await
-        .unwrap();
-    sqlx::query(
-        r#"INSERT INTO sessions (id, workspace_id, executor, status, agent_type)
-           VALUES (?, ?, 'CLINE', 'done', 'cline')"#,
-    )
-    .bind(session_id)
-    .bind(uuid::Uuid::new_v4())
-    .execute(&history_pool)
-    .await
-    .unwrap();
-    LegacyAgentMigration::run(&history_pool).await.unwrap();
-    assert!(
-        AgentMembershipRepository::new(history_pool)
-            .find(&AgentId::parse("cline").unwrap())
-            .await
-            .unwrap()
-            .is_some()
-    );
+    assert!(repository.list().await.unwrap().is_empty());
 }
 
 #[tokio::test]
-async fn migration_rewrites_the_previous_default_agent_bar_order() {
+async fn migration_prunes_factory_memberships_and_preserves_configured_agents() {
     let pool = migrated_pool().await;
-    for (position, agent_id) in [
-        "claude_code",
-        "codex",
-        "antigravity",
-        "openclaw",
-        "opencode",
-        "cline",
-        "hermes",
-        "codebuddy",
-        "kimi_code",
-        "pi",
-        "grok",
-        "cursor",
-        "deepseek_harness",
-        "qoder",
-        "vendor.custom",
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        sqlx::query(
-            r#"INSERT INTO agent_membership
-               (agent_id, source, built_in, retired, enabled, position)
-               VALUES (?, ?, ?, 0, 1, ?)"#,
-        )
-        .bind(agent_id)
-        .bind(if agent_id == "vendor.custom" {
-            "official_registry"
-        } else {
-            "built_in_profile"
-        })
-        .bind(agent_id != "vendor.custom")
-        .bind(position as i64)
-        .execute(&pool)
-        .await
-        .unwrap();
-    }
     sqlx::query(
-        r#"INSERT INTO agent_management_migration_state (migration_key, completed_at)
-           VALUES ('legacy-agent-settings-v1', datetime('now', 'subsec'))"#,
+        r#"INSERT INTO agent_membership (agent_id, source, built_in, retired, enabled, position)
+           VALUES ('codex', 'built_in_profile', 1, 0, 1, 3),
+                  ('pi', 'built_in_profile', 1, 0, 1, 1),
+                  ('custom', 'official_registry', 0, 0, 0, 2)"#,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        r#"UPDATE agent_setting SET enabled = 0, config_json = '{"model":"fixture"}'
+           WHERE agent_type = 'opencode'"#,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        r#"INSERT INTO agent_installation (agent_id, ownership, lifecycle, updated_at)
+           VALUES ('codex', 'external', 'uninstalled', CURRENT_TIMESTAMP)"#,
     )
     .execute(&pool)
     .await
     .unwrap();
 
     LegacyAgentMigration::run(&pool).await.unwrap();
+    let repository = AgentMembershipRepository::new(pool.clone());
+    assert!(repository.find(&AgentId::parse("pi").unwrap()).await.unwrap().is_none());
+    let codex = repository.find(&AgentId::parse("codex").unwrap()).await.unwrap().unwrap();
+    assert_eq!(codex.position, 3);
+    let imported = repository.find(&AgentId::parse("opencode").unwrap()).await.unwrap().unwrap();
+    assert!(!imported.enabled);
+    assert!(repository.find(&AgentId::parse("custom").unwrap()).await.unwrap().is_some());
 
-    let memberships = AgentMembershipRepository::new(pool.clone())
-        .list()
-        .await
-        .unwrap();
-    assert_eq!(
-        memberships
-            .iter()
-            .map(|row| row.agent_id.as_str())
-            .collect::<Vec<_>>(),
-        [
-            "claude_code",
-            "codex",
-            "muse_code",
-            "pi",
-            "opencode",
-            "grok",
-            "cursor",
-            "deepseek_harness",
-            "antigravity",
-            "cline",
-            "openclaw",
-            "hermes",
-            "codebuddy",
-            "kimi_code",
-            "qoder",
-            "kiro",
-            "auggie",
-            "trae",
-            "command_code",
-            "zcode",
-            "omp",
-            "vendor.custom",
-        ]
-    );
-
-    LegacyAgentMigration::run(&pool).await.unwrap();
-    let again = AgentMembershipRepository::new(pool).list().await.unwrap();
-    assert_eq!(
-        again
-            .iter()
-            .map(|row| row.agent_id.as_str())
-            .collect::<Vec<_>>(),
-        memberships
-            .iter()
-            .map(|row| row.agent_id.as_str())
-            .collect::<Vec<_>>()
-    );
-}
-
-#[tokio::test]
-async fn migration_keeps_a_customized_agent_bar_order() {
-    let pool = migrated_pool().await;
-    for (position, agent_id) in ["pi", "claude_code", "codex", "opencode"]
-        .into_iter()
-        .enumerate()
-    {
-        sqlx::query(
-            r#"INSERT INTO agent_membership
-               (agent_id, source, built_in, retired, enabled, position)
-               VALUES (?, 'built_in_profile', 1, 0, 1, ?)"#,
-        )
-        .bind(agent_id)
-        .bind(position as i64)
+    sqlx::query("DELETE FROM agent_membership WHERE agent_id = 'codex'")
         .execute(&pool)
         .await
         .unwrap();
-    }
-    sqlx::query(
-        r#"INSERT INTO agent_management_migration_state (migration_key, completed_at)
-           VALUES ('legacy-agent-settings-v1', datetime('now', 'subsec'))"#,
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
-
     LegacyAgentMigration::run(&pool).await.unwrap();
-
-    let memberships = AgentMembershipRepository::new(pool).list().await.unwrap();
-    let ids = memberships
-        .iter()
-        .map(|row| row.agent_id.as_str())
-        .collect::<Vec<_>>();
-    assert_eq!(&ids[..4], &["pi", "claude_code", "codex", "opencode"]);
+    assert!(repository.find(&codex.agent_id).await.unwrap().is_none());
 }
 
 #[tokio::test]
@@ -1024,9 +752,23 @@ async fn fresh_install_enqueue_waits_for_the_startup_warmup_writer() {
     let pool = DBService::new_at(temp.path()).await.unwrap().pool;
     let agent_id = AgentId::parse("codex").unwrap();
 
+    AgentMembershipRepository::new(pool.clone())
+        .add(NewAgentMembership {
+            agent_id: agent_id.clone(),
+            source: AgentSource::BuiltInProfile,
+            built_in: true,
+            retired: false,
+            enabled: true,
+            position: 0,
+            retained_metadata_json: None,
+            retained_icon_svg: None,
+        })
+        .await
+        .unwrap();
+
     let mut warmup_write = pool.begin().await.unwrap();
     sqlx::query(
-        "UPDATE agent_membership SET updated_at = CURRENT_TIMESTAMP WHERE agent_id = 'claude_code'",
+        "UPDATE agent_membership SET updated_at = CURRENT_TIMESTAMP WHERE agent_id = 'codex'",
     )
     .execute(&mut *warmup_write)
     .await

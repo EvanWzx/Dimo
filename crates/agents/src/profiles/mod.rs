@@ -768,7 +768,7 @@ impl BuiltInProfileCatalog {
 
     /// Permanent built-ins plus community presets that still receive a
     /// management profile after the user adds them. This catalog is not a
-    /// membership source: `ensure_current_built_ins` only seeds [`Self::bundled`].
+    /// membership source. The Agent is registered when the user adds it.
     pub fn management() -> Self {
         let mut profiles = Self::bundled().profiles;
         profiles.extend(community_managed_profiles());

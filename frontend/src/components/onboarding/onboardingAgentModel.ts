@@ -152,7 +152,7 @@ export function buildOnboardingAgentOptions(
         runtimeInstalled,
         localDetected,
         lifecycle,
-        needsInstallation: !acpReady,
+        needsInstallation: !(managed ?? registry?.added) || !acpReady,
       };
     })
     .sort((left, right) => {

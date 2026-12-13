@@ -10,7 +10,7 @@ import {
 import { renderWithQueryClient as render } from '@/test/QueryClientHarness';
 
 import { AgentSettings } from './AgentSettings';
-import { resetAgentSettingsHarness } from './agentSettingsTestHarness';
+import { focusAgentSettingsForTest, resetAgentSettingsHarness } from './agentSettingsTestHarness';
 
 const api = vi.hoisted(() => ({
   bar: vi.fn(),
@@ -156,6 +156,7 @@ describe('AgentSettings (provisioning, preflight & updates)', () => {
       redeemImportTicketMock,
       userSystem,
     });
+    focusAgentSettingsForTest();
   });
 
   it('lets the user install an added Agent when preflight finds no valid installation', async () => {

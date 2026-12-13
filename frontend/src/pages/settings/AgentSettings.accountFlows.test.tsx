@@ -6,7 +6,7 @@ import { toast } from '@/components/ui/toast';
 import { renderWithQueryClient as render } from '@/test/QueryClientHarness';
 
 import { AgentSettings } from './AgentSettings';
-import { resetAgentSettingsHarness } from './agentSettingsTestHarness';
+import { focusAgentSettingsForTest, resetAgentSettingsHarness } from './agentSettingsTestHarness';
 import { pickAuthModeTab } from './agentSettingsTestUtils';
 
 const api = vi.hoisted(() => ({
@@ -152,9 +152,11 @@ describe('AgentSettings (account flows & post-operation refreshes)', () => {
       redeemImportTicketMock,
       userSystem,
     });
+    focusAgentSettingsForTest();
   });
 
   it('refreshes login status after a terminal account flow finishes', async () => {
+    focusAgentSettingsForTest('cursor');
     const user = userEvent.setup();
     const loggedOut = {
       agent_id: 'cursor',

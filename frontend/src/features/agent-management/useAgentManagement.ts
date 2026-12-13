@@ -192,7 +192,11 @@ export function useAgentManagement() {
     setState((current) => optimisticAddRegistryAgent(current, row));
     try {
       const receipt = await agentManagementApi.addAndInstall(row.agent_id);
-      setState((current) => beginQueuedOperation(current, receipt));
+      if (receipt.status === 'succeeded') {
+        await refresh();
+      } else {
+        setState((current) => beginQueuedOperation(current, receipt));
+      }
     } catch (nextError) {
       await agentManagementApi
         .bar()
@@ -202,7 +206,7 @@ export function useAgentManagement() {
         .catch(() => undefined);
       throw nextError;
     }
-  }, []);
+  }, [refresh]);
 
   const mergeAgent = useCallback((updated: AgentManagementView) => {
     setState((current) => ({
