@@ -366,7 +366,7 @@ pub(super) const QODER_ACTIONS: &[ProfileManagementAction] = &[terminal_action(
     "登录 Qoder",
     "打开浏览器完成 Qoder 官方账号登录",
     ProfileManagementActionKind::Login,
-    &[program("qodercli", &["login"])],
+    &[program("qodercli", &["login"]), program("qoder", &["login"])],
 )];
 pub(super) const KIRO_ACTIONS: &[ProfileManagementAction] = &[
     terminal_action(

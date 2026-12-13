@@ -51,6 +51,10 @@ pub struct LocalAcpCliProbeView {
     pub display_name: Option<String>,
     pub protocol_version: Option<String>,
     pub acp_supported: bool,
+    #[serde(default)]
+    pub authentication_required: bool,
+    #[serde(default)]
+    pub terminal_login_available: bool,
     pub acp_args: Vec<String>,
     #[serde(default)]
     pub modes: Vec<String>,

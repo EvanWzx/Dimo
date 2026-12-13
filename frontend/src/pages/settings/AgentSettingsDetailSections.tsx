@@ -15,6 +15,7 @@ import type {
   UserAgentDefinitionView,
 } from 'shared/types';
 
+import { Button } from '@/components/ui/button';
 import type { AgentOperationState } from '@/features/agent-management';
 
 import { AgentAuthModeControl } from './AgentAuthModeControl';
@@ -211,6 +212,9 @@ export function AgentSettingsDetailSections({
     [onDirtySource]
   );
 
+  const loginAction = actions?.actions.find(
+    (action) => action.kind === 'login'
+  );
   const authenticationPanel =
     selectedAgent.agent_id === 'deepseek_harness' ? (
       <AgentLockedSurface locked={agentLocked}>
@@ -321,6 +325,29 @@ export function AgentSettingsDetailSections({
           }
           locked={agentLocked}
         />
+      </AgentLockedSurface>
+    ) : loginAction && effectiveAuthentication !== 'account' ? (
+      <AgentLockedSurface locked={agentLocked}>
+        <div className="flex flex-wrap items-center justify-between gap-2 py-2">
+          <span className="text-xs text-muted-foreground">
+            {loginAction.unavailable_reason ||
+              t(loginAction.description_key, {
+                defaultValue: loginAction.description,
+              })}
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={
+              !loginAction.available ||
+              Boolean(actionRunning) ||
+              Boolean(operationBusy)
+            }
+            onClick={() => onRunManagementAction(loginAction.id)}
+          >
+            {t(loginAction.label_key, { defaultValue: loginAction.label })}
+          </Button>
+        </div>
       </AgentLockedSurface>
     ) : undefined;
 

@@ -782,11 +782,11 @@ export function AgentSettings() {
         return next;
       });
       const [nextConfig, nextActions] = await Promise.all([
-        agentManagementApi.readConfig(selectedAgentId),
+        agentManagementApi.readConfig(selectedAgentId).catch(() => null),
         agentManagementApi.actions(selectedAgentId),
       ]);
       if (authRefreshGeneration.current !== generation) return null;
-      inspectCacheRef.current.config.set(inspectKey, nextConfig);
+      if (nextConfig) inspectCacheRef.current.config.set(inspectKey, nextConfig);
       inspectCacheRef.current.actions.set(inspectKey, nextActions);
       setConfig(nextConfig);
       setActions(nextActions);

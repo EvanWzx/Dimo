@@ -71,7 +71,11 @@ impl ApiAdvisorConfig {
             .ok_or_else(|| "Missing DIMO_API_ADVISOR_MODEL".to_string())?;
         let mut configured_models = vec![default_model.clone()];
         if let Some(raw_models) = env.get(ENV_API_ADVISOR_MODELS) {
-            for item in raw_models.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+            for item in raw_models
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
                 if !configured_models.iter().any(|existing| existing == item) {
                     configured_models.push(item.to_string());
                 }
@@ -106,128 +110,153 @@ pub fn build_http_client(timeout: Duration) -> Result<reqwest::Client, String> {
         .map_err(|err| format!("Failed to construct HTTP client: {err}"))
 }
 
-pub fn openai_endpoint(base_url: &str, suffix: &str) -> String {
-    let base = base_url.trim().trim_end_matches('/');
+fn completion_endpoint(base_url: &str, suffix: &str) -> String {
+    let Ok(mut url) = url::Url::parse(base_url.trim()) else {
+        return base_url.to_string();
+    };
+    let path = url.path().trim_end_matches('/');
     let suffix = suffix.trim_start_matches('/');
-    if base.ends_with("/v1") {
+    if path
+        .strip_suffix(suffix)
+        .is_some_and(|prefix| prefix.ends_with('/'))
+    {
+        return url.to_string();
+    }
+    let base = ["/chat/completions", "/messages", "/responses", "/models"]
+        .iter()
+        .find_map(|leaf| path.strip_suffix(leaf))
+        .unwrap_or(path);
+    let version = base.rsplit('/').next().unwrap_or_default();
+    let path = if crate::engine::model_catalog::is_api_version_segment(version) {
         format!("{base}/{suffix}")
     } else {
         format!("{base}/v1/{suffix}")
-    }
+    };
+    url.set_path(&path);
+    url.to_string()
+}
+
+pub fn openai_endpoint(base_url: &str, suffix: &str) -> String {
+    completion_endpoint(base_url, suffix)
 }
 
 pub fn anthropic_endpoint(base_url: &str, suffix: &str) -> String {
-    let base = base_url.trim().trim_end_matches('/');
-    let suffix = suffix.trim_start_matches('/');
-    if base.ends_with("/v1") {
-        format!("{base}/{suffix}")
-    } else {
-        format!("{base}/v1/{suffix}")
-    }
+    completion_endpoint(base_url, suffix)
 }
 
 pub async fn probe_models(
     request: ApiAdvisorModelProbeRequest,
 ) -> Result<ApiAdvisorModelProbeView, String> {
-    let base_url = request.base_url.trim().trim_end_matches('/').to_string();
-    if !base_url.starts_with("http://") && !base_url.starts_with("https://") {
-        return Err("API base URL must start with http:// or https://".to_string());
-    }
-    let client = build_http_client(MODEL_PROBE_TIMEOUT)?;
-    let url = match request.protocol {
-        ApiAdvisorProtocol::OpenAiChat => openai_endpoint(&base_url, "models"),
-        ApiAdvisorProtocol::AnthropicMessages => anthropic_endpoint(&base_url, "models"),
-    };
-    let mut req = client.get(&url);
-    let key = request.api_key.trim();
-    match request.protocol {
-        ApiAdvisorProtocol::OpenAiChat => {
-            if !key.is_empty() {
-                req = req.bearer_auth(key);
-            }
-        }
-        ApiAdvisorProtocol::AnthropicMessages => {
-            req = req.header("anthropic-version", ANTHROPIC_VERSION);
-            if !key.is_empty() {
-                req = req.header("x-api-key", key);
-            }
-        }
-    }
+    let base = url::Url::parse(request.base_url.trim())
+        .ok()
+        .filter(|url| {
+            matches!(url.scheme(), "http" | "https")
+                && url.host_str().is_some()
+                && url.username().is_empty()
+                && url.password().is_none()
+        })
+        .ok_or_else(|| "API base URL must be a valid http:// or https:// URL".to_string())?;
+    let client = reqwest::Client::builder()
+        .connect_timeout(MODEL_PROBE_TIMEOUT)
+        .timeout(MODEL_PROBE_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|err| format!("Failed to construct HTTP client: {err}"))?;
 
-    let response = match req.send().await {
-        Ok(resp) => resp,
-        Err(err) => {
-            return Ok(ApiAdvisorModelProbeView {
-                reachable: false,
-                models: request
-                    .default_model
-                    .into_iter()
-                    .filter(|m| !m.trim().is_empty())
-                    .collect(),
-                diagnostic: Some(format!("Request to `{url}` failed: {err}")),
-            });
-        }
-    };
-
-    let status = response.status();
-    let body = response.text().await.unwrap_or_default();
-    if !status.is_success() {
-        return Ok(ApiAdvisorModelProbeView {
-            reachable: false,
-            models: request
-                .default_model
-                .into_iter()
-                .filter(|m| !m.trim().is_empty())
-                .collect(),
-            diagnostic: Some(format!(
-                "HTTP {} from `{url}`: {}",
-                status.as_u16(),
-                truncate_diagnostic(&body)
-            )),
-        });
-    }
-
-    let mut models = parse_models_list_json(&body);
-    if let Some(default_model) = request
-        .default_model
-        .as_deref()
-        .map(str::trim)
-        .filter(|m| !m.is_empty())
-        && !models.iter().any(|existing| existing == default_model)
-    {
-        models.insert(0, default_model.to_string());
-    }
-    Ok(ApiAdvisorModelProbeView {
-        reachable: true,
-        models,
-        diagnostic: None,
-    })
-}
-
-pub fn parse_models_list_json(raw: &str) -> Vec<String> {
-    let Ok(val) = serde_json::from_str::<Value>(raw) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    if let Some(arr) = val
-        .get("data")
-        .and_then(Value::as_array)
-        .or_else(|| val.get("models").and_then(Value::as_array))
-    {
-        for item in arr {
-            if let Some(id) = item
-                .get("id")
-                .or_else(|| item.get("name"))
-                .and_then(Value::as_str)
-            {
-                let trimmed = id.trim();
-                if !trimmed.is_empty() && !out.iter().any(|existing| existing == trimmed) {
-                    out.push(trimmed.to_string());
+    let discovery = async {
+        let mut first_error = None;
+        for mut url in crate::engine::model_catalog::model_catalog_urls(&base) {
+            match fetch_model_pages(&client, &request, &mut url).await {
+                Ok(models) => return Ok(models),
+                Err(error) => {
+                    first_error.get_or_insert(error);
                 }
             }
         }
+        Err(first_error.unwrap_or_else(|| "Provider did not return a model list".to_string()))
+    };
+    let result = tokio::time::timeout(MODEL_PROBE_TIMEOUT, discovery)
+        .await
+        .unwrap_or_else(|_| Err("Timed out while fetching models".to_string()));
+    Ok(match result {
+        Ok(models) => ApiAdvisorModelProbeView {
+            reachable: true,
+            models,
+            diagnostic: None,
+        },
+        Err(error) => ApiAdvisorModelProbeView {
+            reachable: false,
+            models: Vec::new(),
+            diagnostic: Some(error),
+        },
+    })
+}
+
+async fn fetch_model_pages(
+    client: &reqwest::Client,
+    request: &ApiAdvisorModelProbeRequest,
+    url: &mut url::Url,
+) -> Result<Vec<String>, String> {
+    let key = request.api_key.trim();
+    let mut models = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for _ in 0..8 {
+        let mut req = client.get(url.clone());
+        match request.protocol {
+            ApiAdvisorProtocol::OpenAiChat if !key.is_empty() => req = req.bearer_auth(key),
+            ApiAdvisorProtocol::AnthropicMessages => {
+                req = req.header("anthropic-version", ANTHROPIC_VERSION);
+                if !key.is_empty() {
+                    req = req.header("x-api-key", key);
+                }
+            }
+            _ => {}
+        }
+        let response = req
+            .send()
+            .await
+            .map_err(|_| "Could not reach the model endpoint".to_string())?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(format!("{} returned HTTP {status}", url.path()));
+        }
+        let value: Value = response
+            .json()
+            .await
+            .map_err(|_| "Model endpoint did not return valid JSON".to_string())?;
+        let entries = value
+            .get("data")
+            .and_then(Value::as_array)
+            .or_else(|| value.get("models").and_then(Value::as_array))
+            .or_else(|| value.as_array())
+            .ok_or_else(|| "Response was missing a model list".to_string())?;
+        for entry in entries {
+            if let Some(id) = entry
+                .as_str()
+                .or_else(|| {
+                    entry
+                        .get("id")
+                        .or_else(|| entry.get("name"))
+                        .and_then(Value::as_str)
+                })
+                .map(str::trim)
+                .filter(|id| !id.is_empty() && seen.insert((*id).to_string()))
+            {
+                models.push(id.to_string());
+            }
+        }
+        if value.get("has_more").and_then(Value::as_bool) != Some(true) {
+            return Ok(models);
+        }
+        let cursor = value
+            .get("last_id")
+            .and_then(Value::as_str)
+            .filter(|cursor| !cursor.is_empty())
+            .ok_or_else(|| "Model list did not provide its next page cursor".to_string())?;
+        url.set_query(None);
+        url.query_pairs_mut().append_pair("after_id", cursor);
     }
-    out
+    Err("Model list exceeded the page limit".to_string())
 }
 
 pub async fn complete_once(
@@ -391,7 +420,10 @@ async fn call_openai_chat(
             if let Some(m) = val.get("model").and_then(Value::as_str) {
                 outcome.served_model = Some(m.to_string());
             }
-            if let Some(choice) = val.get("choices").and_then(Value::as_array).and_then(|c| c.first())
+            if let Some(choice) = val
+                .get("choices")
+                .and_then(Value::as_array)
+                .and_then(|c| c.first())
                 && let Some(delta) = choice.get("delta")
             {
                 if let Some(reasoning) = delta
@@ -660,12 +692,50 @@ mod tests {
         );
     }
 
-    #[test]
-    fn parses_model_ids_without_duplicates() {
-        let raw = r#"{"data":[{"id":"gpt-4o"},{"id":"claude-sonnet-4-5"},{"id":"gpt-4o"}]}"#;
-        assert_eq!(
-            parse_models_list_json(raw),
-            vec!["gpt-4o", "claude-sonnet-4-5"]
+    #[tokio::test]
+    async fn probes_full_endpoint_and_returns_only_discovered_models() {
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base_url = format!(
+            "http://{}/v1/chat/completions",
+            listener.local_addr().unwrap()
         );
+        let server = tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                request.push(stream.read_u8().await.unwrap());
+            }
+            let request = String::from_utf8(request).unwrap();
+            assert!(request.starts_with("GET /v1/models "));
+            assert!(
+                request
+                    .to_ascii_lowercase()
+                    .contains("authorization: bearer test-key")
+            );
+            let body = r#"{"data":[{"id":"one"},{"id":"two"},{"id":"one"}]}"#;
+            stream
+                .write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+        });
+        let view = probe_models(ApiAdvisorModelProbeRequest {
+            protocol: ApiAdvisorProtocol::OpenAiChat,
+            base_url,
+            api_key: "test-key".to_owned(),
+            default_model: Some("stale-model".to_owned()),
+        })
+        .await
+        .unwrap();
+        server.await.unwrap();
+        assert!(view.reachable);
+        assert_eq!(view.models, ["one", "two"]);
     }
 }

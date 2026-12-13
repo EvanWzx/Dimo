@@ -104,14 +104,14 @@ pub async fn prepare_management_launch_for_instance(
 ) -> std::io::Result<String> {
     #[cfg(not(windows))]
     {
-        let wrapped = match result_path {
-            Some(result_path) => wrap_exit_code_capture(command, result_path),
-            None => command.to_string(),
-        };
-        Ok(if assignments.is_empty() {
-            wrapped
+        let command = if assignments.is_empty() {
+            command.to_string()
         } else {
-            format!("{} {wrapped}", assignments.join(" "))
+            format!("{} {command}", assignments.join(" "))
+        };
+        Ok(match result_path {
+            Some(result_path) => wrap_exit_code_capture(&command, result_path),
+            None => command,
         })
     }
     #[cfg(windows)]

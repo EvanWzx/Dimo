@@ -150,9 +150,13 @@ export const agentManagementApi = {
     backendCall('agent_probe_local_acp_cli', { request }),
 
   probeApiAdvisorModels: (
-    request: ApiAdvisorModelProbeRequest
+    request: ApiAdvisorModelProbeRequest,
+    agentId?: AgentId
   ): Promise<ApiAdvisorModelProbeView> =>
-    backendCall('agent_probe_api_advisor_models', { request }),
+    backendCall('agent_probe_api_advisor_models', {
+      request,
+      ...(agentId ? { agentId } : {}),
+    }),
 
   setEnabled: (
     agentId: AgentId,
@@ -209,6 +213,16 @@ export const agentManagementApi = {
       agentId,
       actionId,
       ...(providerInstanceId ? { providerInstanceId } : {}),
+    }),
+
+  runLocalCliLogin: (
+    agentId: AgentId,
+    localCli: LocalAcpCliProbeRequest
+  ): Promise<AgentManagementActionReceipt> =>
+    backendCall('agent_management_run_action', {
+      agentId,
+      actionId: 'login',
+      localCli,
     }),
 
   accountFlow: (

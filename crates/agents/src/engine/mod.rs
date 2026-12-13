@@ -11,6 +11,7 @@ pub mod claude_events;
 pub mod codex;
 pub mod codex_protocol;
 pub mod descriptor;
+pub mod model_catalog;
 pub mod muse;
 pub mod muse_events;
 pub mod muse_protocol;

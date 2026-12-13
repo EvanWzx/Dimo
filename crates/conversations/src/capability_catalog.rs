@@ -550,6 +550,20 @@ async fn latest_persisted_catalog_for_agent(
     fallback_json.and_then(|raw| serde_json::from_str::<AgentSessionControlsSnapshot>(&raw).ok())
 }
 
+fn launch_catalog_refresh_policy(
+    agent_id: &AgentId,
+    launch: Option<&AgentRuntimeLaunchSettings>,
+) -> CatalogRefreshPolicy {
+    if launch.is_some_and(|launch| {
+        agents::user_agent_extensions::is_virtual_api_advisor_program(
+            &launch.launch_lock.absolute_acp_program,
+        )
+    }) {
+        return CatalogRefreshPolicy::BackgroundNativeProbe;
+    }
+    catalog_refresh_policy_for_agent(agent_id.as_str())
+}
+
 /// Non-blocking 0ms capability catalog resolution for UI and offline session-control
 /// synthesis. Never spawns an agent process.
 ///
@@ -564,7 +578,6 @@ pub async fn resolve_instant_capability_catalog_for_provider_instance(
     agent_id: &AgentId,
     provider_instance_id: Option<&str>,
 ) -> Result<InstantCapabilityCatalog, ConversationServiceError> {
-    let refresh_policy = catalog_refresh_policy_for_agent(agent_id.as_str());
     let target_instance = db::models::session::normalize_provider_instance_id(provider_instance_id);
     let launch_result = resolve_agent_runtime_launch_settings_for_provider_instance(
         pool,
@@ -573,6 +586,7 @@ pub async fn resolve_instant_capability_catalog_for_provider_instance(
     )
     .await;
 
+    let refresh_policy = launch_catalog_refresh_policy(agent_id, launch_result.as_ref().ok());
     let (launch_available, baseline_env, yolo, effective_target_instance) = match &launch_result {
         Ok(launch) => {
             let fingerprint = open_capability_catalog_fingerprint(pool, launch).await?;
@@ -715,7 +729,7 @@ pub async fn capability_catalog_is_fresh_for_provider_instance(
         Err(_) => return Ok(false),
     };
     let fingerprint = open_capability_catalog_fingerprint(pool, &launch).await?;
-    let refresh_policy = catalog_refresh_policy_for_agent(agent_id.as_str());
+    let refresh_policy = launch_catalog_refresh_policy(agent_id, Some(&launch));
     Ok(
         match AgentCapabilityCatalogRecord::find_matching(pool, agent_id.as_str(), &fingerprint)
             .await

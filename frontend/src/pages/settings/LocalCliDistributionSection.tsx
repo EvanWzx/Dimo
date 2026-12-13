@@ -1,10 +1,22 @@
-import { CheckCircle2, Loader2, Search, AlertCircle } from 'lucide-react';
-import { useState } from 'react';
-import type { LocalAcpCliProbeView } from 'shared/types';
+import {
+  CheckCircle2,
+  Loader2,
+  Search,
+  AlertCircle,
+  Terminal,
+} from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import type {
+  LocalAcpCliProbeRequest,
+  LocalAcpCliProbeView,
+} from 'shared/types';
 
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Button } from '@/components/ui/button';
-import { agentManagementApi, agentManagementErrorMessage } from '@/features/agent-management';
+import {
+  agentManagementApi,
+  agentManagementErrorMessage,
+} from '@/features/agent-management';
 
 type LocalCliDistributionSectionProps = {
   command: string;
@@ -33,24 +45,17 @@ export function LocalCliDistributionSection({
     null
   );
 
-  const handleProbe = async () => {
-    const trimmed = command.trim();
-    if (!trimmed) {
-      setProbeError('请先输入本地 CLI 命令名或可执行文件路径，例如 devin');
-      return;
-    }
+  const [loginAgentId, setLoginAgentId] = useState<string | null>(null);
+  const probeRequest: LocalAcpCliProbeRequest = {
+    command: command.trim(),
+    args,
+    environment: Object.entries(env).map(([name, value]) => ({ name, value })),
+  };
+  const probe = async (request: LocalAcpCliProbeRequest) => {
     setProbing(true);
     setProbeError(null);
     try {
-      const environment = Object.entries(env).map(([name, value]) => ({
-        name,
-        value,
-      }));
-      const result = await agentManagementApi.probeLocalAcpCli({
-        command: trimmed,
-        args,
-        environment,
-      });
+      const result = await agentManagementApi.probeLocalAcpCli(request);
       setProbeResult(result);
       onProbeApplied({
         resolvedPath: result.resolved_path,
@@ -69,11 +74,70 @@ export function LocalCliDistributionSection({
     }
   };
 
+  const probeRef = useRef(probe);
+  probeRef.current = probe;
+  const requestRef = useRef(probeRequest);
+  requestRef.current = probeRequest;
+
+  useEffect(() => {
+    if (!loginAgentId) return;
+    let stopped = false;
+    let timer: number | undefined;
+    const deadline = Date.now() + 15 * 60 * 1000;
+    const poll = async () => {
+      try {
+        const flow = await agentManagementApi.accountFlow(loginAgentId);
+        if (stopped) return;
+        if (flow.status === 'pending' && Date.now() < deadline) {
+          timer = window.setTimeout(() => void poll(), 1000);
+          return;
+        }
+        setLoginAgentId(null);
+        if (flow.status === 'succeeded') {
+          await probeRef.current(requestRef.current);
+        } else {
+          setProbeError('Qoder 登录未完成，可重新打开登录终端。');
+        }
+      } catch (error) {
+        if (!stopped) {
+          setLoginAgentId(null);
+          setProbeError(
+            agentManagementErrorMessage(error, '无法读取 Qoder 登录状态')
+          );
+        }
+      }
+    };
+    void poll();
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [loginAgentId]);
+
+  const [openingLogin, setOpeningLogin] = useState(false);
+  const startLogin = async () => {
+    setOpeningLogin(true);
+    setProbeError(null);
+    const agentId = `registration-qoder-${crypto.randomUUID()}`;
+    try {
+      await agentManagementApi.runLocalCliLogin(agentId, probeRequest);
+      setLoginAgentId(agentId);
+    } catch (error) {
+      setProbeError(
+        agentManagementErrorMessage(error, '无法打开 Qoder 登录终端')
+      );
+    } finally {
+      setOpeningLogin(false);
+    }
+  };
+  const loginBusy = openingLogin || loginAgentId !== null;
+
   return (
     <div className="space-y-3">
       <p className="text-xs leading-5 text-muted-foreground">
-        只需填入本地 CLI 命令名（如 <code className="font-mono">devin</code>）或完整路径（如{' '}
-        <code className="font-mono">~/.local/bin/devin</code>），点击「自动探测 ACP」即可自动识别版本、ACP 参数与可用模型。
+        只需填入本地 CLI 命令名（如 <code className="font-mono">devin</code>
+        ）或完整路径（如 <code className="font-mono">~/.local/bin/devin</code>
+        ），点击「自动探测 ACP」即可自动识别版本、ACP 参数与可用模型。
       </p>
 
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
@@ -85,18 +149,22 @@ export function LocalCliDistributionSection({
             isRequired
             value={command}
             placeholder="devin 或 ~/.local/bin/my-agent"
-            onChange={onCommandChange}
+            isDisabled={probing || loginBusy}
+            onChange={(next) => {
+              setProbeResult(null);
+              onCommandChange(next);
+            }}
             width="100%"
             className="[&_input]:font-mono [&_input]:text-xs"
           />
         </label>
         <Button
           className="h-9 shrink-0"
-          disabled={probing || !command.trim()}
+          disabled={probing || loginBusy || !command.trim()}
           size="sm"
           type="button"
           variant="outline"
-          onClick={() => void handleProbe()}
+          onClick={() => void probe(probeRequest)}
         >
           {probing ? (
             <Loader2
@@ -115,7 +183,10 @@ export function LocalCliDistributionSection({
           className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
           role="alert"
         >
-          <AlertCircle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <AlertCircle
+            aria-hidden="true"
+            className="mt-0.5 h-3.5 w-3.5 shrink-0"
+          />
           <span>{probeError}</span>
         </div>
       ) : null}
@@ -189,10 +260,30 @@ export function LocalCliDistributionSection({
             </div>
           ) : null}
 
+          {probeResult.authentication_required ? (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-warning">
+                {loginAgentId
+                  ? '请在打开的终端中完成 Qoder 登录。'
+                  : '此 Agent 需要登录才能创建会话。'}
+              </span>
+              {probeResult.terminal_login_available ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={probing || loginBusy}
+                  onClick={() => void startLogin()}
+                >
+                  <Terminal aria-hidden="true" className="mr-1.5 h-3.5 w-3.5" />
+                  登录 Qoder
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+
           {probeResult.diagnostic ? (
-            <p className="text-[11px] text-warning">
-              {probeResult.diagnostic}
-            </p>
+            <p className="text-[11px] text-warning">{probeResult.diagnostic}</p>
           ) : null}
         </div>
       ) : null}

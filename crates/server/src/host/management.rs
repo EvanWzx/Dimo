@@ -4,6 +4,7 @@ mod diagnostics_and_env;
 pub(in crate::host) mod instance_scope;
 mod kimi_logout;
 mod native_preflight;
+mod qoder_local_cli;
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -81,6 +82,7 @@ struct PreflightArgs {
 struct RunActionArgs {
     agent_id: AgentId,
     action_id: String,
+    local_cli: Option<api_types::LocalAcpCliProbeRequest>,
 }
 
 #[derive(Deserialize)]
@@ -164,6 +166,14 @@ pub async fn dispatch_run_action(
 ) -> Result<Value, ApplicationError> {
     let instance_id = instance_scope::extract_provider_instance_id(&args);
     let args: RunActionArgs = parse(args)?;
+    if let Some(draft) = args.local_cli {
+        if args.action_id != "login" || instance_id.is_some()
+            || !args.agent_id.as_str().starts_with("registration-qoder-")
+        {
+            return Err(ApplicationError::bad_request("Invalid local CLI registration action"));
+        }
+        return serialize(qoder_local_cli::QoderLocalCli::launch_draft(args.agent_id, draft).await?);
+    }
     match instance_scope::resolve_management_instance_scope(
         pool,
         &args.agent_id,
@@ -334,11 +344,20 @@ pub async fn preflight(
 ) -> Result<AgentPreflightView, ApplicationError> {
     require_membership(pool, &agent_id).await?;
     let env = read_agent_environment(pool, &agent_id).await?;
+    let local_qoder = qoder_local_cli::QoderLocalCli::installed(pool, &agent_id).await?;
     if scope == Some("authentication") {
-        let authentication = persist_observed_authentication(pool, &agent_id)
-            .await
-            .unwrap_or(observed_authentication(pool, &agent_id, &env).await);
-        let item = auth_mode_preflight_item(pool, &agent_id, &env, authentication).await?;
+        let item = if let Some(qoder) = &local_qoder {
+            let (authentication, item) = local_qoder_preflight(qoder).await;
+            AgentManagementApplicationService::new(pool.clone())
+                .sync_authentication(&agent_id, authentication, Some(true))
+                .await.map_err(internal_error)?;
+            Some(item)
+        } else {
+            let authentication = persist_observed_authentication(pool, &agent_id)
+                .await
+                .unwrap_or(observed_authentication(pool, &agent_id, &env).await);
+            auth_mode_preflight_item(pool, &agent_id, &env, authentication).await?
+        };
         return Ok(AgentPreflightView {
             agent_id,
             checked_at: Utc::now().to_rfc3339(),
@@ -544,17 +563,17 @@ pub async fn preflight(
         Vec::new()
     };
 
-    let authentication = observed_authentication(pool, &agent_id, &env).await;
-    let authentication_required =
-        profile.is_some_and(|profile| profile.authentication_required_by_default);
-    let (auth_mode_item, auth_mode_ready) =
-        match auth_mode_preflight_item(pool, &agent_id, &env, authentication).await? {
-            Some(item) => {
-                let ready = item.status == "pass";
-                (Some(item), ready)
-            }
-            None => (None, true),
+    let (authentication, authentication_required, auth_mode_item) =
+        if let Some(qoder) = &local_qoder {
+            let (authentication, item) = local_qoder_preflight(qoder).await;
+            (authentication, true, Some(item))
+        } else {
+            let authentication = observed_authentication(pool, &agent_id, &env).await;
+            let required = profile.is_some_and(|profile| profile.authentication_required_by_default);
+            let item = auth_mode_preflight_item(pool, &agent_id, &env, authentication).await?;
+            (authentication, required, item)
         };
+    let auth_mode_ready = auth_mode_item.as_ref().is_none_or(|item| item.status == "pass");
 
     let dependencies_ok = dependency_items.iter().all(|item| item.status != "fail");
     let runtime_ready = !requires_separate_runtime || runtime_ok;
@@ -850,10 +869,26 @@ pub async fn environment_diagnostics(
     Ok(build_environment_diagnostics(agent_id, profile, &installed, &environment).await)
 }
 
+async fn local_qoder_preflight(
+    qoder: &qoder_local_cli::QoderLocalCli,
+) -> (AgentAuthenticationStatus, AgentPreflightItemView) {
+    let ready = qoder.signed_in().await;
+    let authentication = if ready {
+        AgentAuthenticationStatus::Account
+    } else {
+        AgentAuthenticationStatus::NotLoggedIn
+    };
+    let detail = if ready { String::new() } else { "请登录 Qoder 账号。".to_string() };
+    (authentication, preflight_auth_item(ready, detail, "official_subscription"))
+}
+
 pub async fn actions(
     pool: &SqlitePool,
     agent_id: AgentId,
 ) -> Result<AgentManagementActionsView, ApplicationError> {
+    if let Some(qoder) = qoder_local_cli::QoderLocalCli::installed(pool, &agent_id).await? {
+        return Ok(AgentManagementActionsView { agent_id, actions: vec![qoder.action().await] });
+    }
     let catalog = BuiltInProfileCatalog::management();
     let profile = catalog.profile(&agent_id).ok_or_else(|| {
         ApplicationError::not_found(format!("Agent `{agent_id}` 没有内置账号管理动作"))
@@ -863,30 +898,32 @@ pub async fn actions(
     for action in profile.management_actions {
         let program =
             resolve_management_action_program(pool, &agent_id, action, &environment).await;
-        let available = action.url.is_some() || program.is_some();
-        let translation_prefix = format!(
-            "agents.managementAction.{}.{}",
-            agent_id.as_str(),
-            action.id
-        );
-        actions.push(AgentManagementActionView {
-            id: action.id.to_string(),
-            label: action.label.to_string(),
-            description: action.description.to_string(),
-            label_key: format!("{translation_prefix}.label"),
-            description_key: format!("{translation_prefix}.description"),
-            kind: management_action_kind(action.kind),
-            available,
-            unavailable_reason: (!available).then(|| {
-                format!(
-                    "未找到 {}；请重新安装或修复此 Agent。",
-                    management_program_names(action)
-                )
-            }),
-            url: action.url.map(str::to_string),
-        });
+        actions.push(management_action_view(&agent_id, action, program.is_some()));
     }
     Ok(AgentManagementActionsView { agent_id, actions })
+}
+
+fn management_action_view(
+    agent_id: &AgentId,
+    action: &agents::ProfileManagementAction,
+    program_available: bool,
+) -> AgentManagementActionView {
+    let available = action.url.is_some() || program_available;
+    let translation_prefix = format!("agents.managementAction.{}.{}", agent_id.as_str(), action.id);
+    AgentManagementActionView {
+        id: action.id.to_string(),
+        label: action.label.to_string(),
+        description: action.description.to_string(),
+        label_key: format!("{translation_prefix}.label"),
+        description_key: format!("{translation_prefix}.description"),
+        kind: management_action_kind(action.kind),
+        available,
+        unavailable_reason: (!available).then(|| format!(
+            "未找到 {}；请重新安装或修复此 Agent。",
+            management_program_names(action)
+        )),
+        url: action.url.map(str::to_string),
+    }
 }
 
 pub async fn run_action(
@@ -894,6 +931,11 @@ pub async fn run_action(
     agent_id: AgentId,
     action_id: String,
 ) -> Result<AgentManagementActionReceipt, ApplicationError> {
+    if action_id == "login"
+        && let Some(qoder) = qoder_local_cli::QoderLocalCli::installed(pool, &agent_id).await?
+    {
+        return qoder.launch(agent_id).await;
+    }
     let catalog = BuiltInProfileCatalog::management();
     let profile = catalog.profile(&agent_id).ok_or_else(|| {
         ApplicationError::not_found(format!("Agent `{agent_id}` 没有内置账号管理动作"))
@@ -1221,6 +1263,14 @@ pub(crate) async fn persist_observed_authentication(
     pool: &SqlitePool,
     agent_id: &AgentId,
 ) -> Result<AgentAuthenticationStatus, ApplicationError> {
+    if let Some(qoder) = qoder_local_cli::QoderLocalCli::installed(pool, agent_id).await? {
+        let (authentication, _) = local_qoder_preflight(&qoder).await;
+        AgentManagementApplicationService::new(pool.clone())
+            .sync_authentication(agent_id, authentication, Some(true))
+            .await
+            .map_err(internal_error)?;
+        return Ok(authentication);
+    }
     let env = read_agent_environment(pool, agent_id).await?;
     let authentication = observed_authentication(pool, agent_id, &env).await;
     persist_authentication_probe(pool, agent_id, authentication).await?;

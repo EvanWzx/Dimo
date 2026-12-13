@@ -715,6 +715,8 @@ fn management_environment_assignments(environment: &HashMap<String, String>) -> 
         .iter()
         .filter(|(key, value)| {
             !value.trim().is_empty()
+                && key.starts_with(|ch: char| ch.is_ascii_alphabetic() || ch == '_')
+                && key.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
                 && !["KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL"]
                     .iter()
                     .any(|marker| key.contains(marker))
@@ -881,13 +883,19 @@ async fn spawn_agent_management_terminal(command: &str) -> std::io::Result<()> {
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        let run = format!("{command}; exec $SHELL");
-        for terminal in ["x-terminal-emulator", "gnome-terminal", "konsole", "xterm"] {
+        let run = format!("{command}; exec ${{SHELL:-/bin/sh}}");
+        for (terminal, args) in [
+            ("xfce4-terminal", vec!["-x", "sh", "-lc", &run]),
+            ("gnome-terminal", vec!["--", "sh", "-lc", &run]),
+            ("konsole", vec!["-e", "sh", "-lc", &run]),
+            ("xterm", vec!["-e", "sh", "-lc", &run]),
+            ("x-terminal-emulator", vec!["-e", "sh", "-lc", &run]),
+        ] {
             if utils::shell::resolve_executable_path(terminal)
                 .await
                 .is_some()
                 && std::process::Command::new(terminal)
-                    .args(["-e", "sh", "-lc", &run])
+                    .args(args)
                     .stdin(std::process::Stdio::null())
                     .stdout(std::process::Stdio::null())
                     .stderr(std::process::Stdio::null())

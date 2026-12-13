@@ -1831,7 +1831,16 @@ impl ServerApplicationDomains {
         &self,
         args: Value,
     ) -> Result<Value, ApplicationError> {
-        let request: api_types::ApiAdvisorModelProbeRequest = parse_payload(args)?;
+        let agent_id = args.get("agentId").and_then(Value::as_str).map(AgentId::parse);
+        let mut request: api_types::ApiAdvisorModelProbeRequest = parse_payload(args)?;
+        if request.api_key.is_empty() && let Some(agent_id) = agent_id {
+            let agent_id = agent_id.map_err(internal_error)?;
+            request.api_key = super::management::api_advisor_install::saved_connection_key(
+                &self.pool, &agent_id, request.protocol, &request.base_url,
+            )
+            .await?
+            .unwrap_or_default();
+        }
         let view = agents::engine::api_advisor::protocol::probe_models(request)
             .await
             .map_err(ApplicationError::bad_request)?;
@@ -1858,6 +1867,14 @@ impl ServerApplicationDomains {
             kind,
         )
         .await?;
+        let pool = self.pool.clone();
+        let runtime = self.conversations.agent_runtime.clone();
+        let refresh_agent_id = agent_id.clone();
+        tokio::spawn(async move {
+            if let Err(error) = conversations::refresh_open_capability_catalog(&pool, &runtime, &refresh_agent_id).await {
+                tracing::debug!(agent_id = %refresh_agent_id, %error, "could not refresh API advisor model catalog");
+            }
+        });
         serialize(receipt)
     }
 
@@ -1899,8 +1916,24 @@ impl ServerApplicationDomains {
     }
 
     async fn agent_user_definition_update(&self, args: Value) -> Result<Value, ApplicationError> {
-        let request: UserAgentDefinitionRequest = parse_payload(args)?;
+        let mut request: UserAgentDefinitionRequest = parse_payload(args)?;
         let distribution_kind = request.distribution_kind;
+        if distribution_kind == api_types::UserAgentDistributionKind::ApiAdvisor {
+            let mut document: Value =
+                serde_json::from_str(&request.distribution_json).map_err(internal_error)?;
+            if let Some(config) = document.get_mut("api_advisor")
+                && config.get("api_key").is_none()
+            {
+                let advisor: agents::user_agent_extensions::ApiAdvisorDistribution =
+                    serde_json::from_value(config.clone()).map_err(internal_error)?;
+                if let Some(key) = super::management::api_advisor_install::saved_connection_key(
+                    &self.pool, &request.agent_id, advisor.protocol, &advisor.base_url,
+                ).await? {
+                    config["api_key"] = json!(key);
+                }
+                request.distribution_json = document.to_string();
+            }
+        }
         let mut view = self
             .management()
             .update_user_definition(request)
@@ -1912,6 +1945,10 @@ impl ServerApplicationDomains {
             let _ = self
                 .install_api_advisor_immediately(&view.agent_id, AgentOperationKind::Update)
                 .await?;
+            self.conversations.agent_runtime.mark_agent_sessions_config_stale(
+                &view.agent_id,
+                "API advisor settings changed",
+            ).await;
             view.reinstall_required = false;
         }
         serialize(view)

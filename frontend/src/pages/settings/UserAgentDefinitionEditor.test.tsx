@@ -58,6 +58,8 @@ describe('UserAgentDefinitionEditor', () => {
         display_name: 'Devin CLI',
         protocol_version: '1',
         acp_supported: true,
+        authentication_required: false,
+        terminal_login_available: false,
         acp_args: ['acp'],
         modes: ['Ask', 'YOLO'],
         models: ['claude-opus-4-6'],
@@ -173,5 +175,120 @@ describe('UserAgentDefinitionEditor', () => {
         distribution_kind: 'api_advisor',
       })
     );
+  });
+
+  it('lets an advisor choose a discovered model and keeps it after a failed refresh', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    const probe = vi
+      .spyOn(agentManagementApi, 'probeApiAdvisorModels')
+      .mockResolvedValueOnce({
+        reachable: true,
+        models: ['model-a', 'model-b'],
+        diagnostic: null,
+      })
+      .mockResolvedValueOnce({
+        reachable: false,
+        models: [],
+        diagnostic: 'HTTP 401',
+      });
+    try {
+      render(
+        <UserAgentDefinitionEditor
+          currentPlatform="linux-x86_64"
+          presetKind="api_advisor"
+          loading={false}
+          submitLabel="Save"
+          onSubmit={onSubmit}
+        />
+      );
+      await user.type(screen.getByPlaceholderText('例如 GPT 架构顾问 / Claude 评审专家'), 'Reviewer');
+      await user.click(screen.getByRole('button', { name: '拉取模型清单' }));
+      await user.click(
+        await screen.findByRole('combobox', { name: '默认模型' })
+      );
+      await user.click(screen.getByRole('option', { name: 'model-b' }));
+      await user.click(screen.getByRole('button', { name: '拉取模型清单' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('HTTP 401');
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      const request = onSubmit.mock.calls[0][0];
+      expect(JSON.parse(request.distribution_json).api_advisor).toMatchObject({
+        default_model: 'model-b',
+        models: ['model-a', 'model-b'],
+      });
+    } finally {
+      probe.mockRestore();
+    }
+  });
+
+  it('opens the Qoder login action and reprobes the current registration after completion', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    const found = {
+      resolved_path: '/home/user/.local/bin/qodercli',
+      version: '1.1.111',
+      agent_id_suggestion: 'qoder_cli',
+      display_name: 'Qoder CLI',
+      protocol_version: '1',
+      acp_supported: true,
+      authentication_required: true,
+      terminal_login_available: true,
+      acp_args: ['--acp'],
+      modes: [],
+      models: [],
+      diagnostic: null,
+    };
+    const probe = vi
+      .spyOn(agentManagementApi, 'probeLocalAcpCli')
+      .mockResolvedValueOnce(found)
+      .mockResolvedValueOnce({
+        ...found,
+        authentication_required: false,
+        models: ['auto'],
+      });
+    const login = vi
+      .spyOn(agentManagementApi, 'runLocalCliLogin')
+      .mockImplementation(async (agentId) => ({
+        agent_id: agentId,
+        action_id: 'login',
+        launched: true,
+      }));
+    const accountFlow = vi
+      .spyOn(agentManagementApi, 'accountFlow')
+      .mockImplementation(async (agentId) => ({
+        agent_id: agentId,
+        action_id: 'login',
+        status: 'succeeded',
+        exit_code: 0,
+        authentication: 'account',
+      }));
+    try {
+      render(
+        <UserAgentDefinitionEditor
+          currentPlatform="linux-x86_64"
+          presetKind="local_cli"
+          loading={false}
+          submitLabel="Save"
+          onSubmit={onSubmit}
+        />
+      );
+      await user.type(screen.getByPlaceholderText('devin 或 ~/.local/bin/my-agent'), 'qodercli');
+      await user.click(screen.getByRole('button', { name: '自动探测 ACP' }));
+      await user.click(
+        await screen.findByRole('button', { name: '登录 Qoder' })
+      );
+      expect(login).toHaveBeenCalledWith(
+        expect.stringMatching(/^registration-qoder-/),
+        { command: found.resolved_path, args: ['--acp'], environment: [] }
+      );
+      expect(await screen.findByText('auto')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: '登录 Qoder' })).toBeNull();
+      expect(probe).toHaveBeenCalledTimes(2);
+      expect(onSubmit).not.toHaveBeenCalled();
+    } finally {
+      probe.mockRestore();
+      login.mockRestore();
+      accountFlow.mockRestore();
+    }
   });
 });

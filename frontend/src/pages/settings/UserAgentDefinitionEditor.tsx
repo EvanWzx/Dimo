@@ -107,8 +107,9 @@ export function UserAgentDefinitionEditor({
       initialDistribution?.archive_url ??
       'https://api.openai.com',
     apiKey: '',
+    useSavedApiKey: initialDistribution?.kind === 'api_advisor',
     defaultModel: initialDistribution?.api_default_model ?? 'gpt-4o',
-    modelsText: (initialDistribution?.api_models ?? ['gpt-4o']).join(', '),
+    modelsText: (initialDistribution?.api_models ?? []).join(', '),
     systemPrompt: initialDistribution?.api_system_prompt ?? '',
     maxContextTokens: String(
       initialDistribution?.api_max_context_tokens ?? 128000
@@ -508,6 +509,7 @@ export function UserAgentDefinitionEditor({
         <ApiAdvisorDistributionSection
           value={apiAdvisor}
           onChange={setApiAdvisor}
+          savedAgentId={initial?.agent_id}
         />
 
         <details className="rounded-md border border-border/70 px-3 py-2">
@@ -572,7 +574,12 @@ export function UserAgentDefinitionEditor({
           ) : null}
           <Button
             className="h-8"
-            disabled={loading || !displayName.trim() || !apiAdvisor.baseUrl.trim()}
+            disabled={
+              loading ||
+              !displayName.trim() ||
+              !apiAdvisor.baseUrl.trim() ||
+              !apiAdvisor.defaultModel.trim()
+            }
             size="sm"
             type="submit"
           >
@@ -703,6 +710,7 @@ export function UserAgentDefinitionEditor({
           <ApiAdvisorDistributionSection
             value={apiAdvisor}
             onChange={setApiAdvisor}
+            savedAgentId={initial?.agent_id}
           />
         ) : distributionKind === 'binary' ? (
           <div className="grid gap-3 sm:grid-cols-2">
@@ -986,7 +994,9 @@ function buildDistributionJson({
       api_advisor: {
         protocol: apiAdvisor.protocol,
         base_url: apiAdvisor.baseUrl.trim(),
-        api_key: apiAdvisor.apiKey.trim(),
+        ...(!apiAdvisor.useSavedApiKey || apiAdvisor.apiKey.trim()
+          ? { api_key: apiAdvisor.apiKey.trim() }
+          : {}),
         default_model: apiAdvisor.defaultModel.trim(),
         models,
         system_prompt: apiAdvisor.systemPrompt.trim() || null,

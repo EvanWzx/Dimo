@@ -2541,7 +2541,7 @@ export type ApiAdvisorProtocol = "open_ai_chat" | "anthropic_messages";
 
 export type LocalAcpCliProbeRequest = { command: string, args: Array<string>, environment: Array<UserAgentEnvironmentVariableView>, };
 
-export type LocalAcpCliProbeView = { resolved_path: string, version: string | null, agent_id_suggestion: string, display_name: string | null, protocol_version: string | null, acp_supported: boolean, acp_args: Array<string>, modes: Array<string>, models: Array<string>, diagnostic: string | null, };
+export type LocalAcpCliProbeView = { resolved_path: string, version: string | null, agent_id_suggestion: string, display_name: string | null, protocol_version: string | null, acp_supported: boolean, authentication_required: boolean, terminal_login_available: boolean, acp_args: Array<string>, modes: Array<string>, models: Array<string>, diagnostic: string | null, };
 
 export type AssetKind = "flow_blueprint" | "domain_pack" | "role" | "skill" | "mcp_pack";
 

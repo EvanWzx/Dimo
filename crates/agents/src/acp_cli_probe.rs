@@ -29,6 +29,7 @@ struct AcpProbeSessionSummary {
     version: Option<String>,
     modes: Vec<String>,
     models: Vec<String>,
+    authentication_required: bool,
 }
 
 pub async fn probe_local_acp_cli(
@@ -43,8 +44,13 @@ pub async fn probe_local_acp_cli(
         .map(|item| (item.name.trim().to_string(), item.value))
         .collect();
 
+    let is_qoder = qoder_cli_command(&resolved_path);
     let candidate_arg_sets: Vec<Vec<String>> = if request.args.is_empty() {
-        vec![vec!["acp".to_string()], vec!["--acp".to_string()], Vec::new()]
+        if is_qoder {
+            vec![vec!["--acp".to_string()]]
+        } else {
+            vec![vec!["acp".to_string()], vec!["--acp".to_string()], Vec::new()]
+        }
     } else {
         vec![request
             .args
@@ -92,6 +98,8 @@ pub async fn probe_local_acp_cli(
             display_name,
             protocol_version: summary.protocol_version,
             acp_supported: true,
+            authentication_required: summary.authentication_required,
+            terminal_login_available: is_qoder,
             acp_args: chosen_args,
             modes: summary.modes,
             models: summary.models,
@@ -105,6 +113,8 @@ pub async fn probe_local_acp_cli(
             display_name: Some(file_stem),
             protocol_version: None,
             acp_supported: false,
+            authentication_required: false,
+            terminal_login_available: false,
             acp_args: chosen_args,
             modes: Vec::new(),
             models: Vec::new(),
@@ -141,7 +151,9 @@ pub async fn resolve_local_cli_executable(raw_command: &str) -> Result<PathBuf, 
     let canonical = tokio::fs::canonicalize(&candidate)
         .await
         .unwrap_or(candidate);
-    Ok(workspace_utils::process::prefer_direct_spawn_executable(canonical))
+    Ok(workspace_utils::process::prefer_direct_spawn_executable(
+        canonical,
+    ))
 }
 
 async fn probe_cli_version(executable: &Path) -> Option<String> {
@@ -202,14 +214,12 @@ async fn run_single_acp_probe(
             }
         });
         write_jsonrpc_line(&mut stdin, &init_req).await?;
-        let init_resp = tokio::time::timeout(
-            ACP_HANDSHAKE_TIMEOUT,
-            read_response_for_id(&mut reader, 1),
-        )
-        .await
-        .map_err(|_| "ACP initialize timed out".to_string())??;
+        let init_resp =
+            tokio::time::timeout(ACP_HANDSHAKE_TIMEOUT, read_response_for_id(&mut reader, 1))
+                .await
+                .map_err(|_| "ACP initialize timed out".to_string())??;
 
-        let mut summary = parse_initialize_result(&init_resp);
+        let mut summary = parse_initialize_result(&parse_rpc_result(&init_resp)?);
 
         let working_dir = std::env::temp_dir();
         let new_session_req = json!({
@@ -224,13 +234,17 @@ async fn run_single_acp_probe(
         if write_jsonrpc_line(&mut stdin, &new_session_req)
             .await
             .is_ok()
-            && let Ok(Ok(session_resp)) = tokio::time::timeout(
-                ACP_SESSION_TIMEOUT,
-                read_response_for_id(&mut reader, 2),
-            )
-            .await
+            && let Ok(Ok(session_resp)) =
+                tokio::time::timeout(ACP_SESSION_TIMEOUT, read_response_for_id(&mut reader, 2))
+                    .await
         {
-            populate_session_choices(&session_resp, &mut summary);
+            match parse_rpc_result(&session_resp) {
+                Ok(result) => populate_session_choices(&result, &mut summary),
+                Err(_) => {
+                    summary.authentication_required =
+                        session_resp.pointer("/error/code").and_then(Value::as_i64) == Some(-32000);
+                }
+            }
         }
 
         Ok::<AcpProbeSessionSummary, String>(summary)
@@ -278,19 +292,31 @@ async fn read_response_for_id(
         if value.get("id").and_then(Value::as_u64) != Some(expected_id) {
             continue;
         }
-        if let Some(error) = value.get("error") {
-            let msg = error
-                .get("message")
-                .and_then(Value::as_str)
-                .unwrap_or("ACP error response");
-            return Err(msg.to_string());
-        }
-        return value
-            .get("result")
-            .cloned()
-            .ok_or_else(|| "ACP response missing result".to_string());
+        return Ok(value);
     }
     Err("ACP process closed stdout before answering handshake".to_string())
+}
+
+fn parse_rpc_result(response: &Value) -> Result<Value, String> {
+    if let Some(error) = response.get("error") {
+        return Err(error
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or("ACP error response")
+            .to_string());
+    }
+    response
+        .get("result")
+        .cloned()
+        .ok_or_else(|| "ACP response missing result".to_string())
+}
+
+pub fn qoder_cli_command(path: &Path) -> bool {
+    path.file_stem()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| {
+            name.eq_ignore_ascii_case("qoder") || name.eq_ignore_ascii_case("qodercli")
+        })
 }
 
 fn parse_initialize_result(result: &Value) -> AcpProbeSessionSummary {
@@ -316,6 +342,7 @@ fn parse_initialize_result(result: &Value) -> AcpProbeSessionSummary {
         version,
         modes: Vec::new(),
         models: Vec::new(),
+        authentication_required: false,
     }
 }
 
@@ -341,14 +368,12 @@ fn populate_session_choices(result: &Value, summary: &mut AcpProbeSessionSummary
         .and_then(|m| m.get("availableModes"))
         .and_then(Value::as_array)
     {
-        let labels = available
-            .iter()
-            .filter_map(|item| {
-                item.get("name")
-                    .or_else(|| item.get("id"))
-                    .and_then(Value::as_str)
-                    .map(ToString::to_string)
-            });
+        let labels = available.iter().filter_map(|item| {
+            item.get("name")
+                .or_else(|| item.get("id"))
+                .and_then(Value::as_str)
+                .map(ToString::to_string)
+        });
         extend_unique(&mut summary.modes, labels);
     }
     if let Some(available) = result
@@ -356,14 +381,12 @@ fn populate_session_choices(result: &Value, summary: &mut AcpProbeSessionSummary
         .and_then(|m| m.get("availableModels"))
         .and_then(Value::as_array)
     {
-        let labels = available
-            .iter()
-            .filter_map(|item| {
-                item.get("name")
-                    .or_else(|| item.get("modelId"))
-                    .and_then(Value::as_str)
-                    .map(ToString::to_string)
-            });
+        let labels = available.iter().filter_map(|item| {
+            item.get("name")
+                .or_else(|| item.get("modelId"))
+                .and_then(Value::as_str)
+                .map(ToString::to_string)
+        });
         extend_unique(&mut summary.models, labels);
     }
 }

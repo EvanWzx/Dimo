@@ -615,7 +615,7 @@ pub(super) fn preflight_auth_item(
         version: Some(version.to_string()),
         path: None,
         source: None,
-        repairable: true,
+        repairable: false,
         update_available: false,
         available_version: None,
         update_group: None,
